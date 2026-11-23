@@ -119,6 +119,8 @@ import { SPKPage } from '../../pages/spk/SPKPage';
 import { CompaniesPage } from '../../pages/super-admin/CompaniesPage';
 import { Header } from '../common/Header';
 import { AppLayout } from '../common/AppLayout';
+import { AppGuideTour, type AppGuideMode } from '../common/AppGuideTour';
+import { RoleGuidebookModal } from '../common/RoleGuidebookModal';
 
 type Tab =
   | 'dashboard'
@@ -228,6 +230,8 @@ export const AdminDashboard: React.FC = () => {
   ]);
   const [newTrackingAreaName, setNewTrackingAreaName] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [appGuideMode, setAppGuideMode] = useState<AppGuideMode>('idle');
+  const [showRoleGuidebook, setShowRoleGuidebook] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [inviteLink, setInviteLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [isGeneratingInvite, setIsGeneratingInvite] = useState(false);
@@ -988,6 +992,10 @@ export const AdminDashboard: React.FC = () => {
             setCameFromDashboard(false);
             setActiveTab(id as Tab);
           }}
+          onOpenAppGuide={() => {
+            setMobileMenuOpen(false);
+            setAppGuideMode('hub');
+          }}
         />
       }
       dynamicIslandItems={showFloatingBottom ? [] : []}
@@ -1164,7 +1172,7 @@ export const AdminDashboard: React.FC = () => {
                   )}
 
                   {/* ── 5 Kartu Ringkasan KPI (Laporan Kerja — Fieldwork Glassmorphism & Micro-Interactions) ── */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                  <div data-app-tour="reports-kpi" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                     <button
                       type="button"
                       onClick={() => {
@@ -1303,7 +1311,7 @@ export const AdminDashboard: React.FC = () => {
                   )}
 
                   {/* Filter & Action Toolbar (2 Baris Terstruktur) */}
-                  <div className="clean-card p-4 sm:p-5 space-y-3 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
+                  <div data-app-tour="reports-toolbar" className="clean-card p-4 sm:p-5 space-y-3 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
                     {/* Baris 1: Pencarian Lebar di Kiri + Aksi Rekap & Unduh di Kanan */}
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div className="relative flex-1 min-w-[240px]">
@@ -1656,7 +1664,7 @@ export const AdminDashboard: React.FC = () => {
                   )}
 
                   {/* Desktop Table */}
-                  <div className="hidden md:block clean-card bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+                  <div data-app-tour="reports-table" className="hidden md:block clean-card bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] overflow-hidden">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs text-[var(--text-secondary)] min-w-[960px]">
                         <thead className="bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] text-[var(--text-muted)] font-bold uppercase tracking-wider text-[11px]">
@@ -1950,7 +1958,7 @@ export const AdminDashboard: React.FC = () => {
               )}
 
               {(activeTab === 'projects' || activeTab === 'spk-cms') && (
-                <div className="space-y-5">
+                <div data-app-tour="spk-workspace" className="space-y-5">
                   {/* Unified Sub-Tab Bar: SPK | Lokasi & Daftar Proyek | Pengaturan Radius Geofence */}
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-card)] p-2 rounded-2xl border border-[var(--border-subtle)]">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -2215,7 +2223,7 @@ export const AdminDashboard: React.FC = () => {
               {activeTab === 'tracking' && (
                 <div className="space-y-4">
                   {/* Header Switcher: Posisi Saat Ini vs Riwayat Rute (Tanpa ikon dekoratif) */}
-                  <div className="clean-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
+                  <div data-app-tour="tracking-mode-switcher" className="clean-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
                     <div>
                       <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
                         Pantau Posisi &amp; Rute Perjalanan Teknisi
@@ -2253,7 +2261,7 @@ export const AdminDashboard: React.FC = () => {
                   </div>
 
                   {/* 3 Kartu Ringkasan Keaktifan Lokasi (Clean, tanpa ikon bulat dekoratif) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div data-app-tour="tracking-activity-cards" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {(() => {
                       const nowMs = Date.now();
                       const active10m = userLocations.filter(l => (nowMs - new Date(l.trackedAt).getTime()) <= 10 * 60_000).length;
@@ -2388,7 +2396,7 @@ export const AdminDashboard: React.FC = () => {
                       : userLocations;
 
                     return (
-                      <div className="clean-card bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] overflow-hidden p-4 space-y-4">
+                      <div data-app-tour="tracking-map-panel" className="clean-card bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] overflow-hidden p-4 space-y-4">
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                           <div className="lg:col-span-4 flex flex-col gap-2.5 max-h-[420px]">
                             <div className="flex items-center justify-between">
@@ -2646,6 +2654,7 @@ export const AdminDashboard: React.FC = () => {
 
                   {/* 1. Form Tambah Pengguna Langsung */}
                   <form
+                    data-app-tour="approval-create-form"
                     onSubmit={handleCreateUser}
                     className="clean-card p-5 sm:p-6 bg-[#faf9f7] border border-[#e8e5e0] space-y-4"
                   >
@@ -2735,7 +2744,7 @@ export const AdminDashboard: React.FC = () => {
                   </form>
 
                   {/* 2. Form Buat Link Undangan */}
-                  <div className="clean-card p-5 sm:p-6 bg-[var(--bg-tertiary)]/50 border border-[var(--border-subtle)] space-y-3.5">
+                  <div data-app-tour="approval-invite-card" className="clean-card p-5 sm:p-6 bg-[var(--bg-tertiary)]/50 border border-[var(--border-subtle)] space-y-3.5">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <h4 className="font-extrabold text-sm text-[var(--text-primary)]">
@@ -2801,7 +2810,7 @@ export const AdminDashboard: React.FC = () => {
                   </div>
 
                   {/* 3. Daftar Akun Pengguna Terdaftar */}
-                  <div className="space-y-4 pt-2">
+                  <div data-app-tour="approval-user-list" className="space-y-4 pt-2">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <h4 className="text-sm font-extrabold text-[var(--text-primary)]">
@@ -3086,12 +3095,18 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               )}
 
-              {activeTab === 'quotation' && <QuotationPage />}
+              {activeTab === 'quotation' && (
+                <div data-app-tour="quotation-workspace">
+                  <QuotationPage />
+                </div>
+              )}
               {(activeTab === 'customers' || activeTab === 'kontrol-rayap') && (
-                <CustomersPage initialSubTab={activeTab === 'kontrol-rayap' ? 'garansi' : 'master'} />
+                <div data-app-tour="customers-workspace">
+                  <CustomersPage initialSubTab={activeTab === 'kontrol-rayap' ? 'garansi' : 'master'} />
+                </div>
               )}
               {(activeTab === 'order-tracking' || activeTab === 'cashflow' || activeTab === 'performa') && (
-                <div className="space-y-5">
+                <div data-app-tour="order-tracking-workspace" className="space-y-5">
                   <div className="flex flex-wrap items-center gap-1.5 bg-[var(--bg-card)] p-2 rounded-2xl border border-[var(--border-subtle)]">
                     <button
                       type="button"
@@ -3134,11 +3149,19 @@ export const AdminDashboard: React.FC = () => {
                   {activeTab === 'performa' && <PerformaPage />}
                 </div>
               )}
-              {activeTab === 'inventory' && <InventoryPage />}
-              {activeTab === 'saas-companies' && isMasterSuper && <CompaniesPage />}
+              {activeTab === 'inventory' && (
+                <div data-app-tour="inventory-workspace">
+                  <InventoryPage />
+                </div>
+              )}
+              {activeTab === 'saas-companies' && isMasterSuper && (
+                <div data-app-tour="saas-workspace">
+                  <CompaniesPage />
+                </div>
+              )}
 
               {(activeTab === 'templates' || activeTab === 'risk-config' || (activeTab === 'profile' && isAdmin)) && (
-                <div className="flex flex-wrap items-center gap-1.5 bg-[var(--bg-card)] p-1.5 rounded-xl border border-[var(--border-subtle)] mb-4">
+                <div data-app-tour="settings-subtabs" className="flex flex-wrap items-center gap-1.5 bg-[var(--bg-card)] p-1.5 rounded-xl border border-[var(--border-subtle)] mb-4">
                   {isAdmin && (
                     <>
                       <button
@@ -3179,10 +3202,14 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               )}
 
-              {activeTab === 'templates' && isAdmin && <TemplateSettingsPanel />}
+              {activeTab === 'templates' && isAdmin && (
+                <div data-app-tour="settings-content">
+                  <TemplateSettingsPanel />
+                </div>
+              )}
 
               {activeTab === 'risk-config' && (
-                <div className="space-y-4">
+                <div data-app-tour="settings-content" className="space-y-4">
                   <RiskConfigPanel
                     config={riskConfig}
                     onSave={handleSaveRiskConfig}
@@ -4170,6 +4197,30 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Komponen Panduan Aplikasi — Tur Interaktif Lintas Modul */}
+      <AppGuideTour
+        mode={appGuideMode}
+        userRole={user?.role}
+        activeTab={activeTab}
+        availableModuleIds={sidebarItems.map(item => item.id)}
+        onNavigateTab={tabId => {
+          setCameFromDashboard(false);
+          setActiveTab(tabId as Tab);
+        }}
+        onStartTour={() => {
+          setMobileMenuOpen(false);
+          setAppGuideMode('tour');
+        }}
+        onOpenRoleGuidebook={() => setShowRoleGuidebook(true)}
+        onClose={() => setAppGuideMode('idle')}
+        onComplete={() => setAppGuideMode('idle')}
+      />
+
+      <RoleGuidebookModal
+        isOpen={showRoleGuidebook}
+        onClose={() => setShowRoleGuidebook(false)}
+      />
     </AppLayout>
   );
 };

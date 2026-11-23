@@ -934,15 +934,27 @@ export const ExecutorHome: React.FC = () => {
     setGuideMode('prompt');
   };
 
-  const handleStartSpotlightTour = () => {
-    if (page !== 'home') {
-      navigateTo('home', { reset: true });
+  const handleStartSpotlightTour = (topic?: string) => {
+    const mainTabs = ['home', 'jobs', 'history', 'profile'] as const;
+    const isContextual = page === 'worksheet' || page === 'completion';
+    let targetPage: TechPage = page;
+
+    if (!isContextual) {
+      if (topic && mainTabs.includes(topic as (typeof mainTabs)[number])) {
+        targetPage = topic as TechPage;
+      } else {
+        targetPage = 'home';
+      }
+    }
+
+    const willNavigate = page !== targetPage;
+    if (willNavigate) {
+      navigateTo(targetPage, { reset: true });
     }
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-    // Small tick lets Beranda mount if triggered from Profil before measuring target rects
     window.setTimeout(() => {
       setGuideMode('tour');
-    }, page !== 'home' ? 120 : 20);
+    }, willNavigate ? 120 : 20);
   };
 
   const markGuideDone = () => {
@@ -962,8 +974,11 @@ export const ExecutorHome: React.FC = () => {
   const handleCompleteGuide = () => {
     markGuideDone();
     setGuideMode('idle');
+    if (!['worksheet', 'completion'].includes(page)) {
+      navigateTo('home', { reset: true });
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    showToast('Panduan selesai! Buka lagi kapan saja di ikon ? atau Profil.');
+    showToast('Panduan selesai! Buka lagi kapan saja lewat tombol ? atau menu Profil.');
   };
 
   const initials = getInitials(user.name);
@@ -999,10 +1014,11 @@ export const ExecutorHome: React.FC = () => {
       <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
+          data-testid="open-guide-btn"
           onClick={handleOpenGuidePrompt}
           aria-label="Buka Panduan Aplikasi"
-          title="Panduan Singkat"
-          className="w-8 h-8 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+          title="Panduan Aplikasi"
+          className="w-8 h-8 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
         >
           <HelpCircle size={15} />
         </button>
@@ -1012,7 +1028,7 @@ export const ExecutorHome: React.FC = () => {
           data-tour="header-status"
           onClick={() => (pendingCount > 0 ? handleRequestSync() : setShowNotifications(true))}
           aria-label="Status Koneksi dan Sinkronisasi"
-          className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[11px] font-semibold text-[var(--tl-text)] cursor-pointer"
+          className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[11.5px] font-semibold text-[var(--tl-text)] cursor-pointer"
         >
           <span
             className={`w-2 h-2 rounded-full ${
@@ -1125,7 +1141,7 @@ export const ExecutorHome: React.FC = () => {
               <section
                 data-tour="kpi-strip"
                 aria-label="Ringkasan Tugas Hari Ini"
-                className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] grid grid-cols-3 divide-x divide-[var(--tl-container)] py-2.5"
+                className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] grid grid-cols-3 divide-x divide-[var(--tl-border)] py-3"
               >
                 <button
                   type="button"
@@ -1135,10 +1151,10 @@ export const ExecutorHome: React.FC = () => {
                   }}
                   className="px-2 text-center cursor-pointer"
                 >
-                  <strong className="block text-[17.5px] font-bold font-mono tabular-nums text-[var(--tl-text)] leading-none">
+                  <strong className="block text-[18px] font-bold font-mono tabular-nums text-[var(--tl-text)] leading-none">
                     {activeQueueJobs.length}
                   </strong>
-                  <span className="block text-[10.5px] font-medium text-[var(--tl-text-variant)] mt-1">
+                  <span className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mt-1">
                     Hari Ini
                   </span>
                 </button>
@@ -1147,10 +1163,10 @@ export const ExecutorHome: React.FC = () => {
                   onClick={() => navigateTo('history', { reset: true })}
                   className="px-2 text-center cursor-pointer"
                 >
-                  <strong className="block text-[17.5px] font-bold font-mono tabular-nums text-[var(--tl-secondary)] leading-none">
+                  <strong className="block text-[18px] font-bold font-mono tabular-nums text-[var(--tl-secondary)] leading-none">
                     {completedJobs.length}
                   </strong>
-                  <span className="block text-[10.5px] font-medium text-[var(--tl-text-variant)] mt-1">
+                  <span className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mt-1">
                     Selesai
                   </span>
                 </button>
@@ -1161,23 +1177,23 @@ export const ExecutorHome: React.FC = () => {
                   }
                   className="px-2 text-center cursor-pointer"
                 >
-                  <strong className="block text-[17.5px] font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 leading-none">
+                  <strong className="block text-[18px] font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 leading-none">
                     {pendingCount > 0 ? pendingCount : activeQueueJobs.filter(j => j.status !== 'WORKING').length}
                   </strong>
-                  <span className="block text-[10.5px] font-medium text-[var(--tl-text-variant)] mt-1">
+                  <span className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mt-1">
                     Pending
                   </span>
                 </button>
               </section>
 
               {isLoading && (
-                <div className="py-10 rounded-2xl bg-[var(--tl-card)] text-center text-xs font-medium text-[var(--tl-text-variant)] shadow-[var(--tl-shadow-card)]">
+                <div className="py-10 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] text-center text-xs font-medium text-[var(--tl-text-variant)] shadow-[var(--tl-shadow-card)]">
                   Memuat jadwal lapangan hari ini...
                 </div>
               )}
 
               {!isLoading && loadError && (
-                <div className="p-4 rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] text-center space-y-2.5">
+                <div className="p-4 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-center space-y-2.5">
                   <p className="text-xs text-[var(--tl-text-variant)]">{loadError}</p>
                   <button
                     type="button"
@@ -1193,11 +1209,11 @@ export const ExecutorHome: React.FC = () => {
               {!isLoading && !loadError && homePrimaryTask && (
                 <article
                   data-tour="primary-task"
-                  className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] overflow-hidden"
+                  className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] overflow-hidden"
                 >
                   {/* Top Soft Header Strip */}
-                  <div className="px-4 py-2 bg-[var(--tl-low)] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0 text-[10.5px]">
+                  <div className="px-4 py-2 bg-[var(--tl-low)] border-b border-[var(--tl-border)] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0 text-[11px]">
                       <span className="font-bold uppercase tracking-wider text-[var(--tl-primary)]">
                         Tugas Utama
                       </span>
@@ -1210,38 +1226,38 @@ export const ExecutorHome: React.FC = () => {
                   </div>
 
                   <div className="p-3.5 space-y-3">
-                    {/* Status + Time + Radius */}
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <div className="flex items-center gap-2">
+                    {/* Structured 2-Cell Status & Geofence Strip */}
+                    <div className="grid grid-cols-2 divide-x divide-[var(--tl-border)] rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[11.5px] overflow-hidden">
+                      <div className="px-2.5 py-2 flex items-center gap-1.5 min-w-0">
                         <StatusPill status={homePrimaryTask.status} />
-                        <span className="font-mono font-medium tabular-nums text-[var(--tl-text-variant)]">
+                        <span className="font-mono font-semibold tabular-nums text-[var(--tl-text-variant)] truncate">
                           {homePrimaryTask.status === 'WORKING'
                             ? elapsedTime
                             : formatTimeWib(homePrimaryTask.scheduledStartTime)}
                         </span>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-[var(--tl-text-variant)] font-medium">
-                        <LocateFixed size={12} className="text-[var(--tl-secondary)]" />
+                      <div className="px-2.5 py-2 flex items-center justify-end gap-1.5 text-[var(--tl-text-variant)] font-semibold">
+                        <LocateFixed size={12.5} className="text-[var(--tl-secondary)] shrink-0" />
                         <span>Radius {homePrimaryTask.projectRadius || 100}m</span>
-                      </span>
+                      </div>
                     </div>
 
                     {/* Title */}
                     <div>
-                      <h2 className="text-[15.5px] font-bold text-[var(--tl-text)] leading-snug">
+                      <h2 className="text-[16px] font-bold text-[var(--tl-text)] leading-snug">
                         {homePrimaryTask.projectName}
                       </h2>
                     </div>
 
                     {/* Inset Location & Time Card */}
-                    <div className="rounded-xl bg-[var(--tl-low)] p-3 text-xs">
+                    <div className="rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] p-3 text-xs">
                       <div className="flex items-start gap-2">
                         <MapPin size={14} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
                         <div className="min-w-0">
-                          <strong className="block text-[12px] text-[var(--tl-text)] font-semibold truncate">
+                          <strong className="block text-[12.5px] text-[var(--tl-text)] font-bold truncate">
                             {homePrimaryTask.clientName || 'Lokasi Klien'}
                           </strong>
-                          <span className="block text-[11px] text-[var(--tl-text-variant)] line-clamp-2 mt-0.5 leading-relaxed">
+                          <span className="block text-[11.5px] text-[var(--tl-text-variant)] line-clamp-2 mt-0.5 leading-relaxed">
                             {homePrimaryTask.projectAddress}
                           </span>
                         </div>
@@ -1249,7 +1265,7 @@ export const ExecutorHome: React.FC = () => {
                     </div>
 
                     {/* Progressive Disclosure Accordion (Collapsed by Default) */}
-                    <details className="group rounded-xl bg-[var(--tl-low)]/75 overflow-hidden">
+                    <details className="group rounded-xl bg-[var(--tl-low)]/75 border border-[var(--tl-border)] overflow-hidden">
                       <summary className="min-h-[42px] px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[var(--tl-primary)] cursor-pointer select-none list-none">
                         <span>Lihat Detail Rute &amp; Scope</span>
                         <ChevronDown
@@ -1432,14 +1448,14 @@ export const ExecutorHome: React.FC = () => {
               {!isLoading && !loadError && !homePrimaryTask && (
                 <article
                   data-tour="primary-task"
-                  className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] p-5 text-center space-y-3"
+                  className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] p-5 text-center space-y-3"
                 >
                   <div className="w-11 h-11 rounded-2xl bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] flex items-center justify-center mx-auto">
                     <CheckCircle2 size={22} />
                   </div>
                   <div>
-                    <h2 className="text-[14px] font-bold text-[var(--tl-text)]">Semua Tugas Hari Ini Selesai</h2>
-                    <p className="text-[11.5px] text-[var(--tl-text-variant)] mt-1 leading-relaxed">
+                    <h2 className="text-[14.5px] font-bold text-[var(--tl-text)]">Semua Tugas Hari Ini Selesai</h2>
+                    <p className="text-[12px] text-[var(--tl-text-variant)] mt-1 leading-relaxed">
                       Buka menu Tugas untuk memeriksa jadwal lain atau tambahkan lokasi lapangan baru.
                     </p>
                   </div>
@@ -1461,16 +1477,16 @@ export const ExecutorHome: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowCreateProject(true)}
-                  className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] p-3 flex items-center gap-2.5 text-left active:scale-[0.98] transition-transform cursor-pointer"
+                  className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] p-3 flex items-center gap-2.5 text-left active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <div className="w-9 h-9 rounded-xl bg-[var(--tl-low)] text-[var(--tl-primary)] flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[var(--tl-primary)] flex items-center justify-center shrink-0">
                     <PlusCircle size={18} />
                   </div>
                   <div className="min-w-0">
-                    <strong className="block text-[12px] font-semibold text-[var(--tl-text)] truncate">
+                    <strong className="block text-[12.5px] font-bold text-[var(--tl-text)] truncate">
                       Tugas Baru
                     </strong>
-                    <span className="block text-[10.5px] text-[var(--tl-text-variant)] truncate">
+                    <span className="block text-[11px] text-[var(--tl-text-variant)] truncate">
                       Tambah Lokasi
                     </span>
                   </div>
@@ -1480,16 +1496,16 @@ export const ExecutorHome: React.FC = () => {
                   type="button"
                   disabled={isSyncing}
                   onClick={handleRequestSync}
-                  className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] p-3 flex items-center gap-2.5 text-left active:scale-[0.98] transition-transform cursor-pointer"
+                  className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] p-3 flex items-center gap-2.5 text-left active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <div className="w-9 h-9 rounded-xl bg-[var(--tl-low)] text-[var(--tl-secondary)] flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[var(--tl-secondary)] flex items-center justify-center shrink-0">
                     <RefreshCw size={17} className={isSyncing ? 'animate-spin' : ''} />
                   </div>
                   <div className="min-w-0">
-                    <strong className="block text-[12px] font-semibold text-[var(--tl-text)] truncate">
+                    <strong className="block text-[12.5px] font-bold text-[var(--tl-text)] truncate">
                       Sinkron Data
                     </strong>
-                    <span className="block text-[10.5px] text-[var(--tl-text-variant)] truncate">
+                    <span className="block text-[11px] text-[var(--tl-text-variant)] truncate">
                       {isSyncing
                         ? 'Menyinkronkan...'
                         : pendingCount > 0
@@ -1503,20 +1519,20 @@ export const ExecutorHome: React.FC = () => {
               {/* Jadwal Berikutnya */}
               <section data-tour="upcoming-jobs" className="space-y-2">
                 <div className="flex items-center justify-between px-0.5">
-                  <h2 className="text-[13.5px] font-bold text-[var(--tl-text)]">
+                  <h2 className="text-[14px] font-bold text-[var(--tl-text)]">
                     Jadwal Berikutnya ({upcomingHomeJobs.length})
                   </h2>
                   <button
                     type="button"
                     onClick={() => navigateTo('jobs', { reset: true })}
-                    className="text-[11.5px] font-semibold text-[var(--tl-secondary)] hover:underline cursor-pointer"
+                    className="text-[12px] font-semibold text-[var(--tl-secondary)] hover:underline cursor-pointer"
                   >
                     Lihat Semua
                   </button>
                 </div>
 
                 {upcomingHomeJobs.length > 0 ? (
-                  <div className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] divide-y divide-[var(--tl-container)] overflow-hidden">
+                  <div className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] divide-y divide-[var(--tl-border)] overflow-hidden">
                     {upcomingHomeJobs.map(job => (
                       <button
                         key={job.id}
@@ -1531,16 +1547,16 @@ export const ExecutorHome: React.FC = () => {
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[10.5px] font-mono font-semibold text-[var(--tl-text-variant)] tabular-nums">
+                            <span className="text-[11px] font-mono font-semibold text-[var(--tl-text-variant)] tabular-nums">
                               {formatTimeWib(job.scheduledStartTime)}
                             </span>
                             <span className="text-[10.5px] text-[var(--tl-outline)]">·</span>
                             <ServiceLabel serviceType={job.serviceType} />
                           </div>
-                          <strong className="block text-[13px] font-semibold text-[var(--tl-text)] truncate">
+                          <strong className="block text-[13.5px] font-bold text-[var(--tl-text)] truncate">
                             {job.projectName}
                           </strong>
-                          <p className="text-[11px] text-[var(--tl-text-variant)] truncate">
+                          <p className="text-[11.5px] text-[var(--tl-text-variant)] truncate">
                             {job.clientName || job.projectAddress}
                           </p>
                         </div>
@@ -1552,36 +1568,40 @@ export const ExecutorHome: React.FC = () => {
                     ))}
                   </div>
                 ) : (
-                  <div className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] p-4 text-center text-xs text-[var(--tl-text-variant)]">
+                  <div className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] p-4 text-center text-xs text-[var(--tl-text-variant)]">
                     Tidak ada jadwal antrean tambahan hari ini.
                   </div>
                 )}
               </section>
 
               {/* Riwayat Pekerjaan Terbaru — Date-Categorized Quick Tracking Panel */}
-              <section data-testid="home-history-preview" className="space-y-2">
+              <section
+                data-testid="home-history-preview"
+                data-tour="home-history-preview"
+                className="space-y-2"
+              >
                 <div className="flex items-center justify-between px-0.5">
-                  <h2 className="text-[13.5px] font-bold text-[var(--tl-text)]">
+                  <h2 className="text-[14px] font-bold text-[var(--tl-text)]">
                     Riwayat Pekerjaan ({completedJobs.length})
                   </h2>
                   <button
                     type="button"
                     onClick={() => navigateTo('history', { reset: true })}
-                    className="text-[11.5px] font-semibold text-[var(--tl-secondary)] hover:underline cursor-pointer"
+                    className="text-[12px] font-semibold text-[var(--tl-secondary)] hover:underline cursor-pointer"
                   >
                     Lihat Semua
                   </button>
                 </div>
 
                 {recentHistoryGroups.length > 0 ? (
-                  <div className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] overflow-hidden divide-y divide-[var(--tl-container)]">
+                  <div className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] overflow-hidden divide-y divide-[var(--tl-border)]">
                     {recentHistoryGroups.map(group => (
                       <div key={group.dateKey}>
-                        <div className="px-3.5 py-1.5 bg-[var(--tl-low)] flex items-center justify-between text-[10.5px]">
+                        <div className="px-3.5 py-2 bg-[var(--tl-low)] border-b border-[var(--tl-border)] flex items-center justify-between text-[11px]">
                           <span className="font-bold text-[var(--tl-text)]">{group.title}</span>
                           <span className="text-[var(--tl-text-variant)]">{group.subtitle}</span>
                         </div>
-                        <div className="divide-y divide-[var(--tl-container)]">
+                        <div className="divide-y divide-[var(--tl-border)]">
                           {group.reports.map(rep => (
                             <button
                               key={rep.id}
@@ -1594,22 +1614,22 @@ export const ExecutorHome: React.FC = () => {
                               className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--tl-low)]/50 active:scale-[0.99] transition-all cursor-pointer"
                             >
                               <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex items-center gap-1.5 text-[10.5px]">
+                                <div className="flex items-center gap-1.5 text-[11px]">
                                   <span className="font-mono font-semibold text-[var(--tl-text-variant)]">
                                     {formatWoCode(rep.id)}
                                   </span>
                                   <span className="text-[var(--tl-outline)]">·</span>
                                   <ServiceLabel serviceType={rep.serviceType} />
                                 </div>
-                                <strong className="block text-[12.5px] font-semibold text-[var(--tl-text)] truncate">
+                                <strong className="block text-[13px] font-bold text-[var(--tl-text)] truncate">
                                   {rep.projectName}
                                 </strong>
-                                <p className="text-[10.5px] text-[var(--tl-text-variant)] truncate">
+                                <p className="text-[11px] text-[var(--tl-text-variant)] truncate">
                                   {rep.clientName || rep.projectAddress}
                                 </p>
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-[10.5px] font-mono text-[var(--tl-text-variant)] tabular-nums">
+                                <span className="text-[11px] font-mono text-[var(--tl-text-variant)] tabular-nums">
                                   {formatTimeWib(rep.checkOutAt || rep.createdAt)}
                                 </span>
                                 <ChevronRight size={14} className="text-[var(--tl-outline)]" />
@@ -1621,7 +1641,7 @@ export const ExecutorHome: React.FC = () => {
                     ))}
                   </div>
                 ) : (
-                  <div className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] p-4 text-center text-xs text-[var(--tl-text-variant)]">
+                  <div className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] p-4 text-center text-xs text-[var(--tl-text-variant)]">
                     Laporan pekerjaan yang telah selesai akan tercatat di sini berdasarkan tanggal.
                   </div>
                 )}
@@ -1655,9 +1675,10 @@ export const ExecutorHome: React.FC = () => {
 
               {/* 3-Day Temporal Segmented Switcher (+ Semua when tasks exist outside 3-day window) */}
               <div
+                data-tour="jobs-day-tabs"
                 role="tablist"
                 aria-label="Filter Hari Tugas"
-                className={`grid ${hasOutsideThreeDayTasks ? 'grid-cols-4' : 'grid-cols-3'} p-1 rounded-2xl bg-[var(--tl-low)] gap-1`}
+                className={`grid ${hasOutsideThreeDayTasks ? 'grid-cols-4' : 'grid-cols-3'} rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] shadow-[var(--tl-shadow-card)] overflow-hidden`}
               >
                 {(
                   [
@@ -1677,9 +1698,9 @@ export const ExecutorHome: React.FC = () => {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setTaskDayTab(tab.id)}
-                      className={`min-h-[42px] px-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                      className={`min-h-[42px] px-1.5 text-[12px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
                         active
-                          ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)] shadow-xs'
+                          ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
                           : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
                       }`}
                     >
@@ -1689,7 +1710,7 @@ export const ExecutorHome: React.FC = () => {
                           className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
                             active
                               ? 'bg-white/20 text-white'
-                              : 'bg-[var(--tl-card)] text-[var(--tl-text-variant)]'
+                              : 'bg-[var(--tl-low)] text-[var(--tl-text-variant)]'
                           }`}
                         >
                           {tab.count}
@@ -1701,14 +1722,14 @@ export const ExecutorHome: React.FC = () => {
               </div>
 
               {/* Search Input */}
-              <div className="relative flex items-center">
+              <div data-tour="jobs-search" className="relative flex items-center">
                 <Search size={16} className="absolute left-3.5 text-[var(--tl-outline)]" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Cari WO, lokasi, atau klien..."
-                  className="w-full h-11 pl-10 pr-9 rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] text-xs text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
+                  className="w-full h-11 pl-10 pr-9 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-[12.5px] text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
                 />
                 {searchQuery && (
                   <button
@@ -1723,7 +1744,7 @@ export const ExecutorHome: React.FC = () => {
               </div>
 
               {/* Task Cards Stream */}
-              <div className="space-y-3">
+              <div data-tour="jobs-list" className="space-y-3">
                 {filteredDayTasks.map(({ project, report }) => {
                   const status = report?.status || (project.lockedAt ? 'COMPLETED' : 'READY');
                   const isDone = ['COMPLETED', 'REVIEWED', 'FLAGGED'].includes(status);
@@ -1733,12 +1754,12 @@ export const ExecutorHome: React.FC = () => {
                   return (
                     <article
                       key={project.id}
-                      className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] p-3.5 space-y-2.5"
+                      className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] p-3.5 space-y-2.5"
                     >
                       {/* Top Meta Row */}
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5 flex-wrap text-[10.5px]">
-                          <span className="font-mono font-semibold text-[var(--tl-text)]">
+                      <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-[var(--tl-border)]">
+                        <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                          <span className="font-mono font-bold text-[var(--tl-text)]">
                             {woCode}
                           </span>
                           <span className="text-[var(--tl-outline)]">·</span>
@@ -1753,17 +1774,17 @@ export const ExecutorHome: React.FC = () => {
 
                       {/* Title & Location */}
                       <div>
-                        <h2 className="text-[14px] font-semibold text-[var(--tl-text)] leading-snug">
+                        <h2 className="text-[14.5px] font-bold text-[var(--tl-text)] leading-snug">
                           {project.projectName}
                         </h2>
-                        <p className="text-[11.5px] text-[var(--tl-text-variant)] mt-0.5 flex items-start gap-1">
-                          <MapPin size={12} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
+                        <p className="text-[12px] text-[var(--tl-text-variant)] mt-0.5 flex items-start gap-1">
+                          <MapPin size={12.5} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
                           <span className="line-clamp-2">{project.clientName ? `${project.clientName} · ` : ''}{project.address}</span>
                         </p>
                       </div>
 
                       {/* Collapsible Accordion: Rincian Tugas & Lokasi (Collapsed by default) */}
-                      <details className="group rounded-xl bg-[var(--tl-low)] overflow-hidden">
+                      <details className="group rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] overflow-hidden">
                         <summary className="min-h-[40px] px-3 py-2 flex items-center justify-between text-[11.5px] font-bold text-[var(--tl-primary)] cursor-pointer select-none list-none">
                           <span>Rincian Tugas &amp; Lokasi</span>
                           <ChevronDown
@@ -2126,6 +2147,7 @@ export const ExecutorHome: React.FC = () => {
             technicianNip={user.nip}
             isOnline={isOnline}
             onBack={() => goBack('home')}
+            onOpenGuide={handleOpenGuidePrompt}
             onCapturePhoto={tag =>
               setActiveCameraAction({ type: 'PROGRESS', report: activeTaskReport, photoTag: tag })
             }
@@ -2147,6 +2169,7 @@ export const ExecutorHome: React.FC = () => {
             pendingQueueCount={pendingCount}
             isSyncing={isSyncing}
             isHistoryDetail={isViewingHistoryDetail}
+            onOpenGuide={handleOpenGuidePrompt}
             onSyncNow={handleRequestSync}
             onViewPhoto={photo => setViewingPhoto(photo)}
             onBack={() => goBack(isViewingHistoryDetail ? 'history' : 'home')}
@@ -2209,52 +2232,58 @@ export const ExecutorHome: React.FC = () => {
 
             <main className="flex-1 px-4 pt-3.5 pb-24 space-y-3.5">
               {/* Profile Identity Card */}
-              <div className="p-4 rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] text-center space-y-1">
+              <div className="p-4 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-center space-y-1">
                 <div className="w-14 h-14 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] font-bold text-base flex items-center justify-center mx-auto shadow-sm">
                   {initials}
                 </div>
-                <h1 className="text-[15.5px] font-bold text-[var(--tl-text)] pt-1">{user.name}</h1>
-                <p className="text-[11px] font-semibold text-[var(--tl-secondary)]">Teknisi Lapangan</p>
-                <p className="text-[11px] font-mono text-[var(--tl-text-variant)] pt-0.5">
+                <h1 className="text-[16px] font-bold text-[var(--tl-text)] pt-1">{user.name}</h1>
+                <p className="text-[11.5px] font-semibold text-[var(--tl-secondary)]">Teknisi Lapangan</p>
+                <p className="text-[11.5px] font-mono text-[var(--tl-text-variant)] pt-0.5">
                   NIP: {user.nip || '-'} · {user.email}
                 </p>
               </div>
 
               {/* 3 Core Monthly Metrics */}
-              <div className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] grid grid-cols-3 divide-x divide-[var(--tl-container)] py-3">
+              <div
+                data-tour="profile-metrics"
+                className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] grid grid-cols-3 divide-x divide-[var(--tl-border)] py-3"
+              >
                 <div className="px-2 text-center">
-                  <strong className="block text-[17px] font-mono font-bold tabular-nums text-[var(--tl-text)]">
+                  <strong className="block text-[17.5px] font-mono font-bold tabular-nums text-[var(--tl-text)]">
                     {monthlyStats.monthlyTasks}
                   </strong>
-                  <span className="text-[10.5px] font-medium text-[var(--tl-text-variant)]">Bulan Ini</span>
+                  <span className="text-[11px] font-semibold text-[var(--tl-text-variant)]">Bulan Ini</span>
                 </div>
                 <div className="px-2 text-center">
-                  <strong className="block text-[17px] font-mono font-bold tabular-nums text-[var(--tl-secondary)]">
+                  <strong className="block text-[17.5px] font-mono font-bold tabular-nums text-[var(--tl-secondary)]">
                     {monthlyStats.syncRate}%
                   </strong>
-                  <span className="text-[10.5px] font-medium text-[var(--tl-text-variant)]">Terkirim</span>
+                  <span className="text-[11px] font-semibold text-[var(--tl-text-variant)]">Terkirim</span>
                 </div>
                 <div className="px-2 text-center">
-                  <strong className="block text-[17px] font-mono font-bold tabular-nums text-[var(--tl-text)]">
+                  <strong className="block text-[17.5px] font-mono font-bold tabular-nums text-[var(--tl-text)]">
                     {pendingCount}
                   </strong>
-                  <span className="text-[10.5px] font-medium text-[var(--tl-text-variant)]">Antrean</span>
+                  <span className="text-[11px] font-semibold text-[var(--tl-text-variant)]">Antrean</span>
                 </div>
               </div>
 
               {/* Light / Dark Mode Switcher */}
-              <div className="p-4 rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] space-y-2.5">
+              <div
+                data-tour="profile-theme"
+                className="p-4 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] space-y-2.5"
+              >
                 <div>
-                  <strong className="block text-xs font-bold text-[var(--tl-text)]">Tampilan Layar</strong>
-                  <small className="text-[11px] text-[var(--tl-text-variant)]">
+                  <strong className="block text-[13px] font-bold text-[var(--tl-text)]">Tampilan Layar</strong>
+                  <small className="text-[11.5px] text-[var(--tl-text-variant)]">
                     Gunakan Mode Gelap saat bekerja di basement atau area minim cahaya.
                   </small>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 rounded-xl border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setTheme('light')}
-                    className={`min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                    className={`min-h-[44px] text-[12.5px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
                       resolvedTheme === 'light'
                         ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
                         : 'bg-[var(--tl-low)] text-[var(--tl-text)]'
@@ -2265,7 +2294,7 @@ export const ExecutorHome: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setTheme('dark')}
-                    className={`min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                    className={`min-h-[44px] text-[12.5px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
                       resolvedTheme === 'dark'
                         ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
                         : 'bg-[var(--tl-low)] text-[var(--tl-text)]'
@@ -2283,7 +2312,10 @@ export const ExecutorHome: React.FC = () => {
               )}
 
               {/* Account & Maintenance Actions */}
-              <div className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] divide-y divide-[var(--tl-container)] overflow-hidden">
+              <div
+                data-tour="profile-actions"
+                className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] divide-y divide-[var(--tl-border)] overflow-hidden"
+              >
                 {pendingCount > 0 && (
                   <button
                     type="button"
@@ -2588,6 +2620,12 @@ export const ExecutorHome: React.FC = () => {
       <ConfirmActionModal request={confirmRequest} onClose={closeConfirm} />
       <TechnicianSpotlightGuide
         mode={guideMode}
+        currentPage={page}
+        onNavigatePage={nextPage => {
+          setSelectedProjectDetailId(null);
+          setIsViewingHistoryDetail(false);
+          navigateTo(nextPage as TechPage, { reset: true });
+        }}
         onAcceptTour={handleStartSpotlightTour}
         onDismiss={handleDismissGuide}
         onComplete={handleCompleteGuide}

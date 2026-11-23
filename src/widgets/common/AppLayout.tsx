@@ -290,7 +290,7 @@ export function AppLayout({
                         )}
                     </div>
 
-                    <nav className="flex-1 overflow-y-auto overflow-x-hidden py-4 px-3 space-y-1 no-scrollbar" aria-label="Daftar modul aplikasi">
+                    <nav data-app-tour="sidebar-nav" className="flex-1 overflow-y-auto overflow-x-hidden py-4 px-3 space-y-1 no-scrollbar" aria-label="Daftar modul aplikasi">
                         {sidebarItems.map(item => {
                             const active = activeTab === item.id;
                             const danger = item.danger;

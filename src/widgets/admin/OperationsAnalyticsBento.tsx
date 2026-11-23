@@ -210,7 +210,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       </div>
 
       {/* 4 Focused KPI Summary Cards with Fieldwork Glassmorphism & Hover Micro-Interactions */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div data-app-tour="dashboard-kpi" className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         {kpiItems.map(item => (
           <button
             key={item.code}
@@ -239,7 +239,10 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       {/* Main Content Split: Recent Work Reports Table + Priority Panel */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left 8 Columns: Tabel Laporan Kerja Terbaru */}
-        <section className="xl:col-span-8 clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
+        <section
+          data-app-tour="dashboard-recent-reports"
+          className="xl:col-span-8 clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl overflow-hidden"
+        >
           <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
@@ -338,7 +341,10 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
         </section>
 
         {/* Right 4 Columns: Panel Perlu Tindakan & Aktivitas */}
-        <section className="xl:col-span-4 clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-5 space-y-4">
+        <section
+          data-app-tour="dashboard-priority"
+          className="xl:col-span-4 clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-5 space-y-4"
+        >
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">

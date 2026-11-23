@@ -114,13 +114,13 @@ export const HistoryDateRangePicker: React.FC<HistoryDateRangePickerProps> = ({
     <section
       data-testid="history-date-range-picker"
       aria-label="Pemilih Rentang Tanggal Riwayat"
-      className="p-3.5 rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] space-y-3 border border-[var(--tl-container)]"
+      className="p-3.5 rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] space-y-3 border border-[var(--tl-border)]"
     >
       {/* Header Row */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--tl-border)]">
         <div className="flex items-center gap-1.5 min-w-0">
           <Calendar size={14} className="text-[var(--tl-secondary)] shrink-0" />
-          <strong className="text-xs font-bold text-[var(--tl-text)] truncate">
+          <strong className="text-[13px] font-bold text-[var(--tl-text)] truncate">
             Rentang Tanggal
           </strong>
         </div>
@@ -128,7 +128,7 @@ export const HistoryDateRangePicker: React.FC<HistoryDateRangePickerProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Tutup pemilih tanggal"
-          className="w-7 h-7 rounded-lg bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-text-variant)] flex items-center justify-center cursor-pointer"
+          className="w-7 h-7 rounded-lg bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text-variant)] flex items-center justify-center cursor-pointer"
         >
           <X size={14} />
         </button>
@@ -137,7 +137,7 @@ export const HistoryDateRangePicker: React.FC<HistoryDateRangePickerProps> = ({
       {/* Start & End Date Direct Inputs */}
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
-          <span className="block text-[10px] font-semibold text-[var(--tl-text-variant)] mb-1">
+          <span className="block text-[10.5px] font-semibold text-[var(--tl-text-variant)] mb-1">
             Tanggal Mulai
           </span>
           <input
@@ -145,11 +145,11 @@ export const HistoryDateRangePicker: React.FC<HistoryDateRangePickerProps> = ({
             data-testid="date-range-start-input"
             value={draft.startDate}
             onChange={e => handleInputChange('startDate', e.target.value)}
-            className="w-full h-9 px-2 rounded-xl bg-[var(--tl-low)] text-[11.5px] font-mono text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
+            className="w-full h-9 px-2 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[11.5px] font-mono text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
           />
         </label>
         <label className="block">
-          <span className="block text-[10px] font-semibold text-[var(--tl-text-variant)] mb-1">
+          <span className="block text-[10.5px] font-semibold text-[var(--tl-text-variant)] mb-1">
             Tanggal Akhir
           </span>
           <input
@@ -157,13 +157,13 @@ export const HistoryDateRangePicker: React.FC<HistoryDateRangePickerProps> = ({
             data-testid="date-range-end-input"
             value={draft.endDate}
             onChange={e => handleInputChange('endDate', e.target.value)}
-            className="w-full h-9 px-2 rounded-xl bg-[var(--tl-low)] text-[11.5px] font-mono text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
+            className="w-full h-9 px-2 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[11.5px] font-mono text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
           />
         </label>
       </div>
 
       {/* Quick Shortcuts inside Picker */}
-      <div className="grid grid-cols-4 gap-1">
+      <div className="grid grid-cols-4 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] overflow-hidden">
         {(
           [
             { id: 'LAST_7', label: '7 Hari' },
@@ -177,7 +177,7 @@ export const HistoryDateRangePicker: React.FC<HistoryDateRangePickerProps> = ({
             type="button"
             data-testid={`date-range-shortcut-${preset.id.toLowerCase()}`}
             onClick={() => handleQuickPreset(preset.id)}
-            className="min-h-[28px] px-1.5 rounded-lg bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[10.5px] font-semibold text-[var(--tl-text)] transition-colors cursor-pointer truncate"
+            className="min-h-[30px] px-1.5 hover:bg-[var(--tl-container)] text-[11px] font-semibold text-[var(--tl-text)] transition-colors cursor-pointer truncate"
           >
             {preset.label}
           </button>
@@ -187,7 +187,7 @@ export const HistoryDateRangePicker: React.FC<HistoryDateRangePickerProps> = ({
       {/* Interactive Monthly Calendar */}
       <div
         data-testid="date-range-calendar"
-        className="rounded-xl bg-[var(--tl-low)]/65 p-2.5 space-y-2"
+        className="rounded-xl bg-[var(--tl-low)]/65 border border-[var(--tl-border)] p-2.5 space-y-2"
       >
         <div className="flex items-center justify-between gap-2 px-0.5">
           <button

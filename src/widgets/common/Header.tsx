@@ -13,6 +13,7 @@ import {
   Sun,
   Moon,
   Monitor,
+  HelpCircle,
 } from 'lucide-react';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { RoleGuidebookModal } from './RoleGuidebookModal';
@@ -42,6 +43,7 @@ interface HeaderProps {
   modules?: QuickJumpModuleItem[];
   activeModuleId?: string;
   onSelectModule?: (id: string) => void;
+  onOpenAppGuide?: () => void;
 }
 
 const ROLE_BADGE_LABELS: Record<string, string> = {
@@ -68,6 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
   modules = [],
   activeModuleId,
   onSelectModule,
+  onOpenAppGuide,
 }) => {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [showGuidebook, setShowGuidebook] = useState(false);
@@ -148,8 +151,11 @@ export const Header: React.FC<HeaderProps> = ({
             </strong>
           </div>
 
-          {/* Right: Refresh + Profile Menu */}
-          <div className="flex items-center gap-2 shrink-0 text-[var(--text-secondary)]">
+          {/* Right: Help Guide + Refresh + Profile Menu */}
+          <div
+            data-app-tour="header-actions"
+            className="flex items-center gap-2 shrink-0 text-[var(--text-secondary)]"
+          >
             {pendingCount > 0 && (
               <button
                 type="button"
@@ -161,6 +167,25 @@ export const Header: React.FC<HeaderProps> = ({
                 {isSyncing ? 'Menyinkronkan...' : `${pendingCount} Belum Sinkron`}
               </button>
             )}
+
+            {/* Accessible Help Icon: Panduan Aplikasi */}
+            <button
+              type="button"
+              data-testid="app-guide-trigger"
+              onClick={() => {
+                if (onOpenAppGuide) {
+                  onOpenAppGuide();
+                } else {
+                  setShowGuidebook(true);
+                }
+              }}
+              aria-label="Buka Panduan Aplikasi"
+              title="Panduan Aplikasi — Tur Interaktif"
+              className="h-9 px-2.5 sm:px-3 rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-primary)] hover:bg-[var(--bg-secondary)] text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <HelpCircle size={16} className="text-[var(--accent-text)] shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Panduan</span>
+            </button>
 
             {/* Refresh Button */}
             <button
@@ -254,7 +279,20 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                     </div>
 
-                    {!isMasterSuper && (
+                    {onOpenAppGuide ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          onOpenAppGuide();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
+                      >
+                        <HelpCircle size={16} className="text-[var(--accent-text)]" aria-hidden="true" />
+                        <span>Panduan Aplikasi</span>
+                      </button>
+                    ) : !isMasterSuper ? (
                       <button
                         type="button"
                         role="menuitem"
@@ -267,7 +305,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <BookOpen size={16} className="text-[var(--text-muted)]" aria-hidden="true" />
                         <span>Panduan Penggunaan</span>
                       </button>
-                    )}
+                    ) : null}
 
                     <button
                       type="button"

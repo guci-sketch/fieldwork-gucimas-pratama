@@ -123,57 +123,241 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
       {/* Header + Quiet Summary */}
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h1 className="text-[17px] font-bold tracking-tight text-[var(--tl-text)]">
+          <h1 className="text-[18px] font-bold tracking-tight text-[var(--tl-text)]">
             Riwayat Pekerjaan
           </h1>
-          <p className="text-[11.5px] text-[var(--tl-text-variant)] mt-0.5">
+          <p className="text-[12px] text-[var(--tl-text-variant)] mt-0.5">
             {summary.totalReports} laporan selesai · {summary.totalDays} tanggal tercatat
           </p>
         </div>
-        <span className="text-[11px] font-semibold text-[var(--tl-secondary)] pt-1 shrink-0">
+        <span className="text-[11.5px] font-semibold text-[var(--tl-secondary)] pt-1 shrink-0">
           Arsip Resmi
         </span>
       </div>
 
-      {/* Search + Custom Date Range Toggle */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1 flex items-center">
-          <Search size={15} className="absolute left-3.5 text-[var(--tl-outline)]" />
-          <input
-            type="text"
-            data-testid="history-search-input"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Cari WO, proyek, klien..."
-            className="w-full h-10 pl-9 pr-8 rounded-xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] text-xs text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
-          />
-          {search && (
+      {/* Unified Structured Filter Grid Card */}
+      <section
+        aria-label="Filter Riwayat Pekerjaan"
+        className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] divide-y divide-[var(--tl-border)] overflow-hidden"
+      >
+        {/* Row 1: Search + Custom Date Range Toggle */}
+        <div data-tour="history-search-date" className="p-2.5 space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 flex items-center">
+              <Search size={15} className="absolute left-3 text-[var(--tl-outline)]" />
+              <input
+                type="text"
+                data-testid="history-search-input"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Cari WO, proyek, klien..."
+                className="w-full h-9 pl-9 pr-8 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[12.5px] text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
+              />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Hapus pencarian riwayat"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2 p-1 text-[var(--tl-outline)] hover:text-[var(--tl-text)] cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
-              aria-label="Hapus pencarian riwayat"
-              onClick={() => setSearch('')}
-              className="absolute right-2.5 p-1 text-[var(--tl-outline)] hover:text-[var(--tl-text)] cursor-pointer"
+              data-testid="history-date-range-toggle"
+              onClick={() => setShowDateFilter(v => !v)}
+              aria-label="Filter Rentang Tanggal"
+              className={`h-9 px-3 rounded-xl text-[12px] font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer border transition-colors ${
+                showDateFilter || dateFrom || dateTo
+                  ? 'bg-[var(--tl-primary)] border-[var(--tl-primary)] text-[var(--tl-on-primary)]'
+                  : 'bg-[var(--tl-low)] border-[var(--tl-border)] text-[var(--tl-text)] hover:bg-[var(--tl-container)]'
+              }`}
             >
-              <X size={14} />
+              <Calendar size={14} />
+              <span>Tanggal</span>
             </button>
+          </div>
+
+          {/* Active Custom Range Readout */}
+          {(dateFrom || dateTo) && !showDateFilter && (
+            <div
+              data-testid="active-date-range-bar"
+              className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[11.5px] font-semibold text-[var(--tl-primary)]"
+            >
+              <button
+                type="button"
+                onClick={() => setShowDateFilter(true)}
+                className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:underline text-left"
+              >
+                <Calendar size={12} className="shrink-0" />
+                <span className="truncate">
+                  {formatDateRangeSummary({ startDate: dateFrom, endDate: dateTo })}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="Hapus filter tanggal"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className="p-0.5 cursor-pointer hover:opacity-75 shrink-0"
+              >
+                <X size={13} />
+              </button>
+            </div>
           )}
         </div>
 
-        <button
-          type="button"
-          data-testid="history-date-range-toggle"
-          onClick={() => setShowDateFilter(v => !v)}
-          aria-label="Filter Rentang Tanggal"
-          className={`h-10 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer shadow-[var(--tl-shadow-card)] transition-colors ${
-            showDateFilter || dateFrom || dateTo
-              ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
-              : 'bg-[var(--tl-card)] text-[var(--tl-text)]'
-          }`}
-        >
-          <Calendar size={14} />
-          <span>Tanggal</span>
-        </button>
-      </div>
+        {/* Row 2: Quick Period, Service Category & Project Status Filter Grid */}
+        <div data-tour="history-filters" className="divide-y divide-[var(--tl-border)]">
+          {/* Quick Date Period Bar */}
+          <div className="p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--tl-text-variant)]">
+                Periode
+              </span>
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  data-testid="history-reset-filters-btn"
+                  onClick={handleResetFilters}
+                  className="text-[11px] font-semibold text-[var(--tl-secondary)] inline-flex items-center gap-1 cursor-pointer shrink-0 hover:underline"
+                >
+                  <RotateCcw size={11} />
+                  <span>Reset Filter</span>
+                </button>
+              )}
+            </div>
+            <div
+              role="tablist"
+              aria-label="Filter Periode Riwayat"
+              className="grid grid-cols-4 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] overflow-hidden"
+            >
+              {(
+                [
+                  { id: 'ALL', label: 'Semua' },
+                  { id: 'TODAY', label: 'Hari Ini' },
+                  { id: 'WEEK', label: '7 Hari' },
+                  { id: 'MONTH', label: '30 Hari' },
+                ] as const
+              ).map(item => {
+                const active = !dateFrom && !dateTo && datePreset === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`history-preset-${item.id.toLowerCase()}`}
+                    onClick={() => {
+                      setDateFrom('');
+                      setDateTo('');
+                      setDatePreset(item.id);
+                    }}
+                    className={`min-h-[32px] text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--tl-card)] text-[var(--tl-primary)] font-bold'
+                        : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Service Type Filter Grid */}
+          <div className="p-2.5 space-y-1.5">
+            <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--tl-text-variant)]">
+              Kategori Layanan
+            </span>
+            <div className="grid grid-cols-3 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] overflow-hidden">
+              {(
+                [
+                  { id: 'ALL', label: `Semua (${completedJobs.length})` },
+                  { id: 'AR', label: 'Anti Rayap' },
+                  { id: 'PCO', label: 'Pest Control' },
+                ] as const
+              ).map(cat => {
+                const active = category === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    data-testid={`history-cat-${cat.id.toLowerCase()}`}
+                    onClick={() => setCategory(cat.id)}
+                    className={`min-h-[32px] px-1.5 text-[11.5px] font-semibold transition-colors cursor-pointer truncate ${
+                      active
+                        ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)] font-bold'
+                        : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Project Status Filter Grid (Semua | Selesai | Ditinjau | Ditandai) */}
+          <div className="p-2.5 space-y-1.5">
+            <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--tl-text-variant)]">
+              Status Proyek
+            </span>
+            <div
+              role="group"
+              aria-label="Filter Status Laporan"
+              data-testid="history-status-filter-bar"
+              className="grid grid-cols-4 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] overflow-hidden"
+            >
+              {(
+                [
+                  { id: 'ALL', label: 'Semua', count: statusCounts.all },
+                  { id: 'COMPLETED', label: 'Selesai', count: statusCounts.completed },
+                  { id: 'REVIEWED', label: 'Ditinjau', count: statusCounts.reviewed },
+                  { id: 'FLAGGED', label: 'Ditandai', count: statusCounts.flagged },
+                ] as const
+              ).map(st => {
+                const active = statusFilter === st.id;
+                const activeClasses =
+                  st.id === 'FLAGGED'
+                    ? 'bg-amber-600 text-white'
+                    : st.id === 'REVIEWED'
+                    ? 'bg-sky-700 text-white'
+                    : 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]';
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`history-status-${st.id.toLowerCase()}`}
+                    onClick={() => setStatusFilter(st.id)}
+                    className={`min-h-[34px] px-1 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                      active
+                        ? activeClasses
+                        : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
+                    }`}
+                  >
+                    <span className="truncate">{st.label}</span>
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        active ? 'opacity-90' : 'text-[var(--tl-outline)]'
+                      }`}
+                    >
+                      {st.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Interactive Date Range Picker Component */}
       {showDateFilter && (
@@ -192,363 +376,219 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
         />
       )}
 
-      {/* Active Custom Range Readout */}
-      {(dateFrom || dateTo) && !showDateFilter && (
-        <div
-          data-testid="active-date-range-bar"
-          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--tl-low)] text-[11px] font-semibold text-[var(--tl-primary)]"
-        >
-          <button
-            type="button"
-            onClick={() => setShowDateFilter(true)}
-            className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:underline text-left"
-          >
-            <Calendar size={12} className="shrink-0" />
-            <span className="truncate">
-              {formatDateRangeSummary({ startDate: dateFrom, endDate: dateTo })}
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-label="Hapus filter tanggal"
-            onClick={() => {
-              setDateFrom('');
-              setDateTo('');
-            }}
-            className="p-0.5 cursor-pointer hover:opacity-75 shrink-0"
-          >
-            <X size={13} />
-          </button>
-        </div>
-      )}
+      {/* Date-Categorized History Sections */}
+      <div data-tour="history-groups">
+        {dateGroups.length > 0 ? (
+          <div className="space-y-4">
+            {dateGroups.map(group => {
+              const isCollapsed = Boolean(collapsedDates[group.dateKey]);
+              return (
+                <section
+                  key={group.dateKey}
+                  data-testid="history-date-group"
+                  data-date-key={group.dateKey}
+                  aria-label={`Riwayat tanggal ${group.title}`}
+                  className="space-y-2"
+                >
+                  {/* Date Category Header */}
+                  <button
+                    type="button"
+                    data-testid="history-date-header"
+                    onClick={() => toggleDateCollapse(group.dateKey)}
+                    aria-expanded={!isCollapsed}
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] flex items-center justify-between gap-2 text-left cursor-pointer group"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-[var(--tl-secondary)] shrink-0" />
+                      <div className="min-w-0">
+                        <h2 className="text-[13px] font-bold text-[var(--tl-text)] leading-tight truncate">
+                          {group.title}
+                        </h2>
+                        {group.subtitle && (
+                          <span className="block text-[11px] text-[var(--tl-text-variant)]">
+                            {group.subtitle}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 text-[11.5px] font-semibold text-[var(--tl-text-variant)]">
+                      <span className="font-mono tabular-nums text-[var(--tl-secondary)]">
+                        {group.count} Laporan
+                      </span>
+                      {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                    </div>
+                  </button>
 
-      {/* Quick Date Period Bar (Disabled visually when custom range active) */}
-      <div
-        role="tablist"
-        aria-label="Filter Periode Riwayat"
-        className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[var(--tl-low)]"
-      >
-        {(
-          [
-            { id: 'ALL', label: 'Semua' },
-            { id: 'TODAY', label: 'Hari Ini' },
-            { id: 'WEEK', label: '7 Hari' },
-            { id: 'MONTH', label: '30 Hari' },
-          ] as const
-        ).map(item => {
-          const active = !dateFrom && !dateTo && datePreset === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              data-testid={`history-preset-${item.id.toLowerCase()}`}
-              onClick={() => {
-                setDateFrom('');
-                setDateTo('');
-                setDatePreset(item.id);
-              }}
-              className={`min-h-[32px] rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                active
-                  ? 'bg-[var(--tl-card)] text-[var(--tl-primary)] shadow-sm'
-                  : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
-              }`}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+                  {/* Reports inside this date category */}
+                  {!isCollapsed && (
+                    <div className="space-y-2.5 pl-2.5 border-l-2 border-[var(--tl-border-strong)]">
+                      {group.reports.map(rep => {
+                        const durationText = formatDurationId(
+                          rep.durationSeconds,
+                          rep.checkInAt,
+                          rep.checkOutAt
+                        );
+                        const isSample = isSampleCompleteReport(rep.id);
+                        const isTermite = isTermiteService(rep.serviceType);
+                        const completedTime = formatTimeWib(rep.checkOutAt || rep.createdAt);
+                        const hasGpsTag =
+                          Boolean(loadWorkPointLocation(rep.id)) ||
+                          isValidCoordinate(rep.checkInLatitude, rep.checkInLongitude);
+                        const statusMeta = getHistoryStatusMeta(rep.status);
 
-      {/* Service Type Filter Bar */}
-      <div className="flex items-center justify-between gap-2 text-[11.5px]">
-        <div className="flex items-center gap-1.5">
-          {(
-            [
-              { id: 'ALL', label: `Semua (${completedJobs.length})` },
-              { id: 'AR', label: 'Anti Rayap' },
-              { id: 'PCO', label: 'Pest Control' },
-            ] as const
-          ).map(cat => {
-            const active = category === cat.id;
-            return (
+                        return (
+                          <article
+                            key={rep.id}
+                            data-testid="history-report-card"
+                            data-report-status={rep.status}
+                            className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] overflow-hidden"
+                          >
+                            {/* Card Top Bar */}
+                            <div className="px-3.5 py-2 bg-[var(--tl-low)]/75 border-b border-[var(--tl-border)] flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-1.5 text-[11px] min-w-0">
+                                <span className="font-mono font-bold text-[var(--tl-text)]">
+                                  {formatWoCode(rep.id)}
+                                </span>
+                                <span className="text-[var(--tl-outline)]">·</span>
+                                <span
+                                  className={`font-bold ${
+                                    isTermite
+                                      ? 'text-amber-700 dark:text-amber-400'
+                                      : 'text-[var(--tl-secondary)]'
+                                  }`}
+                                >
+                                  {getServiceLabel(rep.serviceType)}
+                                </span>
+                                {isSample && (
+                                  <>
+                                    <span className="text-[var(--tl-outline)]">·</span>
+                                    <span className="font-semibold text-[var(--tl-primary)]">
+                                      Contoh Lengkap
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <span className="text-[11px] font-mono font-semibold text-[var(--tl-text-variant)] tabular-nums shrink-0">
+                                {completedTime}
+                              </span>
+                            </div>
+
+                            <div className="p-3.5 space-y-2.5">
+                              <div>
+                                <strong className="block text-[14px] font-bold text-[var(--tl-text)] leading-snug truncate">
+                                  {rep.projectName}
+                                </strong>
+                                <p className="text-[11.5px] text-[var(--tl-text-variant)] mt-0.5 truncate">
+                                  {[rep.clientName, rep.projectAddress].filter(Boolean).join(' · ') ||
+                                    'Lokasi lapangan'}
+                                </p>
+                              </div>
+
+                              {/* Structured 2x2 Divided Metadata Grid (Zero Truncation on Mobile) */}
+                              <div className="rounded-xl border border-[var(--tl-border)] bg-[var(--tl-low)] divide-y divide-[var(--tl-border)] text-[11.5px] text-[var(--tl-text-variant)] overflow-hidden">
+                                <div className="grid grid-cols-2 divide-x divide-[var(--tl-border)]">
+                                  <div className="px-2.5 py-1.5 flex items-center gap-1.5 font-semibold min-w-0">
+                                    <Camera size={12} className="text-[var(--tl-secondary)] shrink-0" />
+                                    <span className="truncate">{rep.photos.length} Foto</span>
+                                  </div>
+                                  <div className="px-2.5 py-1.5 flex items-center gap-1.5 font-semibold min-w-0">
+                                    <Clock size={12} className="text-[var(--tl-secondary)] shrink-0" />
+                                    <span className="truncate">{durationText}</span>
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-2 divide-x divide-[var(--tl-border)]">
+                                  <div className="px-2.5 py-1.5 flex items-center gap-1.5 font-semibold min-w-0">
+                                    <MapPin
+                                      size={12}
+                                      className={
+                                        hasGpsTag
+                                          ? 'text-[var(--tl-secondary)] shrink-0'
+                                          : 'text-[var(--tl-outline)] shrink-0'
+                                      }
+                                    />
+                                    <span className={hasGpsTag ? 'text-[var(--tl-text)] truncate' : 'truncate'}>
+                                      {hasGpsTag ? 'GPS Tersimpan' : 'Tanpa GPS'}
+                                    </span>
+                                  </div>
+                                  <div
+                                    data-testid="history-card-status"
+                                    className={`px-2.5 py-1.5 flex items-center gap-1.5 font-bold min-w-0 ${
+                                      statusMeta.tone === 'flagged'
+                                        ? 'text-amber-700 dark:text-amber-400'
+                                        : statusMeta.tone === 'reviewed'
+                                        ? 'text-sky-700 dark:text-sky-400'
+                                        : 'text-[var(--tl-secondary)]'
+                                    }`}
+                                  >
+                                    {statusMeta.tone === 'flagged' ? (
+                                      <AlertTriangle size={12} className="shrink-0" />
+                                    ) : statusMeta.tone === 'reviewed' ? (
+                                      <Eye size={12} className="shrink-0" />
+                                    ) : (
+                                      <CheckCircle2 size={12} className="shrink-0" />
+                                    )}
+                                    <span className="truncate">{statusMeta.label}</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenDetail(rep)}
+                                  className="min-h-[38px] px-3 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text)] text-[12px] font-semibold flex items-center justify-center gap-1 cursor-pointer active:scale-[0.98] transition-transform"
+                                >
+                                  <span>Lihat Detail</span>
+                                  <ChevronRight size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="history-download-pdf-btn"
+                                  disabled={downloadingPdfId === rep.id}
+                                  onClick={() => onRequestDownloadPdf(rep)}
+                                  className="min-h-[38px] px-3 rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-60"
+                                >
+                                  <Download size={13.5} />
+                                  <span>
+                                    {downloadingPdfId === rep.id ? 'Menyiapkan...' : 'Unduh PDF'}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-7 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-center space-y-2.5">
+            <div className="w-10 h-10 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[var(--tl-secondary)] flex items-center justify-center mx-auto">
+              <History size={18} />
+            </div>
+            <div>
+              <strong className="block text-[13px] font-bold text-[var(--tl-text)]">
+                Belum ada riwayat pada filter ini
+              </strong>
+              <p className="text-[11.5px] text-[var(--tl-text-variant)] mt-0.5">
+                Laporan yang sudah selesai akan otomatis terkelompok rapi berdasarkan tanggal pengerjaan.
+              </p>
+            </div>
+            {hasActiveFilter && (
               <button
-                key={cat.id}
                 type="button"
-                data-testid={`history-cat-${cat.id.toLowerCase()}`}
-                onClick={() => setCategory(cat.id)}
-                className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
-                    : 'bg-[var(--tl-card)] text-[var(--tl-text-variant)] shadow-[var(--tl-shadow-card)]'
-                }`}
+                onClick={handleResetFilters}
+                className="min-h-[36px] px-3.5 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-primary)] text-xs font-semibold cursor-pointer"
               >
-                {cat.label}
+                Tampilkan Semua Riwayat
               </button>
-            );
-          })}
-        </div>
-
-        {hasActiveFilter && (
-          <button
-            type="button"
-            data-testid="history-reset-filters-btn"
-            onClick={handleResetFilters}
-            className="text-[11px] font-semibold text-[var(--tl-secondary)] inline-flex items-center gap-1 cursor-pointer shrink-0"
-          >
-            <RotateCcw size={11} />
-            <span>Reset</span>
-          </button>
+            )}
+          </div>
         )}
       </div>
-
-      {/* Project Status Filter Bar (Semua | Selesai | Ditinjau | Ditandai) */}
-      <div
-        role="group"
-        aria-label="Filter Status Laporan"
-        data-testid="history-status-filter-bar"
-        className="grid grid-cols-4 gap-1.5"
-      >
-        {(
-          [
-            { id: 'ALL', label: 'Semua', count: statusCounts.all },
-            { id: 'COMPLETED', label: 'Selesai', count: statusCounts.completed },
-            { id: 'REVIEWED', label: 'Ditinjau', count: statusCounts.reviewed },
-            { id: 'FLAGGED', label: 'Ditandai', count: statusCounts.flagged },
-          ] as const
-        ).map(st => {
-          const active = statusFilter === st.id;
-          const activeClasses =
-            st.id === 'FLAGGED'
-              ? 'bg-amber-600 text-white'
-              : st.id === 'REVIEWED'
-              ? 'bg-sky-700 text-white'
-              : 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]';
-          return (
-            <button
-              key={st.id}
-              type="button"
-              aria-pressed={active}
-              data-testid={`history-status-${st.id.toLowerCase()}`}
-              onClick={() => setStatusFilter(st.id)}
-              className={`min-h-[32px] px-2 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                active
-                  ? activeClasses
-                  : 'bg-[var(--tl-card)] text-[var(--tl-text-variant)] shadow-[var(--tl-shadow-card)] hover:text-[var(--tl-text)]'
-              }`}
-            >
-              <span className="truncate">{st.label}</span>
-              <span
-                className={`font-mono text-[10px] tabular-nums ${
-                  active ? 'opacity-90' : 'text-[var(--tl-outline)]'
-                }`}
-              >
-                {st.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Date-Categorized History Sections */}
-      {dateGroups.length > 0 ? (
-        <div className="space-y-4">
-          {dateGroups.map(group => {
-            const isCollapsed = Boolean(collapsedDates[group.dateKey]);
-            return (
-              <section
-                key={group.dateKey}
-                data-testid="history-date-group"
-                data-date-key={group.dateKey}
-                aria-label={`Riwayat tanggal ${group.title}`}
-                className="space-y-2.5"
-              >
-                {/* Date Category Header */}
-                <button
-                  type="button"
-                  data-testid="history-date-header"
-                  onClick={() => toggleDateCollapse(group.dateKey)}
-                  aria-expanded={!isCollapsed}
-                  className="w-full px-1 py-1 flex items-center justify-between gap-2 text-left cursor-pointer group"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-2 h-2 rounded-full bg-[var(--tl-secondary)] shrink-0" />
-                    <div className="min-w-0">
-                      <h2 className="text-[12.5px] font-bold text-[var(--tl-text)] leading-tight truncate">
-                        {group.title}
-                      </h2>
-                      {group.subtitle && (
-                        <span className="block text-[10.5px] text-[var(--tl-text-variant)]">
-                          {group.subtitle}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0 text-[11px] font-semibold text-[var(--tl-text-variant)]">
-                    <span className="font-mono tabular-nums text-[var(--tl-secondary)]">
-                      {group.count} Laporan
-                    </span>
-                    {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                  </div>
-                </button>
-
-                {/* Reports inside this date category */}
-                {!isCollapsed && (
-                  <div className="space-y-2.5 pl-2.5 border-l-2 border-[var(--tl-container)]">
-                    {group.reports.map(rep => {
-                      const durationText = formatDurationId(
-                        rep.durationSeconds,
-                        rep.checkInAt,
-                        rep.checkOutAt
-                      );
-                      const isSample = isSampleCompleteReport(rep.id);
-                      const isTermite = isTermiteService(rep.serviceType);
-                      const completedTime = formatTimeWib(rep.checkOutAt || rep.createdAt);
-                      const hasGpsTag =
-                        Boolean(loadWorkPointLocation(rep.id)) ||
-                        isValidCoordinate(rep.checkInLatitude, rep.checkInLongitude);
-                      const statusMeta = getHistoryStatusMeta(rep.status);
-
-                      return (
-                        <article
-                          key={rep.id}
-                          data-testid="history-report-card"
-                          data-report-status={rep.status}
-                          className="p-3.5 rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] space-y-2.5"
-                        >
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <div className="flex items-center gap-1.5 text-[10.5px] min-w-0">
-                              <span className="font-mono font-semibold text-[var(--tl-text)]">
-                                {formatWoCode(rep.id)}
-                              </span>
-                              <span className="text-[var(--tl-outline)]">·</span>
-                              <span
-                                className={`font-semibold ${
-                                  isTermite
-                                    ? 'text-amber-700 dark:text-amber-400'
-                                    : 'text-[var(--tl-secondary)]'
-                                }`}
-                              >
-                                {getServiceLabel(rep.serviceType)}
-                              </span>
-                              {isSample && (
-                                <>
-                                  <span className="text-[var(--tl-outline)]">·</span>
-                                  <span className="font-semibold text-[var(--tl-primary)]">
-                                    Contoh Lengkap
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                            <span className="text-[10.5px] font-mono font-medium text-[var(--tl-text-variant)] tabular-nums shrink-0">
-                              {completedTime}
-                            </span>
-                          </div>
-
-                          <div>
-                            <strong className="block text-[13.5px] font-semibold text-[var(--tl-text)] leading-snug truncate">
-                              {rep.projectName}
-                            </strong>
-                            <p className="text-[11px] text-[var(--tl-text-variant)] mt-0.5 truncate">
-                              {[rep.clientName, rep.projectAddress].filter(Boolean).join(' · ') ||
-                                'Lokasi lapangan'}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-2.5 flex-wrap text-[10.5px] text-[var(--tl-text-variant)] bg-[var(--tl-low)] rounded-xl px-2.5 py-1.5">
-                            <span className="inline-flex items-center gap-1 font-medium">
-                              <Camera size={11.5} className="text-[var(--tl-secondary)]" />
-                              <span>{rep.photos.length} Foto</span>
-                            </span>
-                            {durationText !== '-' && (
-                              <span className="inline-flex items-center gap-1 font-medium">
-                                <Clock size={11.5} className="text-[var(--tl-secondary)]" />
-                                <span>{durationText}</span>
-                              </span>
-                            )}
-                            {hasGpsTag && (
-                              <span className="inline-flex items-center gap-1 font-medium text-[var(--tl-primary)]">
-                                <MapPin size={11.5} className="text-[var(--tl-secondary)]" />
-                                <span>GPS</span>
-                              </span>
-                            )}
-                            <span
-                              data-testid="history-card-status"
-                              className={`ml-auto inline-flex items-center gap-1 font-semibold ${
-                                statusMeta.tone === 'flagged'
-                                  ? 'text-amber-700 dark:text-amber-400'
-                                  : statusMeta.tone === 'reviewed'
-                                  ? 'text-sky-700 dark:text-sky-400'
-                                  : 'text-[var(--tl-secondary)]'
-                              }`}
-                            >
-                              {statusMeta.tone === 'flagged' ? (
-                                <AlertTriangle size={11} />
-                              ) : statusMeta.tone === 'reviewed' ? (
-                                <Eye size={11} />
-                              ) : (
-                                <CheckCircle2 size={11} />
-                              )}
-                              <span>{statusMeta.label}</span>
-                            </span>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onOpenDetail(rep)}
-                              className="min-h-[38px] px-3 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-text)] text-[11.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer active:scale-[0.98] transition-transform"
-                            >
-                              <span>Lihat Detail</span>
-                              <ChevronRight size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="history-download-pdf-btn"
-                              disabled={downloadingPdfId === rep.id}
-                              onClick={() => onRequestDownloadPdf(rep)}
-                              className="min-h-[38px] px-3 rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-60"
-                            >
-                              <Download size={13.5} />
-                              <span>
-                                {downloadingPdfId === rep.id ? 'Menyiapkan...' : 'Unduh PDF'}
-                              </span>
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="p-7 rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] text-center space-y-2.5">
-          <div className="w-10 h-10 rounded-xl bg-[var(--tl-low)] text-[var(--tl-secondary)] flex items-center justify-center mx-auto">
-            <History size={18} />
-          </div>
-          <div>
-            <strong className="block text-xs font-bold text-[var(--tl-text)]">
-              Belum ada riwayat pada filter ini
-            </strong>
-            <p className="text-[11px] text-[var(--tl-text-variant)] mt-0.5">
-              Laporan yang sudah selesai akan otomatis terkelompok rapi berdasarkan tanggal pengerjaan.
-            </p>
-          </div>
-          {hasActiveFilter && (
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="min-h-[36px] px-3.5 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-primary)] text-xs font-semibold cursor-pointer"
-            >
-              Tampilkan Semua Riwayat
-            </button>
-          )}
-        </div>
-      )}
     </main>
   );
 };

@@ -12,6 +12,7 @@ import {
   Copy,
   Download,
   FileText,
+  HelpCircle,
   Home,
   MapPin,
   MessageCircle,
@@ -56,6 +57,7 @@ interface CompletionPdfWaSheetProps {
   pendingQueueCount: number;
   isSyncing: boolean;
   isHistoryDetail?: boolean;
+  onOpenGuide?: () => void;
   onSyncNow: () => void;
   onViewPhoto: (photo: DocumentationPhoto) => void;
   onBack: () => void;
@@ -127,6 +129,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   pendingQueueCount,
   isSyncing,
   isHistoryDetail = false,
+  onOpenGuide,
   onSyncNow,
   onViewPhoto,
   onBack,
@@ -271,7 +274,19 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenGuide && (
+            <button
+              type="button"
+              data-testid="summary-open-guide-btn"
+              onClick={onOpenGuide}
+              aria-label="Panduan Ringkasan Laporan"
+              title="Panduan Ringkasan Laporan"
+              className="w-8 h-8 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+            >
+              <HelpCircle size={15} />
+            </button>
+          )}
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--tl-text-variant)]">
             <span
               className={`w-2 h-2 rounded-full ${
@@ -292,7 +307,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
       <main className="flex-1 px-4 pt-3.5 pb-40 space-y-3.5">
         {/* Post-checkout completion confirmation banner */}
         {!isHistoryDetail && (
-          <div className="rounded-2xl bg-[var(--tl-card)] p-3.5 flex items-center gap-3 shadow-[var(--tl-shadow-card)]">
+          <div className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 flex items-center gap-3 shadow-[var(--tl-shadow-card)]">
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                 hasOutboxPending
@@ -303,10 +318,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               {hasOutboxPending ? <CloudOff size={19} /> : <CheckCircle2 size={19} />}
             </div>
             <div className="min-w-0">
-              <h2 className="text-[13px] font-bold text-[var(--tl-text)]">
+              <h2 className="text-[13.5px] font-bold text-[var(--tl-text)]">
                 {hasOutboxPending ? 'Tersimpan di Antrean Offline' : 'Laporan Selesai & Disahkan'}
               </h2>
-              <p className="text-[11.5px] text-[var(--tl-text-variant)] mt-0.5 leading-snug">
+              <p className="text-[12px] text-[var(--tl-text-variant)] mt-0.5 leading-snug">
                 {hasOutboxPending
                   ? 'Data aman tersimpan di HP. Kirim ulang otomatis saat sinyal kembali.'
                   : 'Berita Acara siap diunduh sebagai PDF atau dibagikan ke PIC via WhatsApp.'}
@@ -318,13 +333,16 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
         {/* ================================================================ */}
         {/* CARD 1 — KARTU PENUGASAN UTAMA                                   */}
         {/* ================================================================ */}
-        <section className="rounded-2xl bg-[var(--tl-card)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-mono font-semibold text-[var(--tl-text-variant)]">
+        <section
+          data-tour="summary-minimap"
+          className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--tl-border)] text-[11.5px]">
+            <span className="font-mono font-bold text-[var(--tl-text-variant)]">
               {woCode} · {getServiceLabel(report.serviceType)}
               {isSampleReport ? ' · Contoh Lengkap' : ''}
             </span>
-            <span className="inline-flex items-center gap-1 font-semibold text-[var(--tl-secondary)] shrink-0">
+            <span className="inline-flex items-center gap-1 font-bold text-[var(--tl-secondary)] shrink-0">
               <CheckCircle2 size={12} />
               <span>Selesai</span>
             </span>
@@ -340,28 +358,28 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
           </div>
 
           {/* Inset Location & Time Metadata */}
-          <div className="rounded-xl bg-[var(--tl-low)] p-3.5 space-y-2.5 text-xs">
-            <div className="flex items-start gap-2.5">
+          <div className="rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] divide-y divide-[var(--tl-border)] text-xs overflow-hidden">
+            <div className="p-3 flex items-start gap-2.5">
               <MapPin size={15} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <span className="block text-[10.5px] font-semibold text-[var(--tl-text-variant)]">
                   Lokasi Pengerjaan
                 </span>
-                <strong className="block text-[var(--tl-text)] font-semibold leading-relaxed">
+                <strong className="block text-[var(--tl-text)] font-bold leading-relaxed">
                   {report.projectAddress || '-'}
                 </strong>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[var(--tl-container)]">
-              <div className="flex items-start gap-2">
+            <div className="grid grid-cols-2 divide-x divide-[var(--tl-border)]">
+              <div className="p-2.5 flex items-start gap-2">
                 <Calendar size={14} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
                 <div>
                   <span className="block text-[10.5px] text-[var(--tl-text-variant)]">Tanggal</span>
-                  <strong className="text-[var(--tl-text)] font-semibold">{workDateLabel}</strong>
+                  <strong className="text-[var(--tl-text)] font-bold">{workDateLabel}</strong>
                 </div>
               </div>
-              <div className="flex items-start gap-2">
+              <div className="p-2.5 flex items-start gap-2">
                 <Clock size={14} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
                 <div>
                   <span className="block text-[10.5px] text-[var(--tl-text-variant)]">
@@ -412,7 +430,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
         {/* ================================================================ */}
         {/* CARD 2 — DOKUMENTASI & PENGESAHAN PEKERJAAN                      */}
         {/* ================================================================ */}
-        <section className="rounded-2xl bg-[var(--tl-card)] p-3.5 space-y-3.5 shadow-[var(--tl-shadow-card)]">
+        <section
+          data-tour="summary-docs"
+          className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3.5 shadow-[var(--tl-shadow-card)]"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Camera size={15} className="text-[var(--tl-secondary)]" />
@@ -591,7 +612,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
         {/* ================================================================ */}
         {/* CARD 3 — PELAPORAN KERJA & PENANGANAN HAMA                       */}
         {/* ================================================================ */}
-        <section className="rounded-2xl bg-[var(--tl-card)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
+        <section className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
           <div className="flex items-center gap-2">
             <FileText size={15} className="text-[var(--tl-secondary)]" />
             <h3 className="text-[13px] font-bold text-[var(--tl-text)]">Pelaporan Kerja &amp; Penanganan Hama</h3>
@@ -735,7 +756,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
       </main>
 
       {/* Compact 2-Row Floating Footer Action Tray */}
-      <div className="tech-sticky-tray space-y-2">
+      <div data-tour="summary-actions" className="tech-sticky-tray space-y-2">
         <button
           type="button"
           data-testid="detail-download-pdf-btn"

@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Clock,
   Eraser,
+  HelpCircle,
   Loader2,
   LocateFixed,
   Lock,
@@ -67,6 +68,7 @@ interface TechnicianWorksheetProps {
   technicianNip?: string | null;
   isOnline?: boolean;
   onBack: () => void;
+  onOpenGuide?: () => void;
   onCapturePhoto: (tag: PhotoTag) => void;
   onViewPhoto: (photo: DocumentationPhoto) => void;
   onSaveTreatment: (input: TreatmentInput) => Promise<void>;
@@ -311,6 +313,7 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
   technicianNip,
   isOnline = true,
   onBack,
+  onOpenGuide,
   onCapturePhoto,
   onViewPhoto,
   onSaveTreatment,
@@ -728,7 +731,19 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold tabular-nums text-[var(--tl-text)]">
+          {onOpenGuide && (
+            <button
+              type="button"
+              data-testid="worksheet-open-guide-btn"
+              onClick={onOpenGuide}
+              aria-label="Panduan Form Laporan"
+              title="Panduan Form Laporan"
+              className="w-8 h-8 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+            >
+              <HelpCircle size={15} />
+            </button>
+          )}
+          <span className="inline-flex items-center gap-1 text-[11.5px] font-mono font-semibold tabular-nums text-[var(--tl-text)]">
             <Clock size={12} className="text-[var(--tl-secondary)]" />
             <span>{elapsedTime}</span>
           </span>
@@ -743,21 +758,21 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
         {validationMsg && (
           <div
             role="alert"
-            className="px-3.5 py-2.5 rounded-xl bg-[var(--tl-error-container)] text-[var(--tl-on-error-container)] text-[11.5px] font-semibold"
+            className="px-3.5 py-2.5 rounded-xl bg-[var(--tl-error-container)] text-[var(--tl-on-error-container)] text-[12px] font-semibold"
           >
             {validationMsg}
           </div>
         )}
 
         {/* ================================================================ */}
-        {/* TOP WORK ORDER CONTEXT CARD + 2-TAB SERVICE SWITCHER             */}
+        {/* TOP WORK ORDER CONTEXT CARD + LOCKED SERVICE BANNER              */}
         {/* ================================================================ */}
-        <section className="rounded-2xl bg-[var(--tl-card)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--tl-text-variant)]">
-            <span className="font-mono font-semibold text-[var(--tl-text)]">
+        <section className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--tl-border)] text-[11.5px] text-[var(--tl-text-variant)]">
+            <span className="font-mono font-bold text-[var(--tl-text)]">
               {woCode} · {(report.scheduledStartTime || '09.00').replace(':', '.')} WIB
             </span>
-            <span className="font-semibold text-[var(--tl-secondary)]">
+            <span className="font-bold text-[var(--tl-secondary)]">
               {isTermite ? 'Anti Rayap' : 'Pest Control'}
             </span>
           </div>
@@ -765,34 +780,35 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
           {/* Locked Service Scope Indicator — strictly follows assigned task type */}
           <div
             data-testid="locked-service-banner"
-            className="rounded-xl bg-[var(--tl-low)] px-3 py-2.5 flex items-center justify-between gap-2.5"
+            data-tour="worksheet-locked"
+            className="rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] px-3 py-2.5 flex items-center justify-between gap-2.5"
           >
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-7 h-7 rounded-lg bg-[var(--tl-primary)] text-[var(--tl-on-primary)] flex items-center justify-center shrink-0">
                 <Lock size={13} />
               </div>
               <div className="min-w-0">
-                <strong className="block text-[12px] font-semibold text-[var(--tl-text)] truncate">
+                <strong className="block text-[12.5px] font-bold text-[var(--tl-text)] truncate">
                   {isTermite ? 'Form Khusus Anti Rayap' : 'Form Khusus Pest Control'}
                 </strong>
-                <span className="block text-[10.5px] text-[var(--tl-text-variant)] truncate">
+                <span className="block text-[11px] text-[var(--tl-text-variant)] truncate">
                   Terkunci otomatis sesuai jenis tugas
                 </span>
               </div>
             </div>
-            <span className="text-[10.5px] font-semibold text-[var(--tl-secondary)] shrink-0">
+            <span className="text-[11px] font-mono font-bold text-[var(--tl-secondary)] shrink-0">
               {isTermite ? 'AR' : 'PCO'}
             </span>
           </div>
 
           {/* Inset Client & Address Summary */}
-          <div className="rounded-xl bg-[var(--tl-low)] p-3 flex items-start gap-2.5">
+          <div className="rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] p-3 flex items-start gap-2.5">
             <MapPin size={15} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <strong className="block text-xs font-bold text-[var(--tl-text)] leading-snug">
+              <strong className="block text-[12.5px] font-bold text-[var(--tl-text)] leading-snug">
                 {report.projectName}
               </strong>
-              <p className="text-[11px] text-[var(--tl-text-variant)] mt-0.5 leading-snug">
+              <p className="text-[11.5px] text-[var(--tl-text-variant)] mt-0.5 leading-snug">
                 {report.clientName ? `${report.clientName} · ` : ''}
                 {report.projectAddress}
               </p>
@@ -800,7 +816,10 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
           </div>
 
           {/* GPS Work-Point Tagging Control */}
-          <div className="rounded-xl bg-[var(--tl-low)] p-3 space-y-2.5">
+          <div
+            data-tour="worksheet-gps"
+            className="rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] p-3 space-y-2.5"
+          >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11.5px] font-semibold text-[var(--tl-text)]">
                 Koordinat Titik Pengerjaan
@@ -876,7 +895,10 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
         {/* ================================================================ */}
         {/* BAGIAN 1 — DETAIL TEMUAN PER HAMA                                */}
         {/* ================================================================ */}
-        <section className="rounded-2xl bg-[var(--tl-card)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
+        <section
+          data-tour="worksheet-findings"
+          className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[10.5px] font-bold flex items-center justify-center shrink-0">
@@ -1313,7 +1335,7 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
         {/* ================================================================ */}
         {/* BAGIAN 2 — TINDAKAN TREATMENT / METODE                           */}
         {/* ================================================================ */}
-        <section className="rounded-2xl bg-[var(--tl-card)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
+        <section className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[10.5px] font-bold flex items-center justify-center shrink-0">
@@ -1465,7 +1487,7 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
         {/* ================================================================ */}
         {/* BAGIAN 3 — AREA TINDAKAN & PERLINDUNGAN                          */}
         {/* ================================================================ */}
-        <section className="rounded-2xl bg-[var(--tl-card)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
+        <section className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[10.5px] font-bold flex items-center justify-center shrink-0">
@@ -1584,7 +1606,7 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
         {/* ================================================================ */}
         {/* BAGIAN 4 — SARAN, REKOMENDASI & DOKUMENTASI FOTO (MAKS 6 FOTO)   */}
         {/* ================================================================ */}
-        <section className="rounded-2xl bg-[var(--tl-card)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
+        <section className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[10.5px] font-bold flex items-center justify-center shrink-0">
@@ -1610,14 +1632,14 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
                   if (cur.includes(chip)) return;
                   updateDraft('recommendations', cur ? `${cur}. ${chip}` : chip);
                 }}
-                className="min-h-[34px] px-3 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[11px] font-semibold text-[var(--tl-text)] active:scale-[0.98] cursor-pointer"
+                className="min-h-[34px] px-3 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[11px] font-semibold text-[var(--tl-text)] active:scale-[0.98] cursor-pointer"
               >
                 + {chip}
               </button>
             ))}
           </div>
 
-          <div className="space-y-2">
+          <div data-tour="worksheet-voice" className="space-y-2">
             <VoiceDictationButton
               value={draft.recommendations}
               onChange={next => updateDraft('recommendations', next)}
@@ -1632,7 +1654,7 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
               value={draft.recommendations}
               onChange={e => updateDraft('recommendations', e.target.value)}
               placeholder="Tulis atau ketuk Dikte Suara untuk mencatat temuan lapangan & saran untuk klien..."
-              className="w-full p-3 rounded-xl bg-[var(--tl-low)] text-xs leading-relaxed text-[var(--tl-text)] resize-none focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
+              className="w-full p-3 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-xs leading-relaxed text-[var(--tl-text)] resize-none focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
             />
           </div>
 
@@ -1706,7 +1728,10 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
         {/* ================================================================ */}
         {/* BAGIAN 5 — PENGESAHAN LAPANGAN (2 TAHAP VALIDASI)                */}
         {/* ================================================================ */}
-        <section className="rounded-2xl bg-[var(--tl-card)] p-3.5 space-y-3.5 shadow-[var(--tl-shadow-card)]">
+        <section
+          data-tour="worksheet-sign"
+          className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3.5 shadow-[var(--tl-shadow-card)]"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[10.5px] font-bold flex items-center justify-center shrink-0">

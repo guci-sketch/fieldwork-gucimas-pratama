@@ -892,12 +892,17 @@ button, a, [role="button"] {
    Isolated inside .tech-lite-shell so Admin/Dashboard/Marketing remain untouched
    ============================================================================ */
 .tech-lite-shell {
-  --tl-surface: #f8f9ff;
+  font-family: Calibri, 'Carlito', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  --tl-surface: #f2f5f3;
   --tl-card: #ffffff;
-  --tl-low: #eff4ff;
-  --tl-container: #e6eeff;
-  --tl-high: #dce9ff;
-  --tl-highest: #d5e3fc;
+  --tl-low: #edf2ef;
+  --tl-container: #e1eae5;
+  --tl-high: #d5e2db;
+  --tl-highest: #c7d8cf;
+  --tl-border: #d2ded7;
+  --tl-border-strong: #b6c8be;
   --tl-primary: #012d1d;
   --tl-primary-container: #1b4332;
   --tl-on-primary: #ffffff;
@@ -905,25 +910,38 @@ button, a, [role="button"] {
   --tl-secondary: #006c48;
   --tl-secondary-container: #92f7c3;
   --tl-on-secondary-container: #00734d;
-  --tl-text: #0d1c2e;
-  --tl-text-variant: #414844;
-  --tl-outline: #717973;
-  --tl-outline-variant: #c1c8c2;
+  --tl-text: #0f1f19;
+  --tl-text-variant: #44544c;
+  --tl-outline: #6c7c74;
+  --tl-outline-variant: #bcc9c2;
   --tl-error: #ba1a1a;
   --tl-error-container: #ffdad6;
   --tl-on-error-container: #93000a;
-  --tl-shadow-card: 0 1px 3px rgba(13, 28, 46, 0.06), 0 1px 2px rgba(13, 28, 46, 0.03);
-  --tl-shadow-nav: 0 -2px 12px rgba(27, 67, 50, 0.06);
-  --tl-shadow-head: 0 1px 8px rgba(0, 0, 0, 0.04);
+  --tl-shadow-card: 0 1px 2px rgba(15, 31, 25, 0.05), 0 1px 3px rgba(15, 31, 25, 0.03);
+  --tl-shadow-nav: 0 -2px 12px rgba(1, 45, 29, 0.06);
+  --tl-shadow-head: 0 1px 0 var(--tl-border), 0 1px 6px rgba(15, 31, 25, 0.04);
+}
+
+.tech-lite-shell button,
+.tech-lite-shell input,
+.tech-lite-shell textarea,
+.tech-lite-shell select {
+  font-family: inherit;
+}
+
+.tech-lite-shell .font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 html.dark .tech-lite-shell {
-  --tl-surface: #101613;
-  --tl-card: #1A211D;
-  --tl-low: #222C26;
-  --tl-container: #2A362F;
-  --tl-high: #314037;
-  --tl-highest: #38493F;
+  --tl-surface: #0f1512;
+  --tl-card: #18201c;
+  --tl-low: #202a24;
+  --tl-container: #28352d;
+  --tl-high: #304036;
+  --tl-highest: #384a3f;
+  --tl-border: #2c3b32;
+  --tl-border-strong: #3d5145;
   --tl-primary: #4B9B70;
   --tl-primary-container: #2B5E44;
   --tl-on-primary: #ffffff;
@@ -932,21 +950,21 @@ html.dark .tech-lite-shell {
   --tl-secondary-container: rgba(75, 155, 112, 0.22);
   --tl-on-secondary-container: #8BE6B5;
   --tl-text: #F0F4F1;
-  --tl-text-variant: #A8B4AC;
-  --tl-outline: #87968C;
-  --tl-outline-variant: #344239;
+  --tl-text-variant: #A8B6AE;
+  --tl-outline: #85968B;
+  --tl-outline-variant: #34443A;
   --tl-error: #F87171;
   --tl-error-container: rgba(239, 68, 68, 0.18);
   --tl-on-error-container: #FCA5A5;
-  --tl-shadow-card: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --tl-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.32);
   --tl-shadow-nav: 0 -2px 14px rgba(0, 0, 0, 0.45);
-  --tl-shadow-head: 0 1px 8px rgba(0, 0, 0, 0.35);
+  --tl-shadow-head: 0 1px 0 var(--tl-border), 0 1px 8px rgba(0, 0, 0, 0.35);
 }
 
 .tech-lite-shell .phone-app {
   background: var(--tl-surface);
   color: var(--tl-text);
-  border-color: var(--tl-container);
+  border-color: var(--tl-border);
 }
 
 .tech-lite-shell .tech-bottom-nav {
@@ -956,9 +974,10 @@ html.dark .tech-lite-shell {
   right: 0;
   z-index: 40;
   margin-top: auto;
-  background: color-mix(in srgb, var(--tl-surface) 92%, transparent);
+  background: color-mix(in srgb, var(--tl-card) 95%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
+  border-top: 1px solid var(--tl-border);
   box-shadow: var(--tl-shadow-nav);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -971,6 +990,7 @@ html.dark .tech-lite-shell {
   z-index: 40;
   margin-top: auto;
   background: var(--tl-card);
+  border-top: 1px solid var(--tl-border);
   box-shadow: 0 -4px 16px rgba(1, 45, 29, 0.08);
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
 }
