@@ -1,4 +1,4 @@
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { WorkReport, Project, DocumentationPhoto, PhotoType, PhotoTag } from '@/entities/types';
 import { useAuth } from '@/app/providers/AuthContext';
@@ -10,7 +10,10 @@ import {
   MOTION_EASE,
   MOTION_SPRING,
   createExecutorPageVariants,
+  createTabContentVariants,
   getExecutorPageDirection,
+  getSegmentDirection,
+  getStaggerDelay,
 } from '@/shared/lib/motion';
 import {
   fetchMyWorkReports,
@@ -235,8 +238,26 @@ export const ExecutorHome: React.FC = () => {
   const [showNotifications, setShowNotifications] = useState(false);
 
   // Menu Tugas filters (3-Day Temporal Switcher + All fallback)
+  const TASK_DAY_ORDER = ['yesterday', 'today', 'tomorrow', 'all'] as const;
   const [taskDayTab, setTaskDayTab] = useState<'yesterday' | 'today' | 'tomorrow' | 'all'>('today');
+  const [taskDayDir, setTaskDayDir] = useState<-1 | 0 | 1>(0);
+  const [expandedJobIds, setExpandedJobIds] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
+
+  const selectTaskDayTab = useCallback(
+    (nextTab: 'yesterday' | 'today' | 'tomorrow' | 'all') => {
+      setTaskDayTab(prev => {
+        if (prev === nextTab) return prev;
+        setTaskDayDir(getSegmentDirection(TASK_DAY_ORDER, prev, nextTab));
+        return nextTab;
+      });
+    },
+    []
+  );
+
+  const toggleJobDetails = useCallback((projectId: string) => {
+    setExpandedJobIds(prev => ({ ...prev, [projectId]: !prev[projectId] }));
+  }, []);
 
   // Data state
   const [reports, setReports] = useState<WorkReport[]>([]);
@@ -1397,15 +1418,12 @@ export const ExecutorHome: React.FC = () => {
         {!isWorkflowSubpage && renderLiteHeader()}
 
         <div className="flex-1 flex flex-col overflow-x-clip">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={page}
-              variants={pageMotionVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="flex-1 flex flex-col min-w-0"
-            >
+          <motion.div
+            key={page}
+            initial={pageMotionVariants.initial}
+            animate={pageMotionVariants.animate}
+            className="flex-1 flex flex-col min-w-0"
+          >
         {/* ================================================================= */}
         {/* BERANDA - GUCIMAS FIELD LITE (COLLAPSED + PROGRESSIVE DISCLOSURE) */}
         {/* ================================================================= */}
@@ -1447,7 +1465,7 @@ export const ExecutorHome: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setTaskDayTab('today');
+                    selectTaskDayTab('today');
                     navigateTo('jobs', { reset: true });
                   }}
                   className="px-2 text-center cursor-pointer"
@@ -1763,7 +1781,7 @@ export const ExecutorHome: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setTaskDayTab('all');
+                      selectTaskDayTab('all');
                       navigateTo('jobs', { reset: true });
                     }}
                     className="w-full min-h-[44px] rounded-xl bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[12.5px] font-semibold cursor-pointer"
@@ -1973,52 +1991,62 @@ export const ExecutorHome: React.FC = () => {
               </div>
 
               {/* 3-Day Temporal Segmented Switcher (+ Semua when tasks exist outside 3-day window) */}
-              <div
-                data-tour="jobs-day-tabs"
-                role="tablist"
-                aria-label="Filter Hari Tugas"
-                className={`grid ${hasOutsideThreeDayTasks ? 'grid-cols-4' : 'grid-cols-3'} rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] shadow-[var(--tl-shadow-card)] overflow-hidden`}
-              >
-                {(
-                  [
-                    { id: 'yesterday', label: 'Kemarin', count: categorizedProjects.yesterday.length },
-                    { id: 'today', label: 'Hari Ini', count: categorizedProjects.today.length },
-                    { id: 'tomorrow', label: 'Besok', count: categorizedProjects.tomorrow.length },
-                    ...(hasOutsideThreeDayTasks
-                      ? [{ id: 'all' as const, label: 'Semua', count: categorizedProjects.all.length }]
-                      : []),
-                  ] as const
-                ).map(tab => {
-                  const active = taskDayTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setTaskDayTab(tab.id)}
-                      className={`min-h-[42px] px-1.5 text-[12px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                        active
-                          ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
-                          : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
-                      }`}
-                    >
-                      <span>{tab.label}</span>
-                      {tab.count > 0 && (
-                        <span
-                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                            active
-                              ? 'bg-white/20 text-white'
-                              : 'bg-[var(--tl-low)] text-[var(--tl-text-variant)]'
-                          }`}
-                        >
-                          {tab.count}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+              <LayoutGroup id="jobs-day-tabs-group">
+                <div
+                  data-tour="jobs-day-tabs"
+                  role="tablist"
+                  aria-label="Filter Hari Tugas"
+                  className={`grid ${hasOutsideThreeDayTasks ? 'grid-cols-4' : 'grid-cols-3'} gap-1 p-1 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)]`}
+                >
+                  {(
+                    [
+                      { id: 'yesterday', label: 'Kemarin', count: categorizedProjects.yesterday.length },
+                      { id: 'today', label: 'Hari Ini', count: categorizedProjects.today.length },
+                      { id: 'tomorrow', label: 'Besok', count: categorizedProjects.tomorrow.length },
+                      ...(hasOutsideThreeDayTasks
+                        ? [{ id: 'all' as const, label: 'Semua', count: categorizedProjects.all.length }]
+                        : []),
+                    ] as const
+                  ).map(tab => {
+                    const active = taskDayTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => selectTaskDayTab(tab.id)}
+                        className={`relative min-h-[38px] px-1.5 rounded-xl text-[12px] font-bold transition-colors duration-150 cursor-pointer flex items-center justify-center gap-1 select-none ${
+                          active
+                            ? 'text-[var(--tl-on-primary)]'
+                            : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="jobs-day-tab-indicator"
+                            transition={MOTION_SPRING.indicator}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-xl bg-[var(--tl-primary)] shadow-xs"
+                          />
+                        )}
+                        <span className="relative z-10">{tab.label}</span>
+                        {tab.count > 0 && (
+                          <span
+                            className={`relative z-10 text-[10px] font-mono px-1.5 py-0.5 rounded-full transition-colors duration-150 ${
+                              active
+                                ? 'bg-white/20 text-white'
+                                : 'bg-[var(--tl-low)] text-[var(--tl-text-variant)]'
+                            }`}
+                          >
+                            {tab.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </LayoutGroup>
 
               {/* Search Input */}
               <div data-tour="jobs-search" className="relative flex items-center">
@@ -2028,7 +2056,7 @@ export const ExecutorHome: React.FC = () => {
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Cari WO, lokasi, atau klien..."
-                  className="w-full h-11 pl-10 pr-9 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-[12.5px] text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
+                  className="w-full h-11 pl-10 pr-9 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-[12.5px] text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)] transition-shadow"
                 />
                 {searchQuery && (
                   <button
@@ -2043,129 +2071,174 @@ export const ExecutorHome: React.FC = () => {
               </div>
 
               {/* Task Cards Stream */}
-              <div data-tour="jobs-list" className="space-y-3">
-                {filteredDayTasks.map(({ project, report }) => {
-                  const status = report?.status || (project.lockedAt ? 'COMPLETED' : 'READY');
-                  const isDone = ['COMPLETED', 'REVIEWED', 'FLAGGED'].includes(status);
-                  const isWorking = status === 'WORKING';
-                  const woCode = formatWoCode(report?.id || project.id);
-
+              <div data-tour="jobs-list" className="overflow-x-clip">
+                {(() => {
+                  const tabMotion = createTabContentVariants(taskDayDir);
                   return (
-                    <article
-                      key={project.id}
-                      className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] p-3.5 space-y-2.5"
+                    <motion.div
+                      key={taskDayTab}
+                      initial={tabMotion.initial}
+                      animate={tabMotion.animate}
+                      className="space-y-3"
                     >
-                      {/* Top Meta Row */}
-                      <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-[var(--tl-border)]">
-                        <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-                          <span className="font-mono font-bold text-[var(--tl-text)]">
-                            {woCode}
-                          </span>
-                          <span className="text-[var(--tl-outline)]">·</span>
-                          <span className="font-mono font-medium text-[var(--tl-text-variant)]">
-                            {formatTimeWib(report?.scheduledStartTime || project.scheduledStartTime)}
-                          </span>
-                          <span className="text-[var(--tl-outline)]">·</span>
-                          <ServiceLabel serviceType={project.serviceType} />
-                        </div>
-                        <StatusPill status={status} />
-                      </div>
+                    {filteredDayTasks.map(({ project, report }, idx) => {
+                      const status = report?.status || (project.lockedAt ? 'COMPLETED' : 'READY');
+                      const isDone = ['COMPLETED', 'REVIEWED', 'FLAGGED'].includes(status);
+                      const isWorking = status === 'WORKING';
+                      const woCode = formatWoCode(report?.id || project.id);
+                      const isDetailsOpen = Boolean(expandedJobIds[project.id]);
 
-                      {/* Title & Location */}
-                      <div>
-                        <h2 className="text-[14.5px] font-bold text-[var(--tl-text)] leading-snug">
-                          {project.projectName}
-                        </h2>
-                        <p className="text-[12px] text-[var(--tl-text-variant)] mt-0.5 flex items-start gap-1">
-                          <MapPin size={12.5} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
-                          <span className="line-clamp-2">{project.clientName ? `${project.clientName} · ` : ''}{project.address}</span>
-                        </p>
-                      </div>
-
-                      {/* Collapsible Accordion: Rincian Tugas & Lokasi (Collapsed by default) */}
-                      <details className="group rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] overflow-hidden">
-                        <summary className="min-h-[40px] px-3 py-2 flex items-center justify-between text-[11.5px] font-bold text-[var(--tl-primary)] cursor-pointer select-none list-none">
-                          <span>Rincian Tugas &amp; Lokasi</span>
-                          <ChevronDown
-                            size={15}
-                            className="transition-transform duration-200 group-open:rotate-180 text-[var(--tl-secondary)]"
-                          />
-                        </summary>
-                        <div className="px-3 pb-3 pt-1 space-y-2 border-t border-[var(--tl-container)] text-[11.5px]">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[var(--tl-text-variant)]">Tanggal Kerja</span>
-                            <strong className="text-[var(--tl-text)]">{formatShortDateId(project.workDate)}</strong>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[var(--tl-text-variant)]">Radius GPS</span>
-                            <strong className="text-[var(--tl-text)] font-mono">{project.radius || 100} meter</strong>
-                          </div>
-                          {project.focusTarget && (
-                            <div>
-                              <span className="block text-[var(--tl-text-variant)]">Fokus Target</span>
-                              <strong className="text-[var(--tl-text)]">{project.focusTarget}</strong>
+                      return (
+                        <motion.article
+                          key={project.id}
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{
+                            duration: 0.16,
+                            delay: getStaggerDelay(idx, 0.02, 5),
+                            ease: MOTION_EASE.enter,
+                          }}
+                          className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] p-3.5 space-y-2.5"
+                        >
+                          {/* Top Meta Row */}
+                          <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-[var(--tl-border)]">
+                            <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                              <span className="font-mono font-bold text-[var(--tl-text)]">
+                                {woCode}
+                              </span>
+                              <span className="text-[var(--tl-outline)]">·</span>
+                              <span className="font-mono font-medium text-[var(--tl-text-variant)]">
+                                {formatTimeWib(report?.scheduledStartTime || project.scheduledStartTime)}
+                              </span>
+                              <span className="text-[var(--tl-outline)]">·</span>
+                              <ServiceLabel serviceType={project.serviceType} />
                             </div>
-                          )}
-                          {project.notes && (
-                            <p className="text-[var(--tl-text-variant)] bg-[var(--tl-card)] rounded-lg p-2">
-                              {project.notes}
+                            <StatusPill status={status} />
+                          </div>
+
+                          {/* Title & Location */}
+                          <div>
+                            <h2 className="text-[14.5px] font-bold text-[var(--tl-text)] leading-snug">
+                              {project.projectName}
+                            </h2>
+                            <p className="text-[12px] text-[var(--tl-text-variant)] mt-0.5 flex items-start gap-1">
+                              <MapPin size={12.5} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
+                              <span className="line-clamp-2">{project.clientName ? `${project.clientName} · ` : ''}{project.address}</span>
                             </p>
-                          )}
-                        </div>
-                      </details>
+                          </div>
 
-                      {/* Action CTA */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedProjectDetailId(project.id);
-                          if (report) setSelectedReportId(report.id);
-                          if (isDone && report) {
-                            setIsViewingHistoryDetail(true);
-                            navigateTo('completion');
-                          } else if (isWorking && report) {
-                            setIsViewingHistoryDetail(false);
-                            navigateTo('worksheet');
-                          } else {
-                            setIsViewingHistoryDetail(false);
-                            navigateTo('task-detail');
-                          }
-                        }}
-                        className={`w-full min-h-[42px] px-4 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer ${
-                          isDone
-                            ? 'bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-text)]'
-                            : 'bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)]'
-                        }`}
-                      >
-                        <span>
-                          {isDone
-                            ? 'Lihat Bukti Selesai'
-                            : isWorking
-                            ? 'Lanjutkan Kerja'
-                            : 'Mulai Kerjakan'}
-                        </span>
-                        <ArrowRight size={14} />
-                      </button>
-                    </article>
-                  );
-                })}
+                          {/* Smooth Collapsible Accordion: Rincian Tugas & Lokasi (Collapsed by default) */}
+                          <div className="rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] overflow-hidden">
+                            <button
+                              type="button"
+                              aria-expanded={isDetailsOpen}
+                              onClick={() => toggleJobDetails(project.id)}
+                              className="w-full min-h-[40px] px-3 py-2 flex items-center justify-between text-[11.5px] font-bold text-[var(--tl-primary)] cursor-pointer select-none transition-colors hover:bg-[var(--tl-container)]/40"
+                            >
+                              <span>Rincian Tugas &amp; Lokasi</span>
+                              <ChevronDown
+                                size={15}
+                                className={`transition-transform duration-200 ease-out text-[var(--tl-secondary)] ${
+                                  isDetailsOpen ? 'rotate-180' : 'rotate-0'
+                                }`}
+                              />
+                            </button>
+                            <AnimatePresence initial={false}>
+                              {isDetailsOpen && (
+                                <motion.div
+                                  key={`job-details-${project.id}`}
+                                  variants={COLLAPSE_PANEL_VARIANTS}
+                                  initial="initial"
+                                  animate="animate"
+                                  exit="exit"
+                                  className="overflow-hidden"
+                                >
+                                  <div className="px-3 pb-3 pt-2 space-y-2 border-t border-[var(--tl-container)] text-[11.5px]">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[var(--tl-text-variant)]">Tanggal Kerja</span>
+                                      <strong className="text-[var(--tl-text)]">{formatShortDateId(project.workDate)}</strong>
+                                    </div>
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[var(--tl-text-variant)]">Radius GPS</span>
+                                      <strong className="text-[var(--tl-text)] font-mono">{project.radius || 100} meter</strong>
+                                    </div>
+                                    {project.focusTarget && (
+                                      <div>
+                                        <span className="block text-[var(--tl-text-variant)]">Fokus Target</span>
+                                        <strong className="text-[var(--tl-text)]">{project.focusTarget}</strong>
+                                      </div>
+                                    )}
+                                    {project.notes && (
+                                      <p className="text-[var(--tl-text-variant)] bg-[var(--tl-card)] rounded-lg p-2">
+                                        {project.notes}
+                                      </p>
+                                    )}
+                                  </div>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
+                          </div>
 
-                {filteredDayTasks.length === 0 && (
-                  <div className="p-8 rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] text-center space-y-2.5">
-                    <p className="text-xs font-medium text-[var(--tl-text-variant)]">
-                      Tidak ada jadwal tugas pada pilihan hari ini.
-                    </p>
-                    {taskDayTab !== 'all' && projects.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setTaskDayTab('all')}
-                        className="min-h-[38px] px-4 rounded-xl bg-[var(--tl-low)] text-[var(--tl-primary)] text-xs font-bold cursor-pointer"
+                          {/* Action CTA */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedProjectDetailId(project.id);
+                              if (report) setSelectedReportId(report.id);
+                              if (isDone && report) {
+                                setIsViewingHistoryDetail(true);
+                                navigateTo('completion');
+                              } else if (isWorking && report) {
+                                setIsViewingHistoryDetail(false);
+                                navigateTo('worksheet');
+                              } else {
+                                setIsViewingHistoryDetail(false);
+                                navigateTo('task-detail');
+                              }
+                            }}
+                            className={`w-full min-h-[42px] px-4 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer ${
+                              isDone
+                                ? 'bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-text)]'
+                                : 'bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)]'
+                            }`}
+                          >
+                            <span>
+                              {isDone
+                                ? 'Lihat Bukti Selesai'
+                                : isWorking
+                                ? 'Lanjutkan Kerja'
+                                : 'Mulai Kerjakan'}
+                            </span>
+                            <ArrowRight size={14} />
+                          </button>
+                        </motion.article>
+                      );
+                    })}
+
+                    {filteredDayTasks.length === 0 && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.16, ease: MOTION_EASE.enter }}
+                        className="p-8 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-center space-y-2.5"
                       >
-                        Tampilkan Semua ({projects.length})
-                      </button>
+                        <p className="text-xs font-medium text-[var(--tl-text-variant)]">
+                          Tidak ada jadwal tugas pada pilihan hari ini.
+                        </p>
+                        {taskDayTab !== 'all' && projects.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => selectTaskDayTab('all')}
+                            className="min-h-[38px] px-4 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-primary)] text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            Tampilkan Semua ({projects.length})
+                          </button>
+                        )}
+                      </motion.div>
                     )}
-                  </div>
-                )}
+                    </motion.div>
+                  );
+                })()}
               </div>
             </main>
           </>
@@ -2578,30 +2651,54 @@ export const ExecutorHome: React.FC = () => {
                     Gunakan Mode Gelap saat bekerja di basement atau area minim cahaya.
                   </small>
                 </div>
-                <div className="grid grid-cols-2 rounded-xl border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setTheme('light')}
-                    className={`min-h-[44px] text-[12.5px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                      resolvedTheme === 'light'
-                        ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
-                        : 'bg-[var(--tl-low)] text-[var(--tl-text)]'
-                    }`}
-                  >
-                    <Sun size={15} /> Mode Terang
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTheme('dark')}
-                    className={`min-h-[44px] text-[12.5px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                      resolvedTheme === 'dark'
-                        ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
-                        : 'bg-[var(--tl-low)] text-[var(--tl-text)]'
-                    }`}
-                  >
-                    <Moon size={15} /> Mode Gelap
-                  </button>
-                </div>
+                <LayoutGroup id="profile-theme-group">
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)]">
+                    <button
+                      type="button"
+                      aria-pressed={resolvedTheme === 'light'}
+                      onClick={() => setTheme('light')}
+                      className={`relative min-h-[40px] rounded-lg text-[12.5px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors duration-150 ${
+                        resolvedTheme === 'light'
+                          ? 'text-[var(--tl-on-primary)]'
+                          : 'text-[var(--tl-text)] hover:text-[var(--tl-primary)]'
+                      }`}
+                    >
+                      {resolvedTheme === 'light' && (
+                        <motion.span
+                          layoutId="profile-theme-indicator"
+                          transition={MOTION_SPRING.indicator}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-lg bg-[var(--tl-primary)] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10 inline-flex items-center gap-2">
+                        <Sun size={15} /> Mode Terang
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={resolvedTheme === 'dark'}
+                      onClick={() => setTheme('dark')}
+                      className={`relative min-h-[40px] rounded-lg text-[12.5px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors duration-150 ${
+                        resolvedTheme === 'dark'
+                          ? 'text-[var(--tl-on-primary)]'
+                          : 'text-[var(--tl-text)] hover:text-[var(--tl-primary)]'
+                      }`}
+                    >
+                      {resolvedTheme === 'dark' && (
+                        <motion.span
+                          layoutId="profile-theme-indicator"
+                          transition={MOTION_SPRING.indicator}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-lg bg-[var(--tl-primary)] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10 inline-flex items-center gap-2">
+                        <Moon size={15} /> Mode Gelap
+                      </span>
+                    </button>
+                  </div>
+                </LayoutGroup>
               </div>
 
               {cacheNotice && (
@@ -2709,8 +2806,7 @@ export const ExecutorHome: React.FC = () => {
             </main>
           </>
         )}
-            </motion.div>
-          </AnimatePresence>
+          </motion.div>
         </div>
 
         {/* Dedicated 4-Column Frosted Bottom Navigation (GuciMas Field Lite) */}

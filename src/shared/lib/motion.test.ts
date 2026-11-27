@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   MOTION_DURATION,
   createExecutorPageVariants,
+  createTabContentVariants,
   getExecutorPageDirection,
+  getSegmentDirection,
   getStaggerDelay,
 } from './motion';
 
@@ -49,4 +51,25 @@ test('getStaggerDelay caps delay for long lists so lower items stay responsive',
   assert.equal(getStaggerDelay(3), 0.066);
   assert.equal(getStaggerDelay(6), 0.132);
   assert.equal(getStaggerDelay(50), 0.132);
+});
+
+test('getSegmentDirection calculates left, right, and neutral directions cleanly', () => {
+  const dayTabs = ['yesterday', 'today', 'tomorrow', 'all'] as const;
+  assert.equal(getSegmentDirection(dayTabs, 'yesterday', 'today'), 1);
+  assert.equal(getSegmentDirection(dayTabs, 'today', 'all'), 1);
+  assert.equal(getSegmentDirection(dayTabs, 'all', 'yesterday'), -1);
+  assert.equal(getSegmentDirection(dayTabs, 'tomorrow', 'today'), -1);
+  assert.equal(getSegmentDirection(dayTabs, 'today', 'today'), 0);
+  assert.equal(getSegmentDirection(dayTabs, null, 'today'), 0);
+  assert.equal(getSegmentDirection(dayTabs, 'unknown', 'today'), 0);
+});
+
+test('createTabContentVariants produces calm directional horizontal transitions', () => {
+  const forward = createTabContentVariants(1);
+  const backward = createTabContentVariants(-1);
+  const neutral = createTabContentVariants(0);
+
+  assert.deepEqual(forward.initial, { opacity: 0, x: 12, y: 0 });
+  assert.deepEqual(backward.initial, { opacity: 0, x: -12, y: 0 });
+  assert.deepEqual(neutral.initial, { opacity: 0, x: 0, y: 4 });
 });

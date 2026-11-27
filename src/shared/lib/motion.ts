@@ -166,7 +166,11 @@ export function getExecutorPageDirection(
   return 0;
 }
 
-export function createExecutorPageVariants(direction: -1 | 0 | 1): Variants {
+export function createExecutorPageVariants(direction: -1 | 0 | 1): {
+  initial: { opacity: number; x: number; y: number };
+  animate: { opacity: number; x: number; y: number; transition: Transition };
+  exit: { opacity: number; x: number; y: number; transition: Transition };
+} {
   const enterOffset = direction === 0 ? 0 : direction * 10;
   const exitOffset = direction === 0 ? 0 : direction * -8;
 
@@ -195,3 +199,48 @@ export function getStaggerDelay(index: number, stepSeconds = 0.022, maxItems = 6
   const clamped = Math.min(index, maxItems);
   return Number((clamped * stepSeconds).toFixed(3));
 }
+
+/**
+ * Determines subtle horizontal slide direction (-1 = left, 0 = neutral, 1 = right)
+ * for segmented tab switches based on item ordering.
+ */
+export function getSegmentDirection(
+  order: readonly string[],
+  previousId: string | null | undefined,
+  nextId: string
+): -1 | 0 | 1 {
+  if (!previousId || previousId === nextId) return 0;
+  const prevIndex = order.indexOf(previousId);
+  const nextIndex = order.indexOf(nextId);
+  if (prevIndex === -1 || nextIndex === -1 || prevIndex === nextIndex) return 0;
+  return nextIndex > prevIndex ? 1 : -1;
+}
+
+/**
+ * Returns calm directional horizontal crossfade variants for segmented tab content.
+ */
+export function createTabContentVariants(direction: -1 | 0 | 1): {
+  initial: { opacity: number; x: number; y: number };
+  animate: { opacity: number; x: number; y: number; transition: Transition };
+  exit: { opacity: number; x: number; y: number; transition: Transition };
+} {
+  const enterOffset = direction === 0 ? 0 : direction * 12;
+  const exitOffset = direction === 0 ? 0 : direction * -10;
+
+  return {
+    initial: { opacity: 0, x: enterOffset, y: direction === 0 ? 4 : 0 },
+    animate: {
+      opacity: 1,
+      x: 0,
+      y: 0,
+      transition: { duration: 0.16, ease: MOTION_EASE.enter },
+    },
+    exit: {
+      opacity: 0,
+      x: exitOffset,
+      y: direction === 0 ? -3 : 0,
+      transition: { duration: 0.11, ease: MOTION_EASE.exit },
+    },
+  };
+}
+

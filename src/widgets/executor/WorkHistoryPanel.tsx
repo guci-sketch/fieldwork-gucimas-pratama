@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import {
   AlertTriangle,
   Calendar,
@@ -17,7 +17,14 @@ import {
   X,
 } from 'lucide-react';
 import { WorkReport } from '@/entities/types';
-import { COLLAPSE_PANEL_VARIANTS, MOTION_EASE, getStaggerDelay } from '@/shared/lib/motion';
+import {
+  COLLAPSE_PANEL_VARIANTS,
+  MOTION_EASE,
+  MOTION_SPRING,
+  createTabContentVariants,
+  getSegmentDirection,
+  getStaggerDelay,
+} from '@/shared/lib/motion';
 import {
   formatDurationId,
   formatTimeWib,
@@ -55,10 +62,15 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
   onOpenDetail,
   onRequestDownloadPdf,
 }) => {
+  const PERIOD_ORDER = ['ALL', 'TODAY', 'WEEK', 'MONTH'] as const;
+  const CATEGORY_ORDER = ['ALL', 'AR', 'PCO'] as const;
+  const STATUS_ORDER = ['ALL', 'COMPLETED', 'REVIEWED', 'FLAGGED'] as const;
+
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<HistoryCategoryFilter>('ALL');
   const [statusFilter, setStatusFilter] = useState<HistoryStatusFilter>('ALL');
   const [datePreset, setDatePreset] = useState<HistoryDatePreset>('ALL');
+  const [filterSlideDir, setFilterSlideDir] = useState<-1 | 0 | 1>(0);
   const [showDateFilter, setShowDateFilter] = useState(false);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -103,6 +115,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
     Boolean(dateTo);
 
   const handleResetFilters = () => {
+    setFilterSlideDir(0);
     setSearch('');
     setCategory('ALL');
     setStatusFilter('ALL');
@@ -244,43 +257,54 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                 </button>
               )}
             </div>
-            <div
-              role="tablist"
-              aria-label="Filter Periode Riwayat"
-              className="grid grid-cols-4 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] overflow-hidden"
-            >
-              {(
-                [
-                  { id: 'ALL', label: 'Semua' },
-                  { id: 'TODAY', label: 'Hari Ini' },
-                  { id: 'WEEK', label: '7 Hari' },
-                  { id: 'MONTH', label: '30 Hari' },
-                ] as const
-              ).map(item => {
-                const active = !dateFrom && !dateTo && datePreset === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    data-testid={`history-preset-${item.id.toLowerCase()}`}
-                    onClick={() => {
-                      setDateFrom('');
-                      setDateTo('');
-                      setDatePreset(item.id);
-                    }}
-                    className={`min-h-[32px] text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[var(--tl-card)] text-[var(--tl-primary)] font-bold'
-                        : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
+            <LayoutGroup id="history-period-group">
+              <div
+                role="tablist"
+                aria-label="Filter Periode Riwayat"
+                className="grid grid-cols-4 gap-0.5 p-0.5 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)]"
+              >
+                {(
+                  [
+                    { id: 'ALL', label: 'Semua' },
+                    { id: 'TODAY', label: 'Hari Ini' },
+                    { id: 'WEEK', label: '7 Hari' },
+                    { id: 'MONTH', label: '30 Hari' },
+                  ] as const
+                ).map(item => {
+                  const active = !dateFrom && !dateTo && datePreset === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      data-testid={`history-preset-${item.id.toLowerCase()}`}
+                      onClick={() => {
+                        setFilterSlideDir(getSegmentDirection(PERIOD_ORDER, datePreset, item.id));
+                        setDateFrom('');
+                        setDateTo('');
+                        setDatePreset(item.id);
+                      }}
+                      className={`relative min-h-[32px] rounded-[9px] text-[11.5px] font-semibold transition-colors duration-150 cursor-pointer select-none ${
+                        active
+                          ? 'text-[var(--tl-primary)] font-bold'
+                          : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="history-period-indicator"
+                          transition={MOTION_SPRING.indicator}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-[9px] bg-[var(--tl-card)] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </LayoutGroup>
           </div>
 
           {/* Service Type Filter Grid */}
@@ -288,32 +312,45 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
             <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--tl-text-variant)]">
               Kategori Layanan
             </span>
-            <div className="grid grid-cols-3 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] overflow-hidden">
-              {(
-                [
-                  { id: 'ALL', label: `Semua (${completedJobs.length})` },
-                  { id: 'AR', label: 'Anti Rayap' },
-                  { id: 'PCO', label: 'Pest Control' },
-                ] as const
-              ).map(cat => {
-                const active = category === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    data-testid={`history-cat-${cat.id.toLowerCase()}`}
-                    onClick={() => setCategory(cat.id)}
-                    className={`min-h-[32px] px-1.5 text-[11.5px] font-semibold transition-colors cursor-pointer truncate ${
-                      active
-                        ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)] font-bold'
-                        : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                );
-              })}
-            </div>
+            <LayoutGroup id="history-category-group">
+              <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)]">
+                {(
+                  [
+                    { id: 'ALL', label: `Semua (${completedJobs.length})` },
+                    { id: 'AR', label: 'Anti Rayap' },
+                    { id: 'PCO', label: 'Pest Control' },
+                  ] as const
+                ).map(cat => {
+                  const active = category === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      data-testid={`history-cat-${cat.id.toLowerCase()}`}
+                      onClick={() => {
+                        setFilterSlideDir(getSegmentDirection(CATEGORY_ORDER, category, cat.id));
+                        setCategory(cat.id);
+                      }}
+                      className={`relative min-h-[32px] px-1.5 rounded-[9px] text-[11.5px] font-semibold transition-colors duration-150 cursor-pointer truncate select-none ${
+                        active
+                          ? 'text-[var(--tl-on-primary)] font-bold'
+                          : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="history-category-indicator"
+                          transition={MOTION_SPRING.indicator}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-[9px] bg-[var(--tl-primary)] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{cat.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </LayoutGroup>
           </div>
 
           {/* Project Status Filter Grid (Semua | Selesai | Ditinjau | Ditandai) */}
@@ -321,52 +358,69 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
             <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--tl-text-variant)]">
               Status Proyek
             </span>
-            <div
-              role="group"
-              aria-label="Filter Status Laporan"
-              data-testid="history-status-filter-bar"
-              className="grid grid-cols-4 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] divide-x divide-[var(--tl-border)] overflow-hidden"
-            >
-              {(
-                [
-                  { id: 'ALL', label: 'Semua', count: statusCounts.all },
-                  { id: 'COMPLETED', label: 'Selesai', count: statusCounts.completed },
-                  { id: 'REVIEWED', label: 'Ditinjau', count: statusCounts.reviewed },
-                  { id: 'FLAGGED', label: 'Ditandai', count: statusCounts.flagged },
-                ] as const
-              ).map(st => {
-                const active = statusFilter === st.id;
-                const activeClasses =
-                  st.id === 'FLAGGED'
-                    ? 'bg-amber-600 text-white'
-                    : st.id === 'REVIEWED'
-                    ? 'bg-sky-700 text-white'
-                    : 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]';
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    aria-pressed={active}
-                    data-testid={`history-status-${st.id.toLowerCase()}`}
-                    onClick={() => setStatusFilter(st.id)}
-                    className={`min-h-[34px] px-1 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                      active
-                        ? activeClasses
-                        : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
-                    }`}
-                  >
-                    <span className="truncate">{st.label}</span>
-                    <span
-                      className={`font-mono text-[10px] tabular-nums ${
-                        active ? 'opacity-90' : 'text-[var(--tl-outline)]'
+            <LayoutGroup id="history-status-group">
+              <div
+                role="group"
+                aria-label="Filter Status Laporan"
+                data-testid="history-status-filter-bar"
+                className="grid grid-cols-4 gap-0.5 p-0.5 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)]"
+              >
+                {(
+                  [
+                    { id: 'ALL', label: 'Semua', count: statusCounts.all },
+                    { id: 'COMPLETED', label: 'Selesai', count: statusCounts.completed },
+                    { id: 'REVIEWED', label: 'Ditinjau', count: statusCounts.reviewed },
+                    { id: 'FLAGGED', label: 'Ditandai', count: statusCounts.flagged },
+                  ] as const
+                ).map(st => {
+                  const active = statusFilter === st.id;
+                  const indicatorBg =
+                    st.id === 'FLAGGED'
+                      ? 'bg-amber-600'
+                      : st.id === 'REVIEWED'
+                      ? 'bg-sky-700'
+                      : 'bg-[var(--tl-primary)]';
+                  const activeText =
+                    st.id === 'FLAGGED' || st.id === 'REVIEWED'
+                      ? 'text-white'
+                      : 'text-[var(--tl-on-primary)]';
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={`history-status-${st.id.toLowerCase()}`}
+                      onClick={() => {
+                        setFilterSlideDir(getSegmentDirection(STATUS_ORDER, statusFilter, st.id));
+                        setStatusFilter(st.id);
+                      }}
+                      className={`relative min-h-[34px] px-1 rounded-[9px] text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors duration-150 cursor-pointer select-none ${
+                        active
+                          ? activeText
+                          : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
                       }`}
                     >
-                      {st.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      {active && (
+                        <motion.span
+                          layoutId="history-status-indicator"
+                          transition={MOTION_SPRING.indicator}
+                          aria-hidden="true"
+                          className={`absolute inset-0 rounded-[9px] shadow-xs ${indicatorBg}`}
+                        />
+                      )}
+                      <span className="relative z-10 truncate">{st.label}</span>
+                      <span
+                        className={`relative z-10 font-mono text-[10px] tabular-nums ${
+                          active ? 'opacity-90' : 'text-[var(--tl-outline)]'
+                        }`}
+                      >
+                        {st.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </LayoutGroup>
           </div>
         </div>
       </section>
@@ -400,7 +454,15 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
       </AnimatePresence>
 
       {/* Date-Categorized History Sections */}
-      <div data-tour="history-groups">
+      <div data-tour="history-groups" className="overflow-x-clip">
+        {(() => {
+          const filterMotion = createTabContentVariants(filterSlideDir);
+          return (
+            <motion.div
+              key={`${datePreset}-${category}-${statusFilter}-${dateFrom}-${dateTo}`}
+              initial={filterMotion.initial}
+              animate={filterMotion.animate}
+            >
         {dateGroups.length > 0 ? (
           <div className="space-y-4">
             {dateGroups.map(group => {
@@ -632,6 +694,9 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
             )}
           </div>
         )}
+            </motion.div>
+          );
+        })()}
       </div>
     </main>
   );
