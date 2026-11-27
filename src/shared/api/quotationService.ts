@@ -92,20 +92,34 @@ export interface GetQuotationsFilters {
 }
 
 export async function getQuotations(filters: GetQuotationsFilters): Promise<Quotation[]> {
-    let query = supabase
-        .from("quotations_light")
-        .select("*")
-        .eq("company_id", filters.companyId);
+    const PAGE_SIZE = 1000;
+    const MAX_PAGES = 10;
+    const allRows: any[] = [];
 
-    if (filters.byUid) query = query.eq("marketing_uid", filters.byUid);
-    if (filters.status) query = query.eq("status", filters.status);
-    if (filters.kategori) query = query.eq("payload->>kategori", filters.kategori);
-    if (filters.tipeKontrak) query = query.eq("payload->>tipeKontrak", filters.tipeKontrak);
+    for (let page = 0; page < MAX_PAGES; page++) {
+        let query = supabase
+            .from("quotations_light")
+            .select("*")
+            .eq("company_id", filters.companyId);
 
-    const { data, error } = await query.order("created_at", { ascending: false });
-    if (error) throw error;
+        if (filters.byUid) query = query.eq("marketing_uid", filters.byUid);
+        if (filters.status) query = query.eq("status", filters.status);
+        if (filters.kategori) query = query.eq("payload->>kategori", filters.kategori);
+        if (filters.tipeKontrak) query = query.eq("payload->>tipeKontrak", filters.tipeKontrak);
 
-    return data.map(toQuotation);
+        const from = page * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+        const { data, error } = await query
+            .order("created_at", { ascending: false })
+            .range(from, to);
+
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        allRows.push(...data);
+        if (data.length < PAGE_SIZE) break;
+    }
+
+    return allRows.map(toQuotation);
 }
 
 export async function getQuotationById(id: string): Promise<Quotation | null> {

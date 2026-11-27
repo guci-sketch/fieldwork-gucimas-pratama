@@ -15,15 +15,15 @@ import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { getQuotations, updateCustomerProfileQuotations } from '@/shared/api/quotationService';
 import * as XLSX from "xlsx";
-import { UploadCloud, Download, Plus } from "lucide-react";
+import { UploadCloud, Download, Plus, Send } from "lucide-react";
 import { getCustomerRecapPermission, setCustomerRecapPermission } from '@/shared/lib/permenkesRecapEngine';
 import { formatDate } from '@/shared/lib/utils';
 import { LAYANAN_CONFIG } from '@/shared/lib/quotationConfig';
-import type { Quotation } from '@/entities/types';
+import type { Quotation, ServiceType } from '@/entities/types';
 import { MapPicker } from '@/widgets/common/MapPicker';
 import { KontrolRayapPage } from './KontrolRayapPage';
 import { searchAddressSuggestions, type AddressSuggestion } from '@/shared/utils/geocoding';
-import { fetchMyProjects } from '@/shared/api/projects';
+import { fetchMyProjects, createProject } from '@/shared/api/projects';
 
 interface ControlChecklist {
     id: string; tanggal: Date; teknisi: string; catatan: string;
@@ -577,8 +577,8 @@ function EditCustomerProfileModal({
     );
 }
 
-function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklist, onEditProfile }: {
-    customer: DerivedCustomer; indexNumber: number; expanded: boolean; onToggle: () => void; onAddChecklist: () => void; onEditProfile: () => void;
+function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklist, onEditProfile, onScheduleTechnician }: {
+    customer: DerivedCustomer; indexNumber: number; expanded: boolean; onToggle: () => void; onAddChecklist: () => void; onEditProfile: () => void; onScheduleTechnician: () => void;
 }) {
     const lastCl = [...customer.checklists].sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())[0];
     const latestW = customer.activeWarranty ?? customer.warranties[0] ?? null;
@@ -756,6 +756,14 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                         title="Edit profil pelanggan & titik koordinat GPS"
                     >
                         Atur Lokasi
+                    </button>
+                    <button
+                        type="button"
+                        onClick={e => { e.stopPropagation(); onScheduleTechnician(); }}
+                        className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer transition-colors shadow-2xs inline-flex items-center gap-1"
+                        title="Jadwalkan kunjungan proyek ke Teknisi Lapangan"
+                    >
+                        <Send size={12} /> Jadwalkan
                     </button>
                     <button
                         type="button"
@@ -958,16 +966,275 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
     );
 }
 
+// ─── SCHEDULE TO TECHNICIAN MODAL ────────────────────────────────────────────
+
+function ScheduleToTechnicianModal({
+    customer,
+    onClose,
+    onScheduled,
+}: {
+    customer: DerivedCustomer;
+    onClose: () => void;
+    onScheduled: () => void;
+}) {
+    const hasTermite = customer.jasaDigunakan.some(j => j.toLowerCase().includes("rayap")) ||
+        customer.services.some(s => s.kategori === "AR");
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const defaultWarrantyMonths = customer.activeWarranty?.garansiTahun
+        ? customer.activeWarranty.garansiTahun * 12
+        : (customer.warranties[0]?.garansiTahun ? customer.warranties[0].garansiTahun * 12 : 0);
+    const fullAddr = customer.addressFull.filter(Boolean).join(", ") || customer.address || "";
+    const latestCl = [...customer.checklists].sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())[0];
+
+    const [projectName, setProjectName] = useState(
+        `${hasTermite ? "Kontrol / Treatment Rayap" : "Layanan Pest Control"} — ${customer.name}`
+    );
+    const [serviceType, setServiceType] = useState<ServiceType>(
+        hasTermite ? "TERMITE_CONTROL" : "GENERAL_PEST_CONTROL"
+    );
+    const [workDate, setWorkDate] = useState(todayStr);
+    const [startTime, setStartTime] = useState("09:00");
+    const [radius, setRadius] = useState(100);
+    const [address, setAddress] = useState(fullAddr);
+    const [latitude, setLatitude] = useState(customer.latitude ? String(customer.latitude) : "-6.310000");
+    const [longitude, setLongitude] = useState(customer.longitude ? String(customer.longitude) : "106.710000");
+    const [notes, setNotes] = useState(
+        [
+            customer.wa ? `Kontak PIC/WA: ${customer.wa}` : "",
+            latestCl?.catatan ? `Riwayat terakhir: ${latestCl.catatan.slice(0, 200)}` : "",
+        ].filter(Boolean).join(" | ")
+    );
+    const [saving, setSaving] = useState(false);
+    const [err, setErr] = useState("");
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!projectName.trim() || !address.trim()) {
+            setErr("Nama proyek dan alamat wajib diisi.");
+            return;
+        }
+        const latNum = Number(latitude);
+        const lngNum = Number(longitude);
+        if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+            setErr("Koordinat latitude/longitude harus berupa angka valid.");
+            return;
+        }
+        setSaving(true);
+        setErr("");
+        try {
+            await createProject({
+                projectName: projectName.trim(),
+                clientName: customer.name,
+                address: address.trim(),
+                latitude: latNum,
+                longitude: lngNum,
+                radius: Math.max(25, Number(radius) || 100),
+                workDate,
+                workType: projectName.trim(),
+                serviceType,
+                contractType: "ONE_TIME",
+                warrantyMonths: defaultWarrantyMonths,
+                scheduledStartTime: startTime || "09:00",
+                notes: notes.trim() || undefined,
+            });
+            alert(`Jadwal tugas untuk "${customer.name}" berhasil dikirim ke Daftar Tugas Teknisi (${workDate}).`);
+            onScheduled();
+            onClose();
+        } catch (error) {
+            setErr(error instanceof Error ? error.message : "Gagal menjadwalkan ke teknisi.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={onClose} />
+            <div className="relative bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+                    <div>
+                        <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <Send size={16} className="text-blue-600" /> Jadwalkan ke Teknisi
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                            Kirim penugasan lapangan untuk <strong>{customer.name}</strong> ke aplikasi Teknisi
+                        </p>
+                    </div>
+                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100">
+                        <X size={18} />
+                    </button>
+                </div>
+
+                <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+                    {err && (
+                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                            {err}
+                        </div>
+                    )}
+
+                    <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Judul Tugas / Pekerjaan</label>
+                        <input
+                            type="text"
+                            value={projectName}
+                            onChange={e => setProjectName(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                            required
+                        />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">Jenis Layanan</label>
+                            <select
+                                value={serviceType}
+                                onChange={e => setServiceType(e.target.value as ServiceType)}
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                            >
+                                <option value="TERMITE_CONTROL">Anti Rayap (Termite Control)</option>
+                                <option value="GENERAL_PEST_CONTROL">General Pest Control</option>
+                                <option value="RODENT_CONTROL">Rodent Control (Tikus)</option>
+                                <option value="MOSQUITO_CONTROL">Fogging / Nyamuk</option>
+                                <option value="FUMIGATION">Fumigasi</option>
+                                <option value="DISINFECTION">Disinfeksi</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">Tanggal Kunjungan</label>
+                            <input
+                                type="date"
+                                value={workDate}
+                                onChange={e => setWorkDate(e.target.value)}
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                                required
+                            />
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">Jam Mulai</label>
+                            <input
+                                type="time"
+                                value={startTime}
+                                onChange={e => setStartTime(e.target.value)}
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">Radius Haversine (meter)</label>
+                            <input
+                                type="number"
+                                min={25}
+                                max={5000}
+                                value={radius}
+                                onChange={e => setRadius(Number(e.target.value))}
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                            />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Alamat Lokasi</label>
+                        <textarea
+                            rows={2}
+                            value={address}
+                            onChange={e => setAddress(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                            required
+                        />
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                        <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
+                                Koordinat GPS Check-In
+                            </span>
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                customer.latitude && customer.longitude
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : "bg-amber-100 text-amber-700"
+                            }`}>
+                                {customer.latitude && customer.longitude ? "Dari Pin Pelanggan" : "Default — bisa disesuaikan"}
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <input
+                                type="text"
+                                value={latitude}
+                                onChange={e => setLatitude(e.target.value)}
+                                placeholder="Latitude"
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                            />
+                            <input
+                                type="text"
+                                value={longitude}
+                                onChange={e => setLongitude(e.target.value)}
+                                placeholder="Longitude"
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                            />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Catatan untuk Teknisi</label>
+                        <textarea
+                            rows={2}
+                            value={notes}
+                            onChange={e => setNotes(e.target.value)}
+                            placeholder="Instruksi lapangan, nama PIC, riwayat garansi, dsb."
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                        />
+                    </div>
+
+                    <div className="flex gap-3 pt-2">
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-sm font-semibold hover:bg-slate-200 cursor-pointer"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={saving}
+                            className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                            {saving ? <><Loader2 size={14} className="animate-spin" /> Menjadwalkan...</> : <><Send size={14} /> Kirim ke Teknisi</>}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
+}
+
 // ─── BULK IMPORT PREVIEW MODAL ───────────────────────────────────────────────
 
 interface ImportRow {
     nama: string;
     kontak: string;
     alamat: string;
+    wilayah: string;
+    kategoriProyek: "AR" | "PCO";
+    jenisLayanan: string;
     proyek: string;
-    kategoriProyek: string;
+    garansiTahun: number;
+    tanggalMulai: string;
+    noPH: string;
+    noSPK: string;
+    pestisida: string;
+    marketing: string;
+    riwayatKerjaKontrol: string;
+    sumberSheet: string;
     _status: "ok" | "duplicate" | "error";
     _reason?: string;
+}
+
+interface ImportProgressState {
+    current: number;
+    total: number;
+    phase: string;
 }
 
 function BulkImportPreviewModal({
@@ -976,75 +1243,114 @@ function BulkImportPreviewModal({
     onConfirm,
     onClose,
     importing,
+    progress,
 }: {
     rows: ImportRow[];
     existingNames: Set<string>;
     onConfirm: (validRows: ImportRow[]) => void;
     onClose: () => void;
     importing: boolean;
+    progress: ImportProgressState | null;
 }) {
-    const tagged = useMemo<ImportRow[]>(() => rows.map(r => {
-        if (!r.nama.trim()) return { ...r, _status: "error", _reason: "Nama kosong" };
-        const key = r.nama.trim().toLowerCase();
-        if (existingNames.has(key)) return { ...r, _status: "duplicate", _reason: "Nama sudah ada" };
-        return { ...r, _status: "ok" };
-    }), [rows, existingNames]);
+    const tagged = useMemo<ImportRow[]>(() => {
+        const seenInFile = new Set<string>();
+        return rows.map(r => {
+            if (!r.nama.trim()) return { ...r, _status: "error", _reason: "Nama kosong" };
+            const key = r.nama.trim().toLowerCase().replace(/\s+/g, "_");
+            if (existingNames.has(key)) return { ...r, _status: "duplicate", _reason: "Sudah ada di database" };
+            if (seenInFile.has(key)) return { ...r, _status: "duplicate", _reason: "Duplikat di dalam file" };
+            seenInFile.add(key);
+            return { ...r, _status: "ok" };
+        });
+    }, [rows, existingNames]);
 
-    const okRows = tagged.filter(r => r._status === "ok");
-    const dupRows = tagged.filter(r => r._status === "duplicate");
-    const errRows = tagged.filter(r => r._status === "error");
+    const okRows = useMemo(() => tagged.filter(r => r._status === "ok"), [tagged]);
+    const dupRows = useMemo(() => tagged.filter(r => r._status === "duplicate"), [tagged]);
+    const errRows = useMemo(() => tagged.filter(r => r._status === "error"), [tagged]);
+    const withHistoryCount = useMemo(() => okRows.filter(r => Boolean(r.riwayatKerjaKontrol.trim())).length, [okRows]);
+    const previewSlice = useMemo(() => tagged.slice(0, 100), [tagged]);
+    const progressPct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.current / progress.total) * 100)) : 0;
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={onClose} />
-            <div className="relative bg-white rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[88vh]">
+            <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={importing ? undefined : onClose} />
+            <div className="relative bg-white rounded-2xl w-full max-w-4xl shadow-2xl flex flex-col max-h-[88vh]">
                 {/* Header */}
                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
                     <div>
                         <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                            <Eye size={16} className="text-blue-600" /> Preview Import Klien
+                            <Eye size={16} className="text-blue-600" /> Preview Bulk Import Pelanggan & Garansi
                         </h3>
                         <p className="text-xs text-slate-500 mt-0.5">
-                            Periksa data sebelum menyimpan ke sistem
+                            Total {rows.length.toLocaleString("id-ID")} baris terbaca · Import diproses bertahap (100 baris/batch) agar aman untuk Supabase Free Tier
                         </p>
                     </div>
-                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100">
+                    <button onClick={onClose} disabled={importing} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 disabled:opacity-40">
                         <X size={18} />
                     </button>
                 </div>
 
                 {/* Ringkasan */}
-                <div className="px-6 py-3 border-b border-slate-100 flex items-center gap-4 flex-wrap">
+                <div className="px-6 py-3 border-b border-slate-100 flex items-center gap-2.5 flex-wrap">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
-                        <CheckSquare size={13} /> {okRows.length} siap import
+                        <CheckSquare size={13} /> {okRows.length.toLocaleString("id-ID")} siap import
                     </span>
+                    {withHistoryCount > 0 && (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-bold text-blue-700">
+                            <ClipboardCheck size={13} /> {withHistoryCount.toLocaleString("id-ID")} dengan riwayat kerja/kontrol
+                        </span>
+                    )}
                     {dupRows.length > 0 && (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs font-bold text-amber-700">
-                            <AlertTriangle size={13} /> {dupRows.length} duplikat (dilewati)
+                            <AlertTriangle size={13} /> {dupRows.length.toLocaleString("id-ID")} duplikat (dilewati)
                         </span>
                     )}
                     {errRows.length > 0 && (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-                            <AlertCircle size={13} /> {errRows.length} error (dilewati)
+                            <AlertCircle size={13} /> {errRows.length.toLocaleString("id-ID")} error (dilewati)
                         </span>
                     )}
                 </div>
 
-                {/* Tabel */}
+                {/* Progress Bar saat importing */}
+                {importing && progress && (
+                    <div className="px-6 py-3 bg-blue-50/70 border-b border-blue-100 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-semibold text-blue-800">
+                            <span className="flex items-center gap-1.5">
+                                <Loader2 size={13} className="animate-spin" /> {progress.phase}
+                            </span>
+                            <span className="font-mono">{progress.current.toLocaleString("id-ID")} / {progress.total.toLocaleString("id-ID")} ({progressPct}%)</span>
+                        </div>
+                        <div className="w-full h-2 bg-blue-100 rounded-full overflow-hidden">
+                            <div
+                                className="h-full bg-blue-600 transition-all duration-200"
+                                style={{ width: `${progressPct}%` }}
+                            />
+                        </div>
+                    </div>
+                )}
+
+                {/* Tabel Preview (maks 100 baris agar tetap ringan) */}
                 <div className="overflow-auto flex-1 px-6 py-3">
-                    <table className="w-full text-left text-xs border-collapse min-w-[600px]">
+                    {tagged.length > 100 && (
+                        <p className="text-[11px] text-slate-500 mb-2">
+                            Menampilkan 100 baris pertama sebagai pratinjau. Seluruh <strong>{okRows.length.toLocaleString("id-ID")}</strong> data valid akan tetap diimpor saat tombol konfirmasi diklik.
+                        </p>
+                    )}
+                    <table className="w-full text-left text-xs border-collapse min-w-[760px]">
                         <thead className="sticky top-0 bg-white">
                             <tr className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wide text-[10px]">
                                 <th className="px-3 py-2 rounded-l-lg">Status</th>
-                                <th className="px-3 py-2">Nama</th>
-                                <th className="px-3 py-2">Kontak</th>
+                                <th className="px-3 py-2">Nama Pelanggan</th>
+                                <th className="px-3 py-2">Kontak WA</th>
                                 <th className="px-3 py-2">Alamat</th>
-                                <th className="px-3 py-2">Proyek</th>
-                                <th className="px-3 py-2 rounded-r-lg">Kategori</th>
+                                <th className="px-3 py-2">Garansi</th>
+                                <th className="px-3 py-2">Tgl Mulai</th>
+                                <th className="px-3 py-2 rounded-r-lg">Kat.</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {tagged.map((r, i) => (
+                            {previewSlice.map((r, i) => (
                                 <tr key={i} className={
                                     r._status === "ok" ? "bg-white" :
                                     r._status === "duplicate" ? "bg-amber-50/60" : "bg-red-50/60"
@@ -1064,16 +1370,17 @@ function BulkImportPreviewModal({
                                             </span>
                                         )}
                                     </td>
-                                    <td className="px-3 py-2 font-medium text-slate-800 max-w-[140px] truncate">{r.nama || "—"}</td>
-                                    <td className="px-3 py-2 text-slate-600 max-w-[100px] truncate">{r.kontak || "—"}</td>
-                                    <td className="px-3 py-2 text-slate-500 max-w-[160px] truncate">{r.alamat || "—"}</td>
-                                    <td className="px-3 py-2 text-slate-600 max-w-[120px] truncate">{r.proyek || "—"}</td>
+                                    <td className="px-3 py-2 font-medium text-slate-800 max-w-[160px] truncate" title={r.nama}>{r.nama || "—"}</td>
+                                    <td className="px-3 py-2 text-slate-600 max-w-[110px] truncate font-mono text-[11px]">{r.kontak || "—"}</td>
+                                    <td className="px-3 py-2 text-slate-500 max-w-[190px] truncate" title={r.alamat}>{r.alamat || "—"}</td>
+                                    <td className="px-3 py-2 text-slate-700 whitespace-nowrap font-mono">{r.garansiTahun > 0 ? `${r.garansiTahun} Thn` : "—"}</td>
+                                    <td className="px-3 py-2 text-slate-600 whitespace-nowrap font-mono text-[11px]">{r.tanggalMulai || "—"}</td>
                                     <td className="px-3 py-2">
                                         <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                            r.kategoriProyek.toUpperCase() === "AR"
+                                            r.kategoriProyek === "AR"
                                                 ? "bg-purple-100 text-purple-700"
                                                 : "bg-cyan-100 text-cyan-700"
-                                        }`}>{r.kategoriProyek.toUpperCase() === "AR" ? "AR" : "PCO"}</span>
+                                        }`}>{r.kategoriProyek}</span>
                                     </td>
                                 </tr>
                             ))}
@@ -1083,15 +1390,17 @@ function BulkImportPreviewModal({
 
                 {/* Footer */}
                 <div className="px-6 py-4 border-t border-slate-100 flex gap-3">
-                    <button onClick={onClose} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-sm font-medium hover:bg-slate-200">
+                    <button onClick={onClose} disabled={importing} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-sm font-medium hover:bg-slate-200 disabled:opacity-40 cursor-pointer">
                         Batal
                     </button>
                     <button
                         onClick={() => onConfirm(okRows)}
                         disabled={okRows.length === 0 || importing}
-                        className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                        className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                     >
-                        {importing ? <><Loader2 size={13} className="animate-spin" /> Menyimpan...</> : <><CheckSquare size={13} /> Import {okRows.length} Klien</>}
+                        {importing
+                            ? <><Loader2 size={13} className="animate-spin" /> Menyimpan Batch...</>
+                            : <><CheckSquare size={13} /> Import {okRows.length.toLocaleString("id-ID")} Pelanggan</>}
                     </button>
                 </div>
             </div>
@@ -1321,25 +1630,73 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
     const [loading, setLoading] = useState(true);
     const [searchQ, setSearchQ] = useState("");
     const [page, setPage] = useState(1);
-    const [pageSize, setPageSize] = useState<number>(4);
+    const [pageSize, setPageSize] = useState<number>(10);
     const [expandedId, setExpandedId] = useState<string | null>(null);
     const [sortBy, setSortBy] = useState<"date" | "name" | "deal" | "area">("date");
     const [filterWarranty, setFilterWarranty] = useState(false);
     const [checklistTarget, setChecklistTarget] = useState<DerivedCustomer | null>(null);
     const [editCustomerTarget, setEditCustomerTarget] = useState<DerivedCustomer | null>(null);
+    const [scheduleTarget, setScheduleTarget] = useState<DerivedCustomer | null>(null);
     const [showAddManualModal, setShowAddManualModal] = useState(false);
     const [importPreviewRows, setImportPreviewRows] = useState<ImportRow[] | null>(null);
     const [isImporting, setIsImporting] = useState(false);
+    const [importProgress, setImportProgress] = useState<ImportProgressState | null>(null);
 
     const downloadTemplate = () => {
         const wb = XLSX.utils.book_new();
-        const ws = XLSX.utils.aoa_to_sheet([
-            ["Nama", "Kontak", "Alamat", "Proyek", "KategoriProyek"],
-            ["PT Contoh Klien", "0812-3456-7890", "Jl. Contoh No. 1, Jakarta Selatan", "Pengendalian Rayap Gedung", "AR"],
-            ["CV Maju Bersama", "0857-9876-5432", "Jl. Raya No. 5, Tangerang", "Pest Control Rutin", "PCO"],
+        const wsData = XLSX.utils.aoa_to_sheet([
+            [
+                "NamaPelanggan", "KontakWA", "AlamatLokasi", "Wilayah", "Kategori",
+                "JenisLayanan", "Proyek", "GaransiTahun", "TanggalMulai",
+                "NoPH", "NoSPK", "Pestisida", "Marketing", "RiwayatKerjaKontrol", "SumberSheet",
+            ],
+            [
+                "[Contoh] PT Guci Emas Pratama", "0812-3456-7890",
+                "Jl. Ganda Sasmita No. 1, Serua, Ciputat, Tangerang Selatan", "Tangerang Selatan",
+                "AR", "anti_rayap_injeksi", "Paska Konstruksi (Hapus baris contoh ini sebelum import)",
+                3, "2025-01-15", "0101/GP-PCO/PH/I/25", "0050/GP-PCO/KK/I/25",
+                "Cypergard 100 EC", "Kantor", "[2025-02-15] Kontrol berkala 1: Tidak ditemukan rayap aktif", "Template",
+            ],
         ]);
-        XLSX.utils.book_append_sheet(wb, ws, "Template_Klien");
-        XLSX.writeFile(wb, "Template_Import_Klien.xlsx");
+        const wsGuide = XLSX.utils.aoa_to_sheet([
+            ["Nama Kolom", "Wajib?", "Format / Nilai Valid", "Keterangan"],
+            ["NamaPelanggan", "Wajib", "Teks", "Nama pemilik / perusahaan pelanggan"],
+            ["KontakWA", "Opsional", "Teks nomor HP/Telp", "Nomor WhatsApp atau telepon PIC lokasi"],
+            ["AlamatLokasi", "Wajib", "Teks alamat lengkap", "Alamat proyek / rumah tinggal untuk pemetaan wilayah"],
+            ["Wilayah", "Opsional", "Teks", "Contoh: Jakarta Selatan, Tangerang Selatan, Bekasi, Bogor"],
+            ["Kategori", "Wajib", "AR atau PCO", "AR = Anti Rayap, PCO = Pest Control"],
+            ["JenisLayanan", "Opsional", "Kode layanan", "anti_rayap_injeksi, anti_rayap_soil, anti_rayap_baiting, pest_umum, pest_rodent, pest_fogging"],
+            ["Proyek", "Opsional", "Teks deskripsi", "Contoh: Paska Konstruksi, Pra Konstruksi, Retreatment"],
+            ["GaransiTahun", "Opsional", "Angka bulat (0-10)", "Durasi garansi dalam tahun (isi 0 jika non-garansi)"],
+            ["TanggalMulai", "Opsional", "YYYY-MM-DD", "Tanggal mulai/selesai proyek (contoh: 2025-01-15)"],
+            ["NoPH", "Opsional", "Teks", "Nomor surat Penawaran Harga (jika ada)"],
+            ["NoSPK", "Opsional", "Teks", "Nomor Kontrak Kerja / SPK (jika ada)"],
+            ["Pestisida", "Opsional", "Teks", "Nama chemical / pestisida yang diaplikasikan"],
+            ["Marketing", "Opsional", "Teks", "Nama surveyor, marketing, atau sumber relasi"],
+            ["RiwayatKerjaKontrol", "Opsional", "Teks ringkasan", "Catatan pekerjaan & hasil kontrol berkala (otomatis masuk tab Kontrol)"],
+            ["SumberSheet", "Opsional", "Teks", "Penanda asal arsip/sheet data"],
+        ]);
+        XLSX.utils.book_append_sheet(wb, wsData, "Data_Pelanggan");
+        XLSX.utils.book_append_sheet(wb, wsGuide, "Panduan_Kolom");
+        XLSX.writeFile(wb, "Template_Bulk_Import_Pelanggan_Fieldwork.xlsx");
+    };
+
+    const normalizeExcelDate = (raw: unknown): string => {
+        if (!raw) return "";
+        if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+            return raw.toISOString().slice(0, 10);
+        }
+        const s = String(raw).trim();
+        if (!s) return "";
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const dmy = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/);
+        if (dmy) {
+            const yr = dmy[3].length === 2 ? (Number(dmy[3]) >= 70 ? `19${dmy[3]}` : `20${dmy[3]}`) : dmy[3];
+            return `${yr}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+        }
+        const parsed = new Date(s);
+        if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10);
+        return "";
     };
 
     const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1349,57 +1706,172 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
         const reader = new FileReader();
         reader.onload = (evt) => {
             try {
-                const wb = XLSX.read(evt.target?.result, { type: "binary" });
-                const ws = wb.Sheets[wb.SheetNames[0]];
-                const data = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
-                if (data.length === 0) { alert("File kosong atau format tidak sesuai."); return; }
-                if (data.length > 500) { alert("Maksimal 500 baris per import."); return; }
-                const rows: ImportRow[] = data.map(row => ({
-                    nama: String(row["Nama"] || "").trim(),
-                    kontak: String(row["Kontak"] || "").trim(),
-                    alamat: String(row["Alamat"] || "").trim(),
-                    proyek: String(row["Proyek"] || "Penawaran Harga").trim(),
-                    kategoriProyek: String(row["KategoriProyek"] || "PCO").trim(),
-                    _status: "ok",
-                }));
+                const wb = XLSX.read(evt.target?.result, { type: "array", cellDates: true });
+                const sheetName = wb.SheetNames.includes("Data_Pelanggan")
+                    ? "Data_Pelanggan"
+                    : wb.SheetNames[0];
+                const ws = wb.Sheets[sheetName];
+                const data = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: "" });
+                if (data.length === 0) {
+                    alert("File kosong atau format tidak sesuai.");
+                    return;
+                }
+                const rows: ImportRow[] = data
+                    .map(row => {
+                        const nama = String(row["NamaPelanggan"] ?? row["Nama"] ?? "").trim();
+                        const katRaw = String(row["Kategori"] ?? row["KategoriProyek"] ?? "AR").trim().toUpperCase();
+                        const kategoriProyek: "AR" | "PCO" = katRaw === "PCO" ? "PCO" : "AR";
+                        const jenisRaw = String(row["JenisLayanan"] ?? "").trim();
+                        const jenisLayanan = jenisRaw || (kategoriProyek === "AR" ? "anti_rayap_injeksi" : "pest_umum");
+                        const garansiRaw = Number(row["GaransiTahun"] ?? 0);
+                        return {
+                            nama,
+                            kontak: String(row["KontakWA"] ?? row["Kontak"] ?? "").trim(),
+                            alamat: String(row["AlamatLokasi"] ?? row["Alamat"] ?? "").trim(),
+                            wilayah: String(row["Wilayah"] ?? "").trim(),
+                            kategoriProyek,
+                            jenisLayanan,
+                            proyek: String(row["Proyek"] ?? (kategoriProyek === "AR" ? "Anti Rayap" : "Pest Control")).trim(),
+                            garansiTahun: Number.isFinite(garansiRaw) && garansiRaw >= 0 ? Math.round(garansiRaw) : 0,
+                            tanggalMulai: normalizeExcelDate(row["TanggalMulai"]),
+                            noPH: String(row["NoPH"] ?? "").trim(),
+                            noSPK: String(row["NoSPK"] ?? "").trim(),
+                            pestisida: String(row["Pestisida"] ?? "").trim(),
+                            marketing: String(row["Marketing"] ?? "").trim(),
+                            riwayatKerjaKontrol: String(row["RiwayatKerjaKontrol"] ?? "").trim(),
+                            sumberSheet: String(row["SumberSheet"] ?? "").trim(),
+                            _status: "ok" as const,
+                        };
+                    })
+                    .filter(r => r.nama && !r.nama.toLowerCase().startsWith("[contoh]"));
+
+                if (rows.length === 0) {
+                    alert("Tidak ada baris pelanggan valid yang ditemukan (baris [Contoh] dilewati otomatis).");
+                    return;
+                }
                 setImportPreviewRows(rows);
             } catch (err) {
                 alert(`Gagal membaca file: ${err instanceof Error ? err.message : String(err)}`);
             }
         };
-        reader.readAsBinaryString(file);
+        reader.readAsArrayBuffer(file);
     };
 
     const handleConfirmImport = async (validRows: ImportRow[]) => {
         if (!user?.companyId) return;
         setIsImporting(true);
+        const BATCH_SIZE = 100;
+        const nowIso = new Date().toISOString();
+        let importedCustomers = 0;
+        let importedChecklists = 0;
+
         try {
-            const insertPayload = validRows.map(row => ({
-                company_id: user.companyId,
-                marketing_uid: user.uid,
-                status: "draft",
-                payload: {
-                    kepadaNama: row.nama,
-                    kepadaKontak: row.kontak,
-                    kepadaAlamat: row.alamat,
-                    perihal: row.proyek,
-                    kategori: row.kategoriProyek.toUpperCase() === "AR" ? "AR" : "PCO",
-                    tipeKontrak: "ONE_TIME",
-                    tanggal: new Date().toISOString(),
-                    companyId: user.companyId,
-                    marketingUid: user.uid,
-                    status: "draft",
+            // 1. Insert ke public.quotations per batch 100 baris (status = "deal" agar garansi & riwayat tampil)
+            for (let i = 0; i < validRows.length; i += BATCH_SIZE) {
+                const chunk = validRows.slice(i, i + BATCH_SIZE);
+                setImportProgress({
+                    current: Math.min(i + chunk.length, validRows.length),
+                    total: validRows.length,
+                    phase: `Menyimpan data pelanggan (batch ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(validRows.length / BATCH_SIZE)})...`,
+                });
+
+                const insertPayload = chunk.map((row, idx) => {
+                    const startDateIso = row.tanggalMulai
+                        ? new Date(`${row.tanggalMulai}T08:00:00.000Z`).toISOString()
+                        : nowIso;
+                    const noSurat = row.noPH || row.noSPK || `IMP-${new Date().getFullYear()}-${String(i + idx + 1).padStart(4, "0")}`;
+                    const notesParts = [
+                        row.noSPK ? `SPK: ${row.noSPK}` : "",
+                        row.pestisida ? `Pestisida: ${row.pestisida}` : "",
+                        row.sumberSheet ? `Arsip: ${row.sumberSheet}` : "",
+                        row.riwayatKerjaKontrol ? `Riwayat: ${row.riwayatKerjaKontrol}` : "",
+                    ].filter(Boolean);
+
+                    return {
+                        company_id: user.companyId,
+                        marketing_uid: user.uid,
+                        status: "deal",
+                        payload: {
+                            noSurat,
+                            stage: "OFFICIAL",
+                            kepadaNama: row.nama,
+                            kepadaWa: row.kontak || undefined,
+                            kepadaAlamatLines: row.alamat ? [row.alamat] : [],
+                            perihal: row.proyek || (row.kategoriProyek === "AR" ? "Anti Rayap" : "Pest Control"),
+                            kategori: row.kategoriProyek,
+                            jenisLayanan: row.jenisLayanan || (row.kategoriProyek === "AR" ? "anti_rayap_injeksi" : "pest_umum"),
+                            garansiTahun: row.garansiTahun > 0 ? row.garansiTahun : undefined,
+                            jenisGaransi: row.garansiTahun > 0
+                                ? (row.kategoriProyek === "AR" ? "Garansi Anti Rayap" : "Garansi Layanan")
+                                : undefined,
+                            tipeKontrak: "ONE_TIME",
+                            tanggal: startDateIso,
+                            dealAt: startDateIso,
+                            marketingNama: row.marketing || user.name || "Arsip Import",
+                            marketingUid: user.uid,
+                            companyId: user.companyId,
+                            status: "deal",
+                            notesMarketing: notesParts.join(" | ") || undefined,
+                        },
+                    };
+                });
+
+                const { error } = await supabase.from("quotations").insert(insertPayload);
+                if (error) throw error;
+                importedCustomers += chunk.length;
+            }
+
+            // 2. Insert riwayat kerja / kontrol ke public.customer_checklists per batch 100 baris
+            const checklistRows = validRows.filter(r => Boolean(r.riwayatKerjaKontrol.trim()));
+            for (let i = 0; i < checklistRows.length; i += BATCH_SIZE) {
+                const chunk = checklistRows.slice(i, i + BATCH_SIZE);
+                setImportProgress({
+                    current: Math.min(i + chunk.length, checklistRows.length),
+                    total: checklistRows.length,
+                    phase: `Menyimpan riwayat kerja/kontrol (batch ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(checklistRows.length / BATCH_SIZE)})...`,
+                });
+
+                const clPayload = chunk.map((row, idx) => {
+                    const custKey = row.nama.trim().toLowerCase().replace(/\s+/g, "_");
+                    const dateIso = row.tanggalMulai
+                        ? new Date(`${row.tanggalMulai}T08:00:00.000Z`).toISOString()
+                        : nowIso;
+                    return {
+                        id: `imp_cl_${Date.now()}_${i + idx}_${Math.random().toString(36).slice(2, 6)}`,
+                        company_id: user.companyId,
+                        payload: {
+                            customerId: custKey,
+                            tanggal: dateIso,
+                            teknisi: row.marketing || "Arsip Import",
+                            catatan: row.riwayatKerjaKontrol,
+                            hasilKontrol: "baik",
+                        },
+                    };
+                });
+
+                const { error: clErr } = await supabase.from("customer_checklists").insert(clPayload);
+                if (clErr) {
+                    console.warn("[BulkImport] Sebagian riwayat kontrol dilewati:", clErr.message);
+                    break;
                 }
-            }));
-            const { error } = await supabase.from('quotations').insert(insertPayload);
-            if (error) throw error;
+                importedChecklists += chunk.length;
+            }
+
             setImportPreviewRows(null);
-            alert(`Berhasil mengimpor ${validRows.length} data klien.`);
+            setImportProgress(null);
+            alert(
+                `Berhasil mengimpor ${importedCustomers.toLocaleString("id-ID")} data pelanggan` +
+                (importedChecklists > 0 ? ` beserta ${importedChecklists.toLocaleString("id-ID")} catatan riwayat kerja/kontrol.` : ".")
+            );
             load();
         } catch (err) {
-            alert(`Gagal import: ${err instanceof Error ? err.message : String(err)}`);
+            alert(
+                `Import terhenti setelah ${importedCustomers.toLocaleString("id-ID")} pelanggan: ` +
+                `${err instanceof Error ? err.message : String(err)}`
+            );
         } finally {
             setIsImporting(false);
+            setImportProgress(null);
         }
     };
 
@@ -1449,23 +1921,33 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
             console.error("[CustomersPage] load projects error:", err);
         }
 
-        // Load checklists separately — don't block quotations if this fails
+        // Load checklists separately with pagination (>1000 rows) — don't block quotations if this fails
         try {
-            const checkSnap = await getDocs(
-                query(collection(db, "customerChecklists"), where("companyId", "==", user.companyId))
-            );
-            setChecklists(checkSnap.docs.map(d => {
-                const x = d.data();
-                return {
-                    id: d.id, customerId: x.customerId as string,
-                    tanggal: (x.tanggal as Timestamp).toDate(),
-                    teknisi: x.teknisi as string,
-                    catatan: (x.catatan as string) ?? "",
-                    hasilKontrol: x.hasilKontrol as ControlChecklist["hasilKontrol"],
-                };
-            }));
+            const allCl: (ControlChecklist & { customerId: string })[] = [];
+            const CL_PAGE_SIZE = 1000;
+            for (let p = 0; p < 10; p++) {
+                const { data: clData, error: clErr } = await supabase
+                    .from("customer_checklists")
+                    .select("id, payload, created_at")
+                    .eq("company_id", user.companyId)
+                    .range(p * CL_PAGE_SIZE, (p + 1) * CL_PAGE_SIZE - 1);
+                if (clErr || !clData || clData.length === 0) break;
+                for (const row of clData as any[]) {
+                    const x = row.payload || {};
+                    const parsedDate = x.tanggal ? new Date(x.tanggal) : new Date(row.created_at || Date.now());
+                    allCl.push({
+                        id: String(row.id),
+                        customerId: String(x.customerId || ""),
+                        tanggal: Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate,
+                        teknisi: String(x.teknisi || "Tim Lapangan"),
+                        catatan: String(x.catatan || ""),
+                        hasilKontrol: (x.hasilKontrol as ControlChecklist["hasilKontrol"]) || "baik",
+                    });
+                }
+                if (clData.length < CL_PAGE_SIZE) break;
+            }
+            setChecklists(allCl);
         } catch {
-            // customerChecklists collection may not exist yet — silently ignore
             setChecklists([]);
         }
 
@@ -1770,7 +2252,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                     </button>
                     <label className="inline-flex items-center h-9 px-3 text-xs font-semibold bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-lg hover:bg-[var(--bg-tertiary)] cursor-pointer transition-colors">
                         Impor Excel
-                        <input type="file" accept=".xlsx, .xls" className="hidden" onChange={handleFileSelect} />
+                        <input type="file" accept=".xlsx, .xls, .csv" className="hidden" onChange={handleFileSelect} />
                     </label>
                 </div>
             </div>
@@ -2176,13 +2658,22 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                                                     )}
                                                 </td>
                                                 <td className="py-3 px-3.5 text-right whitespace-nowrap">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setEditCustomerTarget(c)}
-                                                        className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold text-[11px] cursor-pointer"
-                                                    >
-                                                        Atur Lokasi
-                                                    </button>
+                                                    <div className="inline-flex items-center gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setScheduleTarget(c)}
+                                                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] cursor-pointer"
+                                                        >
+                                                            Jadwalkan
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setEditCustomerTarget(c)}
+                                                            className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold text-[11px] cursor-pointer"
+                                                        >
+                                                            Atur Lokasi
+                                                        </button>
+                                                    </div>
                                                 </td>
                                             </tr>
                                         );
@@ -2200,6 +2691,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                                 onToggle={() => setExpandedId(prev => prev === c.id ? null : c.id)}
                                 onAddChecklist={() => setChecklistTarget(c)}
                                 onEditProfile={() => setEditCustomerTarget(c)}
+                                onScheduleTechnician={() => setScheduleTarget(c)}
                             />
                         ))
                     )}
@@ -2224,10 +2716,10 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                                     }}
                                     className="px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none cursor-pointer"
                                 >
-                                    <option value={4}>4 / halaman</option>
-                                    <option value={8}>8 / halaman</option>
-                                    <option value={12}>12 / halaman</option>
+                                    <option value={10}>10 / halaman</option>
                                     <option value={20}>20 / halaman</option>
+                                    <option value={50}>50 / halaman</option>
+                                    <option value={100}>100 / halaman</option>
                                 </select>
                             </div>
                         </div>
@@ -2243,20 +2735,38 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                             </button>
 
                             <div className="flex items-center gap-1">
-                                {Array.from({ length: customerTotalPages }, (_, i) => i + 1).map(pNum => (
-                                    <button
-                                        key={pNum}
-                                        type="button"
-                                        onClick={() => setPage(pNum)}
-                                        className={`w-8 h-8 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
-                                            pNum === page
-                                                ? "bg-[var(--accent)] text-white shadow-2xs"
-                                                : "bg-white border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
-                                        }`}
-                                    >
-                                        {pNum}
-                                    </button>
-                                ))}
+                                {(() => {
+                                    const pages: (number | "...")[] = [];
+                                    if (customerTotalPages <= 7) {
+                                        for (let i = 1; i <= customerTotalPages; i++) pages.push(i);
+                                    } else {
+                                        pages.push(1);
+                                        if (page > 3) pages.push("...");
+                                        const start = Math.max(2, page - 1);
+                                        const end = Math.min(customerTotalPages - 1, page + 1);
+                                        for (let i = start; i <= end; i++) pages.push(i);
+                                        if (page < customerTotalPages - 2) pages.push("...");
+                                        pages.push(customerTotalPages);
+                                    }
+                                    return pages.map((pItem, idx) =>
+                                        pItem === "..." ? (
+                                            <span key={`el-${idx}`} className="px-1.5 text-xs text-slate-400">…</span>
+                                        ) : (
+                                            <button
+                                                key={pItem}
+                                                type="button"
+                                                onClick={() => setPage(pItem)}
+                                                className={`min-w-8 h-8 px-2 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
+                                                    pItem === page
+                                                        ? "bg-[var(--accent)] text-white shadow-2xs"
+                                                        : "bg-white border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+                                                }`}
+                                            >
+                                                {pItem}
+                                            </button>
+                                        )
+                                    );
+                                })()}
                             </div>
 
                             <button
@@ -2307,6 +2817,16 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                 />
             )}
 
+            {scheduleTarget && (
+                <ScheduleToTechnicianModal
+                    customer={scheduleTarget}
+                    onClose={() => setScheduleTarget(null)}
+                    onScheduled={() => {
+                        load();
+                    }}
+                />
+            )}
+
             {importPreviewRows && (
                 <BulkImportPreviewModal
                     rows={importPreviewRows}
@@ -2314,6 +2834,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                     onConfirm={handleConfirmImport}
                     onClose={() => setImportPreviewRows(null)}
                     importing={isImporting}
+                    progress={importProgress}
                 />
             )}
         </div>
