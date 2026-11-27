@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { DocumentationPhoto } from '@/entities/types';
 import { X, MapPin, Calendar, User, ShieldCheck, AlertTriangle, Download, Loader2 } from 'lucide-react';
 import { formatWIBDate } from '@/shared/utils/watermark';
 import { fetchAuthedBlobUrl } from '@/shared/api/client';
+import { MODAL_BACKDROP_VARIANTS, MODAL_PANEL_VARIANTS } from '@/shared/lib/motion';
 import { AuthedImage } from './AuthedImage';
 
 interface PhotoViewerModalProps {
@@ -32,11 +34,19 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 sm:p-6 "
+    <motion.div
+      variants={MODAL_BACKDROP_VARIANTS}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 sm:p-6"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        variants={MODAL_PANEL_VARIANTS}
+        initial="initial"
+        animate="animate"
+        exit="exit"
         className="relative flex flex-col max-h-[92vh] w-full max-w-4xl bg-[var(--accent)] border border-slate-700 rounded-xl overflow-hidden shadow-2xl text-slate-100"
         onClick={e => e.stopPropagation()}
       >
@@ -123,7 +133,7 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
             <span className="font-mono text-emerald-400/90 font-semibold">SERVER-VERIFIED</span>
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

@@ -4,6 +4,15 @@ import { WorkReport, Project, DocumentationPhoto, PhotoType, PhotoTag } from '@/
 import { useAuth } from '@/app/providers/AuthContext';
 import { useTheme } from '@/shared/hooks/useTheme';
 import {
+  COLLAPSE_PANEL_VARIANTS,
+  MODAL_BACKDROP_VARIANTS,
+  MODAL_PANEL_VARIANTS,
+  MOTION_EASE,
+  MOTION_SPRING,
+  createExecutorPageVariants,
+  getExecutorPageDirection,
+} from '@/shared/lib/motion';
+import {
   fetchMyWorkReports,
   fetchWorkReport,
   checkIn,
@@ -39,6 +48,19 @@ import { ConfirmActionModal, useConfirmAction } from './ConfirmActionModal';
 import { TechnicianSpotlightGuide, TECH_GUIDE_STORAGE_KEY } from './TechnicianSpotlightGuide';
 import { WorkHistoryPanel } from './WorkHistoryPanel';
 import { groupHistoryReportsByDate } from './workHistoryUtils';
+import {
+  applyOptimisticOfflineCheckIn,
+  applyOptimisticOfflineCheckOut,
+  applyOptimisticOfflineProgress,
+  applyOptimisticOfflineTreatment,
+  isConnectionSnapshotUnstable,
+  isNetworkOfflineError,
+  loadTechnicianDataCache,
+  readBrowserConnectionSnapshot,
+  resolveSyncStatus,
+  saveTechnicianDataCache,
+  withNetworkTimeout,
+} from './offlineSyncUtils';
 import { formatDistance, calculateDistanceMeters } from '@/shared/utils/geo';
 import { exportReportToPdf } from '@/shared/utils/pdfExport';
 import { formatFileSizeKb } from '@/shared/utils/pdfReportHelpers';
@@ -206,6 +228,10 @@ export const ExecutorHome: React.FC = () => {
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [isNetworkUnstable, setIsNetworkUnstable] = useState<boolean>(() =>
+    isConnectionSnapshotUnstable(readBrowserConnectionSnapshot())
+  );
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
 
   // Menu Tugas filters (3-Day Temporal Switcher + All fallback)
@@ -282,9 +308,12 @@ export const ExecutorHome: React.FC = () => {
   const [gpsPermissionStatus, setGpsPermissionStatus] = useState<string>('unknown');
   const { confirmRequest, confirmAction, closeConfirm } = useConfirmAction();
 
+  const [pageDirection, setPageDirection] = useState<-1 | 0 | 1>(0);
+
   // Consistent atomic navigation stack & scroll reset across pages/subpages
   const navigateTo = useCallback((nextPage: TechPage, options?: { reset?: boolean }) => {
     setNavState(prev => {
+      setPageDirection(getExecutorPageDirection(prev.current, nextPage));
       if (options?.reset) {
         return { current: nextPage, history: [] };
       }
@@ -299,15 +328,19 @@ export const ExecutorHome: React.FC = () => {
   const goBack = useCallback((fallback: TechPage = 'home') => {
     setNavState(prev => {
       if (prev.history.length === 0) {
+        setPageDirection(getExecutorPageDirection(prev.current, fallback));
         return { current: fallback, history: [] };
       }
       const prevPage = prev.history[prev.history.length - 1];
+      setPageDirection(getExecutorPageDirection(prev.current, prevPage));
       return {
         current: prevPage,
         history: prev.history.slice(0, -1),
       };
     });
   }, []);
+
+  const pageMotionVariants = useMemo(() => createExecutorPageVariants(pageDirection), [pageDirection]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -417,18 +450,27 @@ export const ExecutorHome: React.FC = () => {
           longitude: pos.coords.longitude,
           timestamp: now,
         };
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          enqueueGps(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy).then(refreshQueueState);
+          return;
+        }
         postLocation({
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
           accuracy: pos.coords.accuracy,
         }).catch(err => {
-          if (err.status === 0) enqueueGps(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+          if (isNetworkOfflineError(err)) {
+            enqueueGps(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy).then(refreshQueueState);
+            if (typeof navigator !== 'undefined' && navigator.onLine) {
+              setIsNetworkUnstable(true);
+            }
+          }
         });
       },
       err => console.warn('Background GPS error:', err),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
-  }, []);
+  }, [refreshQueueState]);
 
   useEffect(() => {
     trackLocation();
@@ -436,23 +478,83 @@ export const ExecutorHome: React.FC = () => {
     return () => clearInterval(interval);
   }, [trackLocation]);
 
-  const loadData = useCallback(async () => {
+  const persistLocalReportsCache = useCallback(
+    (nextReports: WorkReport[], nextProjects?: Project[]) => {
+      if (!user?.uid) return;
+      saveTechnicianDataCache(user.uid, nextReports, nextProjects ?? projects);
+    },
+    [user?.uid, projects]
+  );
+
+  const loadData = useCallback(async (): Promise<boolean> => {
     setLoadError(null);
+    const uid = user?.uid;
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOnline(false);
+      if (uid) {
+        const cached = loadTechnicianDataCache(uid);
+        if (cached) {
+          setReports(cached.reports);
+          setProjects(cached.projects);
+          setLastSyncedAt(cached.savedAt);
+          setIsLoading(false);
+          return false;
+        }
+      }
+      setIsLoading(false);
+      return false;
+    }
+
     try {
-      const [r, p] = await Promise.all([fetchMyWorkReports(), fetchMyProjects()]);
+      const [r, p] = await withNetworkTimeout(Promise.all([fetchMyWorkReports(), fetchMyProjects()]), 5000);
       setReports(r);
       setProjects(p);
+      setIsNetworkUnstable(isConnectionSnapshotUnstable(readBrowserConnectionSnapshot()));
+      if (uid) {
+        const savedAt = saveTechnicianDataCache(uid, r, p);
+        if (savedAt) setLastSyncedAt(savedAt);
+      }
+      return true;
     } catch (err) {
+      if (isNetworkOfflineError(err)) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setIsOnline(false);
+        } else {
+          setIsNetworkUnstable(true);
+        }
+        if (uid) {
+          const cached = loadTechnicianDataCache(uid);
+          if (cached) {
+            setReports(cached.reports);
+            setProjects(cached.projects);
+            setLastSyncedAt(cached.savedAt);
+            setLoadError(null);
+            return false;
+          }
+        }
+      }
       setLoadError(err instanceof ApiError ? err.message : 'Gagal memuat data. Periksa koneksi Anda.');
+      return false;
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [user?.uid]);
 
   useEffect(() => {
+    // Hydrate cepat dari cache browser saat awal buka agar langsung responsif meski sinyal lemah
+    if (user?.uid) {
+      const cached = loadTechnicianDataCache(user.uid);
+      if (cached && reports.length === 0 && projects.length === 0) {
+        setReports(cached.reports);
+        setProjects(cached.projects);
+        setLastSyncedAt(cached.savedAt);
+        setIsLoading(false);
+      }
+    }
     loadData();
     refreshQueueState();
-    if (user?.companyId) {
+    if (user?.companyId && (typeof navigator === 'undefined' || navigator.onLine)) {
       supabase
         .from('users')
         .select('id, name, role')
@@ -466,36 +568,89 @@ export const ExecutorHome: React.FC = () => {
           );
         });
     }
-  }, [loadData, refreshQueueState, user?.companyId]);
+  }, [loadData, refreshQueueState, user?.companyId, user?.uid]);
 
-  const attemptSync = useCallback(async () => {
-    const count = await getQueueLength();
-    if (count === 0) {
-      await loadData();
-      showToast('Data jadwal & laporan sudah tersinkron terbaru.');
+  const attemptSync = useCallback(async (opts?: { silentOnUnstable?: boolean }) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOnline(false);
+      if (!opts?.silentOnUnstable) {
+        showToast('Sedang offline. Data tetap aman di cache browser dan akan dikirim saat sinyal kembali.');
+      }
       return;
     }
+
     setIsSyncing(true);
-    const { synced } = await syncQueue(remaining => setPendingCount(remaining));
-    setIsSyncing(false);
-    await refreshQueueState();
-    if (synced > 0) {
-      await loadData();
-      showToast(`${synced} data antrean berhasil disinkronkan.`);
+    try {
+      const count = await getQueueLength();
+      if (count > 0) {
+        const { synced, failed } = await syncQueue(remaining => setPendingCount(remaining));
+        await refreshQueueState();
+        if (failed) {
+          setIsNetworkUnstable(true);
+          if (!opts?.silentOnUnstable) {
+            showToast(
+              synced > 0
+                ? `${synced} data terkirim, sisanya tetap aman di cache browser.`
+                : 'Koneksi masih tidak stabil. Data tetap aman di cache browser.'
+            );
+          }
+          return;
+        }
+        const refreshed = await loadData();
+        if (refreshed) {
+          setIsNetworkUnstable(isConnectionSnapshotUnstable(readBrowserConnectionSnapshot()));
+        }
+        if (synced > 0) {
+          showToast(`${synced} data dari cache browser berhasil disinkronkan.`);
+        } else if (!opts?.silentOnUnstable) {
+          showToast('Data jadwal & laporan sudah tersinkron terbaru.');
+        }
+        return;
+      }
+
+      const refreshed = await loadData();
+      if (refreshed) {
+        setIsNetworkUnstable(isConnectionSnapshotUnstable(readBrowserConnectionSnapshot()));
+        if (!opts?.silentOnUnstable) {
+          showToast('Data jadwal & laporan sudah tersinkron terbaru.');
+        }
+      } else {
+        setIsNetworkUnstable(true);
+        if (!opts?.silentOnUnstable) {
+          showToast('Koneksi tidak stabil. Menampilkan data terakhir dari cache browser.');
+        }
+      }
+    } finally {
+      setIsSyncing(false);
     }
   }, [loadData, refreshQueueState, showToast]);
 
   useEffect(() => {
+    const updateConnectionQuality = () => {
+      setIsNetworkUnstable(isConnectionSnapshotUnstable(readBrowserConnectionSnapshot()));
+    };
     const onOnline = () => {
       setIsOnline(true);
-      attemptSync();
+      updateConnectionQuality();
+      attemptSync({ silentOnUnstable: true });
     };
     const onOffline = () => setIsOnline(false);
+
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+
+    const nav = navigator as Navigator & {
+      connection?: EventTarget;
+      mozConnection?: EventTarget;
+      webkitConnection?: EventTarget;
+    };
+    const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+    conn?.addEventListener?.('change', updateConnectionQuality);
+
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      conn?.removeEventListener?.('change', updateConnectionQuality);
     };
   }, [attemptSync]);
 
@@ -739,6 +894,44 @@ export const ExecutorHome: React.FC = () => {
       photoTag,
     };
 
+    const saveEvidenceToBrowserCache = async () => {
+      const queueAction: QueuedAction =
+        type === 'CHECK_IN' ? 'CHECK_IN' : type === 'PROGRESS' ? 'PROGRESS' : 'CHECK_OUT';
+      await enqueue(queueAction, report.id, evidence);
+      await refreshQueueState();
+
+      const nowIso = new Date().toISOString();
+      const previewUrl =
+        typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+          ? URL.createObjectURL(capturedData.photoBlob)
+          : '';
+      const nextReports =
+        type === 'CHECK_IN'
+          ? applyOptimisticOfflineCheckIn(reports, report.id, evidence, nowIso, previewUrl)
+          : applyOptimisticOfflineProgress(reports, report.id, evidence, nowIso, previewUrl);
+      setReports(nextReports);
+      persistLocalReportsCache(nextReports);
+
+      setActiveCameraAction(null);
+      if (type === 'CHECK_IN') {
+        setSelectedReportId(report.id);
+        navigateTo('worksheet', { reset: true });
+      }
+      if (type === 'CHECK_OUT') {
+        setIsViewingHistoryDetail(false);
+        navigateTo('completion', { reset: true });
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        setIsNetworkUnstable(true);
+      }
+      showToast('Tersimpan di cache browser. Otomatis dikirim saat koneksi normal.');
+    };
+
+    if (type !== 'CHECK_OUT' && typeof navigator !== 'undefined' && !navigator.onLine) {
+      await saveEvidenceToBrowserCache();
+      return;
+    }
+
     try {
       if (type === 'CHECK_IN') {
         const updated = await checkIn(report.id, evidence);
@@ -759,18 +952,8 @@ export const ExecutorHome: React.FC = () => {
         setActiveCameraAction(null);
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        const queueAction: QueuedAction =
-          type === 'CHECK_IN' ? 'CHECK_IN' : type === 'PROGRESS' ? 'PROGRESS' : 'CHECK_OUT';
-        await enqueue(queueAction, report.id, evidence);
-        await refreshQueueState();
-        setActiveCameraAction(null);
-        if (type === 'CHECK_IN') navigateTo('worksheet', { reset: true });
-        if (type === 'CHECK_OUT') {
-          setIsViewingHistoryDetail(false);
-          navigateTo('completion', { reset: true });
-        }
-        showToast('Disimpan di antrean offline. Otomatis terkirim saat online.');
+      if (isNetworkOfflineError(err)) {
+        await saveEvidenceToBrowserCache();
       } else {
         const msg = err instanceof Error ? err.message : 'Gagal menyimpan foto. Coba lagi.';
         setActionError(msg);
@@ -781,15 +964,33 @@ export const ExecutorHome: React.FC = () => {
 
   const handleSaveTreatmentFromWorksheet = async (input: TreatmentInput) => {
     if (!activeTaskReport) return;
+
+    const saveTreatmentToBrowserCache = async () => {
+      await enqueueTreatment(activeTaskReport.id, input);
+      await refreshQueueState();
+      const nextReports = applyOptimisticOfflineTreatment(reports, activeTaskReport.id, input);
+      setReports(nextReports);
+      persistLocalReportsCache(nextReports);
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        setIsNetworkUnstable(true);
+      }
+      showToast('Data laporan disimpan di cache browser. Otomatis dikirim saat online.');
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      await saveTreatmentToBrowserCache();
+      return;
+    }
+
     try {
       const updated = await submitTreatment(activeTaskReport.id, input);
       await loadData();
       setSelectedReportId(updated.id);
-    } catch (err: any) {
-      if (err?.status === 0) {
-        await enqueueTreatment(activeTaskReport.id, input);
-        await refreshQueueState();
-        showToast('Treatment disimpan di antrean offline.');
+    } catch (err) {
+      if (isNetworkOfflineError(err)) {
+        await saveTreatmentToBrowserCache();
+      } else {
+        throw err;
       }
     }
   };
@@ -813,6 +1014,32 @@ export const ExecutorHome: React.FC = () => {
     setActionError(null);
 
     const fullEvidence = { ...evidence, ...reviewData };
+
+    const saveCheckOutToBrowserCache = async () => {
+      await enqueue('CHECK_OUT', report.id, fullEvidence);
+      await refreshQueueState();
+      const nowIso = new Date().toISOString();
+      const previewUrl =
+        fullEvidence.photoBlob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+          ? URL.createObjectURL(fullEvidence.photoBlob)
+          : '';
+      const nextReports = applyOptimisticOfflineCheckOut(reports, report.id, fullEvidence, nowIso, previewUrl);
+      setReports(nextReports);
+      persistLocalReportsCache(nextReports);
+      setSelectedReportId(report.id);
+      setIsViewingHistoryDetail(false);
+      navigateTo('completion', { reset: true });
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        setIsNetworkUnstable(true);
+      }
+      showToast('Laporan selesai disimpan di cache browser. Akan dikirim saat online.');
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      await saveCheckOutToBrowserCache();
+      return;
+    }
+
     try {
       const completed = await checkOut(report.id, fullEvidence);
       try {
@@ -826,12 +1053,8 @@ export const ExecutorHome: React.FC = () => {
       navigateTo('completion', { reset: true });
       showToast('Pekerjaan selesai & Berita Acara siap dikirim.');
     } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        await enqueue('CHECK_OUT', report.id, fullEvidence);
-        await refreshQueueState();
-        setIsViewingHistoryDetail(false);
-        navigateTo('completion', { reset: true });
-        showToast('Disimpan di antrean offline.');
+      if (isNetworkOfflineError(err)) {
+        await saveCheckOutToBrowserCache();
       } else {
         setActionError(err instanceof ApiError ? err.message : 'Gagal menyelesaikan pekerjaan.');
       }
@@ -877,7 +1100,7 @@ export const ExecutorHome: React.FC = () => {
         ],
         confirmLabel: 'Ya, Sinkronkan',
         cancelLabel: 'Nanti Saja',
-        onConfirm: attemptSync,
+        onConfirm: () => attemptSync(),
       });
       return;
     }
@@ -888,7 +1111,7 @@ export const ExecutorHome: React.FC = () => {
       details: [{ label: 'Status Koneksi', value: isOnline ? 'Online' : 'Offline' }],
       confirmLabel: 'Ya, Sinkronkan',
       cancelLabel: 'Batal',
-      onConfirm: attemptSync,
+      onConfirm: () => attemptSync(),
     });
   };
 
@@ -1000,54 +1223,112 @@ export const ExecutorHome: React.FC = () => {
       (showGpsPrompt && gpsPermissionStatus !== 'granted')
   );
 
-  // Reusable Frosted Fieldwork Top Header
+  const syncStatus = resolveSyncStatus({
+    isOnline,
+    isSyncing,
+    isNetworkUnstable,
+    pendingCount,
+    lastSyncedAt,
+  });
+
+  // Reusable Frosted Fieldwork Top Header + Sync Status Bar
   const renderLiteHeader = () => (
-    <header
-      className="sticky top-0 z-30 px-4 h-14 flex items-center justify-between gap-2 backdrop-blur-md shrink-0"
-      style={{
-        background: 'color-mix(in srgb, var(--tl-surface) 92%, transparent)',
-        boxShadow: 'var(--tl-shadow-head)',
-      }}
-    >
-      <FieldworkBrandLockup />
+    <div className="sticky top-0 z-30 shrink-0">
+      <header
+        className="px-4 h-14 flex items-center justify-between gap-2 backdrop-blur-md"
+        style={{
+          background: 'color-mix(in srgb, var(--tl-surface) 92%, transparent)',
+          boxShadow: 'var(--tl-shadow-head)',
+        }}
+      >
+        <FieldworkBrandLockup />
 
-      <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          data-testid="open-guide-btn"
-          onClick={handleOpenGuidePrompt}
-          aria-label="Buka Panduan Aplikasi"
-          title="Panduan Aplikasi"
-          className="w-8 h-8 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-        >
-          <HelpCircle size={15} />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="open-guide-btn"
+            onClick={handleOpenGuidePrompt}
+            aria-label="Buka Panduan Aplikasi"
+            title="Panduan Aplikasi"
+            className="w-8 h-8 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+          >
+            <HelpCircle size={15} />
+          </button>
 
-        <button
-          type="button"
-          data-tour="header-status"
-          onClick={() => (pendingCount > 0 ? handleRequestSync() : setShowNotifications(true))}
-          aria-label="Status Koneksi dan Sinkronisasi"
-          className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[11.5px] font-semibold text-[var(--tl-text)] cursor-pointer"
-        >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              !isOnline ? 'bg-rose-500' : pendingCount > 0 ? 'bg-amber-500' : 'bg-emerald-500'
+          <button
+            type="button"
+            data-tour="header-status"
+            data-testid="header-sync-status"
+            data-sync-state={syncStatus.state}
+            onClick={() =>
+              syncStatus.state === 'unstable' || pendingCount > 0
+                ? attemptSync()
+                : setShowNotifications(true)
+            }
+            aria-label={`Status Sinkronisasi: ${syncStatus.label}`}
+            title={syncStatus.detail}
+            className={`inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full border text-[11.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              syncStatus.state === 'offline'
+                ? 'bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                : syncStatus.state === 'unstable'
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
+                  : syncStatus.state === 'syncing'
+                    ? 'bg-sky-500/12 border-sky-500/35 text-sky-700 dark:text-sky-300'
+                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
             }`}
-          />
-          <span>{!isOnline ? 'Offline' : pendingCount > 0 ? `${pendingCount} Antrean` : 'Online'}</span>
-        </button>
+          >
+            {syncStatus.state === 'syncing' ? (
+              <RefreshCw size={12} className="animate-spin shrink-0" />
+            ) : (
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  syncStatus.state === 'offline'
+                    ? 'bg-rose-500'
+                    : syncStatus.state === 'unstable'
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                }`}
+              />
+            )}
+            <span>{syncStatus.label}</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => navigateTo('profile', { reset: true })}
-          aria-label="Buka Profil Teknisi"
-          className="w-8 h-8 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[11px] font-bold flex items-center justify-center shadow-xs active:scale-95 transition-transform cursor-pointer"
+          <button
+            type="button"
+            onClick={() => navigateTo('profile', { reset: true })}
+            aria-label="Buka Profil Teknisi"
+            className="w-8 h-8 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[11px] font-bold flex items-center justify-center shadow-xs active:scale-95 transition-transform cursor-pointer"
+          >
+            {initials}
+          </button>
+        </div>
+      </header>
+
+      {(syncStatus.state === 'unstable' || syncStatus.state === 'offline') && (
+        <div
+          data-testid="header-sync-bar"
+          className={`px-4 py-2 border-b flex items-center justify-between gap-2.5 text-[11.5px] ${
+            syncStatus.state === 'offline'
+              ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60 text-rose-900 dark:text-rose-200'
+              : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/60 text-amber-950 dark:text-amber-200'
+          }`}
         >
-          {initials}
-        </button>
-      </div>
-    </header>
+          <span className="font-medium leading-snug min-w-0">{syncStatus.detail}</span>
+          {syncStatus.showManualSync && (
+            <button
+              type="button"
+              data-testid="header-manual-sync-btn"
+              onClick={() => attemptSync()}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--tl-primary)] hover:opacity-95 text-[var(--tl-on-primary)] text-[11px] font-semibold shrink-0 whitespace-nowrap active:scale-95 transition-transform cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw size={12} className={isSyncing ? 'animate-spin' : ''} />
+              <span>Sinkron Data</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 
   return (
@@ -1056,9 +1337,10 @@ export const ExecutorHome: React.FC = () => {
       <AnimatePresence>
         {toastMsg && (
           <motion.div
-            initial={{ opacity: 0, y: -14 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -14 }}
+            initial={{ opacity: 0, y: -12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: MOTION_EASE.enter }}
             className="fixed top-4 left-1/2 -translate-x-1/2 z-[110] w-[calc(100%-2rem)] max-w-[400px]"
           >
             <div className="px-4 py-3 rounded-2xl bg-[var(--tl-primary)] text-[var(--tl-on-primary)] shadow-xl flex items-center justify-between gap-2 text-xs font-semibold">
@@ -1081,35 +1363,54 @@ export const ExecutorHome: React.FC = () => {
 
       {/* Mobile-First Phone Shell */}
       <div className={`phone-app ${isWorkflowSubpage ? 'workflow-mode' : ''}`}>
-        {actionError && (
-          <div className="px-4 pt-3">
-            <div
-              role="alert"
-              className="px-3.5 py-2.5 rounded-xl bg-[var(--tl-error-container)] text-[var(--tl-on-error-container)] text-xs font-semibold flex items-center justify-between gap-2"
+        <AnimatePresence initial={false}>
+          {actionError && (
+            <motion.div
+              key="action-error-banner"
+              variants={COLLAPSE_PANEL_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="overflow-hidden px-4 pt-3"
             >
-              <span className="flex items-center gap-2 min-w-0">
-                <AlertCircle size={15} className="shrink-0" />
-                <span>{actionError}</span>
-              </span>
-              <button
-                type="button"
-                aria-label="Tutup pesan error"
-                onClick={() => setActionError(null)}
-                className="p-1 cursor-pointer"
+              <div
+                role="alert"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--tl-error-container)] text-[var(--tl-on-error-container)] text-xs font-semibold flex items-center justify-between gap-2"
               >
-                <X size={14} />
-              </button>
-            </div>
-          </div>
-        )}
+                <span className="flex items-center gap-2 min-w-0">
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{actionError}</span>
+                </span>
+                <button
+                  type="button"
+                  aria-label="Tutup pesan error"
+                  onClick={() => setActionError(null)}
+                  className="p-1 cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
+        {!isWorkflowSubpage && renderLiteHeader()}
+
+        <div className="flex-1 flex flex-col overflow-x-clip">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={page}
+              variants={pageMotionVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="flex-1 flex flex-col min-w-0"
+            >
         {/* ================================================================= */}
-        {/* BERANDA — GUCIMAS FIELD LITE (COLLAPSED + PROGRESSIVE DISCLOSURE) */}
+        {/* BERANDA - GUCIMAS FIELD LITE (COLLAPSED + PROGRESSIVE DISCLOSURE) */}
         {/* ================================================================= */}
         {page === 'home' && (
           <>
-            {renderLiteHeader()}
-
             <main className="flex-1 px-4 pt-3.5 pb-24 space-y-3.5">
               {/* Greeting + Date + Circular Notification Bell */}
               <div className="flex items-start justify-between gap-3">
@@ -1655,8 +1956,6 @@ export const ExecutorHome: React.FC = () => {
         {/* ================================================================= */}
         {page === 'jobs' && (
           <>
-            {renderLiteHeader()}
-
             <main className="flex-1 px-4 pt-3.5 pb-24 space-y-3.5">
               {/* Page Title & Month Label */}
               <div className="flex items-start justify-between gap-2">
@@ -2146,6 +2445,10 @@ export const ExecutorHome: React.FC = () => {
             technicianName={user.name}
             technicianNip={user.nip}
             isOnline={isOnline}
+            syncState={syncStatus.state}
+            pendingCount={pendingCount}
+            isSyncing={isSyncing}
+            onManualSync={() => attemptSync()}
             onBack={() => goBack('home')}
             onOpenGuide={handleOpenGuidePrompt}
             onCapturePhoto={tag =>
@@ -2181,8 +2484,6 @@ export const ExecutorHome: React.FC = () => {
         {/* ================================================================= */}
         {page === 'history' && (
           <>
-            {renderLiteHeader()}
-
             <WorkHistoryPanel
               completedJobs={completedJobs}
               downloadingPdfId={downloadingPdfId}
@@ -2228,8 +2529,6 @@ export const ExecutorHome: React.FC = () => {
         {/* ================================================================= */}
         {page === 'profile' && (
           <>
-            {renderLiteHeader()}
-
             <main className="flex-1 px-4 pt-3.5 pb-24 space-y-3.5">
               {/* Profile Identity Card */}
               <div className="p-4 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-center space-y-1">
@@ -2410,6 +2709,9 @@ export const ExecutorHome: React.FC = () => {
             </main>
           </>
         )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
 
         {/* Dedicated 4-Column Frosted Bottom Navigation (GuciMas Field Lite) */}
         {!isAnyModalOpen && (
@@ -2429,14 +2731,22 @@ export const ExecutorHome: React.FC = () => {
                     setIsViewingHistoryDetail(false);
                     navigateTo('home', { reset: true });
                   }}
-                  className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                  className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[var(--tl-low)] text-[var(--tl-primary)] font-semibold'
+                      ? 'text-[var(--tl-primary)] font-semibold'
                       : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] font-medium'
                   }`}
                 >
-                  <Home size={18} strokeWidth={active ? 2.3 : 1.9} />
-                  <span className="text-[10px] leading-none mt-0.5">Beranda</span>
+                  {active && (
+                    <motion.span
+                      layoutId="tech-bottom-nav-indicator"
+                      transition={MOTION_SPRING.indicator}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-xl bg-[var(--tl-low)] pointer-events-none"
+                    />
+                  )}
+                  <Home size={18} strokeWidth={active ? 2.3 : 1.9} className="relative z-10" />
+                  <span className="relative z-10 text-[10px] leading-none mt-0.5">Beranda</span>
                 </button>
               );
             })()}
@@ -2454,13 +2764,21 @@ export const ExecutorHome: React.FC = () => {
                       setIsViewingHistoryDetail(false);
                       navigateTo('jobs', { reset: true });
                     }}
-                    className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                    className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[var(--tl-low)] text-[var(--tl-primary)] font-semibold'
+                        ? 'text-[var(--tl-primary)] font-semibold'
                         : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] font-medium'
                     }`}
                   >
-                    <span className="relative">
+                    {active && (
+                      <motion.span
+                        layoutId="tech-bottom-nav-indicator"
+                        transition={MOTION_SPRING.indicator}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-xl bg-[var(--tl-low)] pointer-events-none"
+                      />
+                    )}
+                    <span className="relative z-10">
                       <ClipboardList size={18} strokeWidth={active ? 2.3 : 1.9} />
                       {activeQueueJobs.length > 0 && (
                         <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--tl-secondary)] text-white text-[9px] font-bold flex items-center justify-center">
@@ -2468,7 +2786,7 @@ export const ExecutorHome: React.FC = () => {
                         </span>
                       )}
                     </span>
-                    <span className="text-[10px] leading-none mt-0.5">Tugas</span>
+                    <span className="relative z-10 text-[10px] leading-none mt-0.5">Tugas</span>
                   </button>
                 );
               })()}
@@ -2484,14 +2802,22 @@ export const ExecutorHome: React.FC = () => {
                       setIsViewingHistoryDetail(false);
                       navigateTo('history', { reset: true });
                     }}
-                    className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                    className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[var(--tl-low)] text-[var(--tl-primary)] font-semibold'
+                        ? 'text-[var(--tl-primary)] font-semibold'
                         : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] font-medium'
                     }`}
                   >
-                    <History size={18} strokeWidth={active ? 2.3 : 1.9} />
-                    <span className="text-[10px] leading-none mt-0.5">Riwayat</span>
+                    {active && (
+                      <motion.span
+                        layoutId="tech-bottom-nav-indicator"
+                        transition={MOTION_SPRING.indicator}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-xl bg-[var(--tl-low)] pointer-events-none"
+                      />
+                    )}
+                    <History size={18} strokeWidth={active ? 2.3 : 1.9} className="relative z-10" />
+                    <span className="relative z-10 text-[10px] leading-none mt-0.5">Riwayat</span>
                   </button>
                 );
               })()}
@@ -2510,14 +2836,22 @@ export const ExecutorHome: React.FC = () => {
                     setIsViewingHistoryDetail(false);
                     navigateTo('profile', { reset: true });
                   }}
-                  className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                  className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[var(--tl-low)] text-[var(--tl-primary)] font-semibold'
+                      ? 'text-[var(--tl-primary)] font-semibold'
                       : 'text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] font-medium'
                   }`}
                 >
-                  <UserIcon size={18} strokeWidth={active ? 2.3 : 1.9} />
-                  <span className="text-[10px] leading-none mt-0.5">Profil</span>
+                  {active && (
+                    <motion.span
+                      layoutId="tech-bottom-nav-indicator"
+                      transition={MOTION_SPRING.indicator}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-xl bg-[var(--tl-low)] pointer-events-none"
+                    />
+                  )}
+                  <UserIcon size={18} strokeWidth={active ? 2.3 : 1.9} className="relative z-10" />
+                  <span className="relative z-10 text-[10px] leading-none mt-0.5">Profil</span>
                 </button>
               );
             })()}
@@ -2551,72 +2885,114 @@ export const ExecutorHome: React.FC = () => {
         />
       )}
 
-      {checkoutEvidence && (
-        <CustomerReviewFormModal
-          initialName={clientPrefill?.customerName || checkoutEvidence.report.customerName || ''}
-          initialRole={clientPrefill?.customerRole || 'PIC Utama'}
-          initialPhone={clientPrefill?.customerPhone || checkoutEvidence.report.customerPhone || ''}
-          projectName={checkoutEvidence.report.projectName}
-          onClose={() => {
-            setCheckoutEvidence(null);
-            setPage('worksheet');
-          }}
-          onSubmit={handleCustomerReviewSubmit}
-        />
-      )}
+      <AnimatePresence>
+        {checkoutEvidence && (
+          <CustomerReviewFormModal
+            key="customer-review-modal"
+            initialName={clientPrefill?.customerName || checkoutEvidence.report.customerName || ''}
+            initialRole={clientPrefill?.customerRole || 'PIC Utama'}
+            initialPhone={clientPrefill?.customerPhone || checkoutEvidence.report.customerPhone || ''}
+            projectName={checkoutEvidence.report.projectName}
+            onClose={() => {
+              setCheckoutEvidence(null);
+              setPage('worksheet');
+            }}
+            onSubmit={handleCustomerReviewSubmit}
+          />
+        )}
+      </AnimatePresence>
 
-      {showCreateProject && (
-        <CreateProjectModal onClose={() => setShowCreateProject(false)} onSubmit={handleCreateProjectSubmit} />
-      )}
-      {viewingPhoto && <PhotoViewerModal photo={viewingPhoto} onClose={() => setViewingPhoto(null)} />}
-      {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
+      <AnimatePresence>
+        {showCreateProject && (
+          <CreateProjectModal
+            key="create-project-modal"
+            onClose={() => setShowCreateProject(false)}
+            onSubmit={handleCreateProjectSubmit}
+          />
+        )}
+      </AnimatePresence>
 
-      {showGpsPrompt && gpsPermissionStatus !== 'granted' && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setShowGpsPrompt(false)}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#233144]/60 backdrop-blur-xs p-4"
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            className="bg-[var(--tl-card)] rounded-3xl p-5 max-w-sm w-full shadow-2xl"
+      <AnimatePresence>
+        {viewingPhoto && (
+          <PhotoViewerModal
+            key="photo-viewer-modal"
+            photo={viewingPhoto}
+            onClose={() => setViewingPhoto(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showChangePassword && (
+          <motion.div
+            key="change-password-wrapper"
+            variants={MODAL_BACKDROP_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
           >
-            <div className="w-11 h-11 bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] rounded-2xl flex items-center justify-center mb-3.5 mx-auto">
-              <MapPin size={22} />
-            </div>
-            <h3 className="text-[15px] font-bold text-center text-[var(--tl-text)] mb-1.5">Izinkan Akses GPS</h3>
-            <p className="text-[12px] text-[var(--tl-text-variant)] text-center mb-5 leading-relaxed">
-              Digunakan untuk memvalidasi lokasi saat Check-in pekerjaan di lapangan.
-            </p>
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.geolocation.getCurrentPosition(
-                    () => {
-                      setShowGpsPrompt(false);
-                      trackLocation();
-                    },
-                    () => setShowGpsPrompt(false),
-                    { enableHighAccuracy: true, timeout: 10000 }
-                  );
-                }}
-                className="w-full min-h-[44px] bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] font-semibold rounded-xl text-[12.5px] cursor-pointer"
-              >
-                Izinkan GPS
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowGpsPrompt(false)}
-                className="w-full min-h-[42px] bg-[var(--tl-low)] text-[var(--tl-text)] font-semibold rounded-xl text-[12px] cursor-pointer"
-              >
-                Nanti Saja
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showGpsPrompt && gpsPermissionStatus !== 'granted' && (
+          <motion.div
+            key="gps-permission-modal"
+            role="dialog"
+            aria-modal="true"
+            variants={MODAL_BACKDROP_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            onClick={() => setShowGpsPrompt(false)}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-[#233144]/60 backdrop-blur-xs p-4"
+          >
+            <motion.div
+              variants={MODAL_PANEL_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              onClick={e => e.stopPropagation()}
+              className="bg-[var(--tl-card)] rounded-3xl p-5 max-w-sm w-full shadow-2xl"
+            >
+              <div className="w-11 h-11 bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] rounded-2xl flex items-center justify-center mb-3.5 mx-auto">
+                <MapPin size={22} />
+              </div>
+              <h3 className="text-[15px] font-bold text-center text-[var(--tl-text)] mb-1.5">Izinkan Akses GPS</h3>
+              <p className="text-[12px] text-[var(--tl-text-variant)] text-center mb-5 leading-relaxed">
+                Digunakan untuk memvalidasi lokasi saat Check-in pekerjaan di lapangan.
+              </p>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.geolocation.getCurrentPosition(
+                      () => {
+                        setShowGpsPrompt(false);
+                        trackLocation();
+                      },
+                      () => setShowGpsPrompt(false),
+                      { enableHighAccuracy: true, timeout: 10000 }
+                    );
+                  }}
+                  className="w-full min-h-[44px] bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] font-semibold rounded-xl text-[12.5px] cursor-pointer"
+                >
+                  Izinkan GPS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowGpsPrompt(false)}
+                  className="w-full min-h-[42px] bg-[var(--tl-low)] text-[var(--tl-text)] font-semibold rounded-xl text-[12px] cursor-pointer"
+                >
+                  Nanti Saja
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ConfirmActionModal request={confirmRequest} onClose={closeConfirm} />
       <TechnicianSpotlightGuide
         mode={guideMode}

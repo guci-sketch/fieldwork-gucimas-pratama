@@ -1,17 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  ClipboardList,
-  Compass,
-  History,
-  Home,
-  Sparkles,
-  User,
-  X,
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import {
   getMainGuideSectionCards,
   getSpotlightStepsForTopic,
@@ -43,13 +32,6 @@ interface TechnicianSpotlightGuideProps {
   onComplete: () => void;
 }
 
-const SECTION_ICONS: Record<'home' | 'jobs' | 'history' | 'profile', React.ReactNode> = {
-  home: <Home size={14} />,
-  jobs: <ClipboardList size={14} />,
-  history: <History size={14} />,
-  profile: <User size={14} />,
-};
-
 export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> = ({
   mode,
   currentPage,
@@ -69,7 +51,6 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
   const isSubpage = isContextualSubpage(currentPage);
   const mainSectionCards = useMemo(() => getMainGuideSectionCards(), []);
 
-  // Reset topic to match context whenever prompt opens
   useEffect(() => {
     if (mode === 'prompt') {
       setSelectedTopic(resolveDefaultTopicForPage(currentPage));
@@ -87,7 +68,6 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
   const safeIndex = Math.min(stepIndex, Math.max(0, activeSteps.length - 1));
   const currentStep = activeSteps[safeIndex];
 
-  // Auto-navigate between main tabs when the active spotlight step belongs to another tab
   useEffect(() => {
     if (mode !== 'tour' || !currentStep) return;
     const mainTabs: GuidePageId[] = ['home', 'jobs', 'history', 'profile'];
@@ -132,7 +112,6 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
     });
   }, [mode, currentStep]);
 
-  // Scroll target smoothly into view & re-measure across tab transitions
   useLayoutEffect(() => {
     if (mode !== 'tour' || !currentStep) return;
 
@@ -174,7 +153,6 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
     };
   }, [mode, currentStep, currentPage, measureCurrentTarget]);
 
-  // Escape key closes prompt or tour safely
   useEffect(() => {
     if (mode === 'idle') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -195,23 +173,21 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
   };
 
   // =========================================================================
-  // PHASE 1: STRUCTURED OPT-IN GUIDE HUB / CONTEXTUAL PROMPT
+  // PHASE 1: CLEAN MINIMAL GUIDE SHEET (NO DECORATIVE ICON CLUTTER)
   // =========================================================================
   if (mode === 'prompt') {
     const contextualSteps = isSubpage ? getSpotlightStepsForTopic(currentPage) : [];
     const contextualHeading =
-      currentPage === 'worksheet'
-        ? 'Panduan Form Laporan Kerja'
-        : 'Panduan Ringkasan & PDF';
+      currentPage === 'worksheet' ? 'Panduan Isi Laporan' : 'Panduan Hasil Laporan & PDF';
     const contextualDesc =
       currentPage === 'worksheet'
-        ? 'Pelajari penguncian form AR/PCO, simpan lokasi GPS, input temuan, dikte suara, hingga tanda tangan.'
-        : 'Pelajari peta mini koordinat GPS, galeri foto & pengesahan digital, serta unduh PDF offline dan kirim WA.';
+        ? 'Langkah singkat cara simpan lokasi GPS, isi temuan, rekam suara, sampai tanda tangan.'
+        : 'Cara cek peta lokasi, foto bukti, simpan PDF ke HP, dan kirim lewat WhatsApp.';
 
     return (
       <AnimatePresence>
         <div
-          className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#070c12]/72 backdrop-blur-xs"
+          className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#070c12]/70 backdrop-blur-xs"
           onClick={onDismiss}
         >
           <motion.div
@@ -219,120 +195,114 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
             aria-modal="true"
             aria-labelledby="guide-prompt-title"
             data-testid="spotlight-guide-prompt"
-            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            initial={{ opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16 }}
+            exit={{ opacity: 0, y: 12 }}
             transition={{ duration: 0.16, ease: 'easeOut' }}
             onClick={e => e.stopPropagation()}
-            className="tech-lite-shell bg-[var(--tl-card)] text-[var(--tl-text)] border border-[var(--tl-border)] rounded-t-3xl sm:rounded-2xl w-full max-w-[390px] shadow-2xl overflow-hidden"
+            className="tech-lite-shell bg-[var(--tl-card)] text-[var(--tl-text)] border border-[var(--tl-border)] rounded-t-2xl sm:rounded-2xl w-full max-w-[390px] shadow-2xl overflow-hidden"
           >
-            <div className="px-5 pt-5 pb-4 space-y-3.5">
+            {/* Header — Plain Typography + Functional Close Button Only */}
+            <div className="px-5 pt-5 pb-4 space-y-4">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] border border-[var(--tl-border)] flex items-center justify-center shrink-0">
-                    <Compass size={20} />
-                  </div>
-                  <div>
-                    <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--tl-secondary)]">
-                      Panduan Interaktif
-                    </span>
-                    <h2
-                      id="guide-prompt-title"
-                      className="text-[16px] font-bold text-[var(--tl-text)] leading-snug"
-                    >
-                      {isSubpage ? contextualHeading : 'Panduan Semua Fitur Fieldwork'}
-                    </h2>
-                  </div>
+                <div className="space-y-1">
+                  <h2
+                    id="guide-prompt-title"
+                    className="text-[17px] font-bold text-[var(--tl-text)] leading-snug"
+                  >
+                    {isSubpage ? contextualHeading : 'Panduan Aplikasi'}
+                  </h2>
+                  <p className="text-[13px] text-[var(--tl-text-variant)] leading-relaxed">
+                    {isSubpage
+                      ? contextualDesc
+                      : 'Pilih menu yang ingin dipelajari, atau mulai dari awal.'}
+                  </p>
                 </div>
                 <button
                   type="button"
                   onClick={onDismiss}
-                  aria-label="Tutup ajakan panduan"
-                  className="w-8 h-8 rounded-lg bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text-variant)] flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label="Tutup panduan"
+                  className="w-8 h-8 rounded-lg hover:bg-[var(--tl-low)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                 >
-                  <X size={15} />
+                  <X size={16} />
                 </button>
               </div>
 
-              <p className="text-[12.5px] text-[var(--tl-text-variant)] leading-relaxed">
-                {isSubpage
-                  ? contextualDesc
-                  : 'Setiap fitur utama akan disorot satu per satu sambil berpindah otomatis antar menu agar cepat dipahami di lapangan.'}
-              </p>
-
               {isSubpage ? (
-                <div className="rounded-xl border border-[var(--tl-border)] bg-[var(--tl-low)] divide-y divide-[var(--tl-border)] overflow-hidden">
+                <ol className="rounded-xl border border-[var(--tl-border)] divide-y divide-[var(--tl-border)] overflow-hidden">
                   {contextualSteps.map((step, idx) => (
-                    <div key={step.id} className="px-3 py-2 flex items-center gap-2.5 text-[12px]">
-                      <span className="w-5 h-5 rounded-md bg-[var(--tl-card)] border border-[var(--tl-border)] text-[10.5px] font-mono font-bold text-[var(--tl-primary)] flex items-center justify-center shrink-0">
-                        {idx + 1}
+                    <li
+                      key={step.id}
+                      className="px-3.5 py-2.5 flex items-baseline gap-2.5 text-[13px] bg-[var(--tl-card)]"
+                    >
+                      <span className="font-mono text-[11.5px] font-semibold text-[var(--tl-text-variant)] tabular-nums shrink-0">
+                        {idx + 1}.
                       </span>
-                      <span className="font-semibold text-[var(--tl-text)] truncate">
+                      <span className="font-medium text-[var(--tl-text)]">
                         {step.title}
                       </span>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ol>
               ) : (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--tl-text-variant)]">
-                    <span>Pilih Bagian atau Jalankan Semua</span>
-                    <span className="font-mono text-[var(--tl-secondary)]">
-                      {TECH_FULL_TOUR_STEPS.length} Langkah
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {mainSectionCards.map(sec => (
-                      <button
-                        key={sec.id}
-                        type="button"
-                        data-testid={`guide-topic-${sec.id}`}
-                        onClick={() => startTopicTour(sec.id)}
-                        className="p-2.5 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-left transition-colors cursor-pointer flex flex-col justify-start gap-1"
-                      >
-                        <div className="w-full flex items-center justify-between gap-1">
-                          <span className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[var(--tl-text)]">
-                            <span className="text-[var(--tl-secondary)]">
-                              {SECTION_ICONS[sec.id as 'home' | 'jobs' | 'history' | 'profile']}
+                <div className="space-y-3">
+                  {/* Single Divided Grid Container — Zero Nested Card Clutter */}
+                  <div className="rounded-xl border border-[var(--tl-border)] overflow-hidden">
+                    <div className="px-3.5 py-2 bg-[var(--tl-low)] border-b border-[var(--tl-border)] flex items-center justify-between text-[12px]">
+                      <span className="font-semibold text-[var(--tl-text)]">Pilih bagian</span>
+                      <span className="text-[var(--tl-text-variant)] tabular-nums">
+                        {TECH_FULL_TOUR_STEPS.length} langkah
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 bg-[var(--tl-border)] gap-px">
+                      {mainSectionCards.map(sec => (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          data-testid={`guide-topic-${sec.id}`}
+                          onClick={() => startTopicTour(sec.id)}
+                          className="p-3.5 bg-[var(--tl-card)] hover:bg-[var(--tl-low)] text-left transition-colors cursor-pointer flex flex-col justify-start gap-1"
+                        >
+                          <div className="w-full flex items-baseline justify-between gap-2">
+                            <span className="text-[13px] font-bold text-[var(--tl-text)]">
+                              {sec.label}
                             </span>
-                            <span>{sec.label}</span>
-                          </span>
-                          <span className="text-[10px] font-mono font-semibold text-[var(--tl-text-variant)]">
-                            {sec.stepCount}
-                          </span>
-                        </div>
-                        <p className="text-[10.5px] text-[var(--tl-text-variant)] leading-snug line-clamp-2">
-                          {sec.subtitle}
-                        </p>
-                      </button>
-                    ))}
+                            <span className="text-[11px] text-[var(--tl-text-variant)] tabular-nums shrink-0">
+                              {sec.stepCount}
+                            </span>
+                          </div>
+                          <p className="text-[11.5px] text-[var(--tl-text-variant)] leading-snug">
+                            {sec.subtitle}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] px-3 py-2 flex items-center gap-2 text-[11.5px] text-[var(--tl-text-variant)]">
-                    <Sparkles size={13} className="text-[var(--tl-secondary)] shrink-0" />
-                    <span>
-                      Panduan Form Laporan &amp; PDF juga tersedia lewat tombol <strong>?</strong> saat membuka tugas.
-                    </span>
-                  </div>
+
+                  {/* Plain Quiet Footnote — No Sparkle Icon, No Extra Box */}
+                  <p className="text-[12px] text-[var(--tl-text-variant)] leading-relaxed">
+                    Untuk panduan isi laporan dan simpan PDF, tekan tombol{' '}
+                    <strong className="text-[var(--tl-text)]">?</strong> saat membuka tugas.
+                  </p>
                 </div>
               )}
             </div>
 
-            <div className="px-5 pt-2.5 pb-6 sm:pb-5 border-t border-[var(--tl-border)] bg-[var(--tl-low)]/50 flex items-center gap-2.5">
+            <div className="px-5 py-3.5 pb-6 sm:pb-4 border-t border-[var(--tl-border)] bg-[var(--tl-low)]/60 flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={onDismiss}
-                className="flex-1 min-h-[42px] px-3 rounded-xl bg-[var(--tl-card)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text)] text-[12.5px] font-semibold cursor-pointer"
+                className="flex-1 min-h-[42px] px-3 rounded-xl bg-[var(--tl-card)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text)] text-[13px] font-semibold cursor-pointer transition-colors"
               >
-                Lewati dulu
+                Tutup
               </button>
               <button
                 type="button"
                 data-testid="guide-start-all-btn"
                 onClick={() => startTopicTour(isSubpage ? currentPage : 'all')}
-                className="flex-[1.45] min-h-[42px] px-4 rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] cursor-pointer"
+                className="flex-[1.45] min-h-[42px] px-4 rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-[13px] font-bold active:scale-[0.98] cursor-pointer transition-colors"
               >
-                <span>{isSubpage ? 'Mulai Panduan Ini' : 'Mulai Panduan Lengkap'}</span>
-                <ArrowRight size={14} />
+                {isSubpage ? 'Mulai Panduan' : 'Mulai dari Awal'}
               </button>
             </div>
           </motion.div>
@@ -342,14 +312,13 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
   }
 
   // =========================================================================
-  // PHASE 2: INTERACTIVE SPOTLIGHT OVERLAY (DIMMED BLACK + CRISP WHITE FOCUS)
+  // PHASE 2: INTERACTIVE SPOTLIGHT OVERLAY
   // =========================================================================
   const totalSteps = activeSteps.length;
   const isFirst = safeIndex === 0;
   const isLast = safeIndex >= totalSteps - 1;
   const progressPct = Math.round(((safeIndex + 1) / totalSteps) * 100);
 
-  // Smart tooltip vertical placement (never hides the highlighted target or overflows screen)
   const tooltipStyle: { left: number; width: number; top?: number; bottom?: number } = (() => {
     const horizontalMargin = 12;
     const cardWidth = Math.min(366, viewport.width - horizontalMargin * 2);
@@ -393,7 +362,6 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
       data-testid="spotlight-guide-overlay"
       aria-label={`Panduan Aplikasi: ${currentStep.title}`}
     >
-      {/* Dimmed Black Backdrop with Crisp Cutout Window over the Focused Feature */}
       <svg
         className="fixed inset-0 w-full h-full pointer-events-auto"
         width={viewport.width}
@@ -426,7 +394,6 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
         />
       </svg>
 
-      {/* Bright White Spotlight Ring Framing the Focused Element */}
       {targetRect && (
         <div
           aria-hidden="true"
@@ -442,7 +409,6 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
         />
       )}
 
-      {/* Floating Crisp Explanation Card */}
       <motion.div
         key={currentStep.id}
         initial={{ opacity: 0, y: 8 }}
@@ -452,7 +418,6 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
         data-testid="spotlight-guide-card"
         className="fixed z-[151] tech-lite-shell bg-[var(--tl-card)] text-[var(--tl-text)] rounded-2xl shadow-2xl border border-[var(--tl-border-strong)] overflow-hidden"
       >
-        {/* Thin Progress Bar */}
         <div className="h-1 w-full bg-[var(--tl-low)]">
           <div
             className="h-full bg-[var(--tl-secondary)] transition-all duration-200"
@@ -461,67 +426,63 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
         </div>
 
         <div className="p-4 space-y-3">
-          {/* Section Label + Step Counter & Close */}
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--tl-border)]">
-            <div className="flex items-center gap-1.5 min-w-0 text-[11.5px]">
+            <div className="flex items-center gap-1.5 min-w-0 text-[12px]">
               <span
                 data-testid="spotlight-section-label"
-                className="font-bold text-[var(--tl-primary)] dark:text-[var(--tl-secondary)] truncate"
+                className="font-semibold text-[var(--tl-primary)] dark:text-[var(--tl-secondary)] truncate"
               >
                 {currentStep.sectionLabel}
               </span>
-              <span className="text-[var(--tl-outline)]">·</span>
+              <span className="text-[var(--tl-outline)]" aria-hidden="true">·</span>
               <span
                 data-testid="spotlight-step-counter"
-                className="font-mono font-semibold text-[var(--tl-text-variant)] shrink-0"
+                className="text-[var(--tl-text-variant)] tabular-nums shrink-0"
               >
-                {safeIndex + 1}/{totalSteps}
+                {safeIndex + 1} dari {totalSteps}
               </span>
             </div>
             <button
               type="button"
               onClick={onDismiss}
               aria-label="Tutup panduan"
-              className="w-7 h-7 rounded-lg bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[var(--tl-text-variant)] flex items-center justify-center cursor-pointer shrink-0"
+              className="w-7 h-7 rounded-lg hover:bg-[var(--tl-low)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
-              <X size={14} />
+              <X size={15} />
             </button>
           </div>
 
-          {/* Everyday Indonesian Title & Copy */}
           <div className="space-y-1.5">
             <h3 className="text-[15px] font-bold leading-snug text-[var(--tl-text)]">
               {currentStep.title}
             </h3>
-            <p className="text-[12.5px] leading-relaxed text-[var(--tl-text-variant)]">
+            <p className="text-[13px] leading-relaxed text-[var(--tl-text-variant)]">
               {currentStep.description}
             </p>
             {currentStep.tip && (
-              <p className="text-[11.5px] leading-snug text-[var(--tl-primary)] dark:text-[var(--tl-on-secondary-container)] bg-[var(--tl-low)] border border-[var(--tl-border)] rounded-lg px-2.5 py-1.5">
-                Tip: {currentStep.tip}
+              <p className="text-[12px] leading-snug text-[var(--tl-text-variant)] pt-1">
+                Catatan: {currentStep.tip}
               </p>
             )}
           </div>
 
-          {/* Incremental Controls */}
           <div className="pt-1 flex items-center justify-between gap-2">
             {isFirst ? (
               <button
                 type="button"
                 onClick={onDismiss}
-                className="min-h-[40px] px-3 rounded-xl border border-[var(--tl-border)] text-[12px] font-semibold text-[var(--tl-text-variant)] hover:bg-[var(--tl-low)] cursor-pointer"
+                className="min-h-[40px] px-3 rounded-xl border border-[var(--tl-border)] text-[12.5px] font-semibold text-[var(--tl-text-variant)] hover:bg-[var(--tl-low)] cursor-pointer transition-colors"
               >
-                Lewati
+                Tutup
               </button>
             ) : (
               <button
                 type="button"
                 data-testid="spotlight-prev-btn"
                 onClick={() => setStepIndex(i => Math.max(0, i - 1))}
-                className="min-h-[40px] px-3 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[12px] font-semibold text-[var(--tl-text)] inline-flex items-center gap-1 cursor-pointer"
+                className="min-h-[40px] px-3.5 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] border border-[var(--tl-border)] text-[12.5px] font-semibold text-[var(--tl-text)] cursor-pointer transition-colors"
               >
-                <ArrowLeft size={13} />
-                <span>Kembali</span>
+                Kembali
               </button>
             )}
 
@@ -535,19 +496,9 @@ export const TechnicianSpotlightGuide: React.FC<TechnicianSpotlightGuideProps> =
                   setStepIndex(i => Math.min(totalSteps - 1, i + 1));
                 }
               }}
-              className="min-h-[40px] px-4 rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-sm active:scale-[0.98] cursor-pointer"
+              className="min-h-[40px] px-4 rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-[12.5px] font-bold active:scale-[0.98] cursor-pointer transition-colors"
             >
-              {isLast ? (
-                <>
-                  <Check size={14} />
-                  <span>Selesai, Mengerti</span>
-                </>
-              ) : (
-                <>
-                  <span>Lanjut</span>
-                  <ArrowRight size={14} />
-                </>
-              )}
+              {isLast ? 'Selesai' : 'Lanjut'}
             </button>
           </div>
         </div>

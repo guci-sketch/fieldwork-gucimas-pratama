@@ -1,6 +1,12 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
+  ADMIN_TAB_VARIANTS,
+  COLLAPSE_PANEL_VARIANTS,
+  MODAL_BACKDROP_VARIANTS,
+  MODAL_PANEL_VARIANTS,
+} from '@/shared/lib/motion';
+import {
   WorkReport,
   WorkReportListItem,
   Project,
@@ -1134,13 +1140,13 @@ export const AdminDashboard: React.FC = () => {
         )}
 
         {!isLoading && (
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             <MotionDiv
               key={activeTab}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2 }}
+              variants={ADMIN_TAB_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
               className="space-y-4"
             >
               {(activeTab === 'reports' || activeTab === 'anomalies') && (
@@ -1508,8 +1514,17 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     </div>
 
-                    {showFilterDrawer && (
-                      <div className="pt-3 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <AnimatePresence initial={false}>
+                      {showFilterDrawer && (
+                        <motion.div
+                          key="admin-filter-drawer"
+                          variants={COLLAPSE_PANEL_VARIANTS}
+                          initial="initial"
+                          animate="animate"
+                          exit="exit"
+                          className="overflow-hidden"
+                        >
+                          <div className="pt-3 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         <div>
                           <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                             Dari Tanggal
@@ -1642,8 +1657,10 @@ export const AdminDashboard: React.FC = () => {
                             ))}
                           </select>
                         </div>
-                      </div>
-                    )}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
 
                   {/* Reports Error State */}
@@ -3319,18 +3336,28 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Report Detail Modal */}
-      {selectedReportId && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:p-6"
-          onClick={() => setSelectedReportId(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Detail Laporan Pekerjaan"
-        >
-          <div
-            className="relative w-full max-w-3xl clean-card bg-[var(--bg-card)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col max-h-[90vh] sm:max-h-[85vh] overflow-hidden text-[var(--text-primary)]"
-            onClick={e => e.stopPropagation()}
+      <AnimatePresence>
+        {selectedReportId && (
+          <motion.div
+            key="admin-report-detail-modal"
+            variants={MODAL_BACKDROP_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:p-6"
+            onClick={() => setSelectedReportId(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detail Laporan Pekerjaan"
           >
+            <motion.div
+              variants={MODAL_PANEL_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="relative w-full max-w-3xl clean-card bg-[var(--bg-card)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col max-h-[90vh] sm:max-h-[85vh] overflow-hidden text-[var(--text-primary)]"
+              onClick={e => e.stopPropagation()}
+            >
             {detailLoading && (
               <div className="p-8 space-y-4" aria-busy="true">
                 <Skeleton className="h-6 w-56" />
@@ -3870,23 +3897,34 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </>
             )}
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Project Detail Modal */}
-      {selectedProject && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:p-6"
-          onClick={() => setSelectedProject(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Detail Proyek"
-        >
-          <div
-            className="relative w-full max-w-3xl clean-card bg-[var(--bg-card)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col max-h-[90vh] sm:max-h-[85vh] overflow-hidden text-[var(--text-primary)]"
-            onClick={e => e.stopPropagation()}
+      <AnimatePresence>
+        {selectedProject && (
+          <motion.div
+            key="admin-project-detail-modal"
+            variants={MODAL_BACKDROP_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:p-6"
+            onClick={() => setSelectedProject(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detail Proyek"
           >
+            <motion.div
+              variants={MODAL_PANEL_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="relative w-full max-w-3xl clean-card bg-[var(--bg-card)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col max-h-[90vh] sm:max-h-[85vh] overflow-hidden text-[var(--text-primary)]"
+              onClick={e => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-tertiary)] shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <span
@@ -4025,9 +4063,10 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {showMonthlyRecapModal && (
         <MonthlyRecapBuilderModal
           isOpen={showMonthlyRecapModal}
@@ -4045,18 +4084,48 @@ export const AdminDashboard: React.FC = () => {
           reports={selectedReport ? [selectedReport] : []}
         />
       )}
-      {viewingPhoto && <PhotoViewerModal photo={viewingPhoto} onClose={() => setViewingPhoto(null)} />}
-      {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
-
-      {archiveModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
-          onClick={() => !archiveDownloading && setArchiveModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-xl rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
-            onClick={e => e.stopPropagation()}
+      <AnimatePresence>
+        {viewingPhoto && (
+          <PhotoViewerModal
+            key="admin-photo-viewer"
+            photo={viewingPhoto}
+            onClose={() => setViewingPhoto(null)}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showChangePassword && (
+          <motion.div
+            key="admin-change-password"
+            variants={MODAL_BACKDROP_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
           >
+            <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {archiveModalOpen && (
+          <motion.div
+            key="admin-archive-modal"
+            variants={MODAL_BACKDROP_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
+            onClick={() => !archiveDownloading && setArchiveModalOpen(false)}
+          >
+            <motion.div
+              variants={MODAL_PANEL_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="w-full max-w-xl rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+              onClick={e => e.stopPropagation()}
+            >
             <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-extrabold text-[var(--text-primary)]">
@@ -4194,9 +4263,10 @@ export const AdminDashboard: React.FC = () => {
                 </button>
               )}
             </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Komponen Panduan Aplikasi — Tur Interaktif Lintas Modul */}
       <AppGuideTour

@@ -1,27 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { X } from 'lucide-react';
 import {
-  ArrowLeft,
-  ArrowRight,
-  BookOpen,
-  Building2,
-  Check,
-  Compass,
-  FileCheck2,
-  FileText,
-  LayoutDashboard,
-  MapPin,
-  Package,
-  Play,
-  Settings2,
-  Sparkles,
-  TrendingUp,
-  UserCheck,
-  Users,
-  X,
-} from 'lucide-react';
-import {
-  AppGuideModuleId,
   AppGuideScope,
   getAppGuideModuleCards,
   getAppGuideStepsForScope,
@@ -48,21 +28,6 @@ export interface AppGuideTourProps {
   onClose: () => void;
   onComplete: () => void;
 }
-
-const MODULE_ICONS: Record<AppGuideModuleId, React.ReactNode> = {
-  navigation: <Compass size={15} />,
-  dashboard: <LayoutDashboard size={15} />,
-  reports: <FileCheck2 size={15} />,
-  tracking: <MapPin size={15} />,
-  customers: <Users size={15} />,
-  approval: <UserCheck size={15} />,
-  templates: <Settings2 size={15} />,
-  quotation: <FileText size={15} />,
-  inventory: <Package size={15} />,
-  'spk-cms': <FileText size={15} />,
-  'order-tracking': <TrendingUp size={15} />,
-  'saas-companies': <Building2 size={15} />,
-};
 
 export const AppGuideTour: React.FC<AppGuideTourProps> = ({
   mode,
@@ -115,7 +80,6 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
     }
   }, [mode]);
 
-  // Auto-navigate to the target module tab when stepping through a multi-module tour
   useEffect(() => {
     if (mode !== 'tour' || !currentStep?.tabId) return;
     const currentResolved = resolveGuideModuleId(activeTab);
@@ -142,7 +106,6 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
     }
 
     const r = el.getBoundingClientRect();
-    // Treat offscreen (e.g. mobile drawer translated off-canvas) or zero-sized elements as unavailable
     if (r.width < 8 || r.height < 8 || r.right <= 0 || r.left >= vw) {
       setTargetRect(null);
       return;
@@ -162,7 +125,6 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
     });
   }, [mode, currentStep]);
 
-  // Scroll target smoothly into view and re-measure across tab transition animations
   useLayoutEffect(() => {
     if (mode !== 'tour' || !currentStep) return;
 
@@ -212,7 +174,6 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
     setStepIndex(i => Math.max(0, i - 1));
   }, []);
 
-  // Keyboard support: Escape closes, ArrowRight/ArrowLeft step through tour
   useEffect(() => {
     if (mode === 'idle') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -240,7 +201,7 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
   };
 
   // =========================================================================
-  // PHASE 1: HUB PANDUAN APLIKASI
+  // PHASE 1: CLEAN HUB PANDUAN APLIKASI (NO DECORATIVE ICON CLUTTER)
   // =========================================================================
   if (mode === 'hub') {
     const canStartCurrentModule =
@@ -265,36 +226,31 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
           />
 
           <motion.div
-            initial={{ opacity: 0, y: 14, scale: 0.97 }}
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.97 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden"
+            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="relative w-full max-w-xl max-h-[88vh] flex flex-col rounded-2xl bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden"
           >
-            {/* Header */}
-            <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] flex items-start justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#173f30] text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Compass size={20} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-text)]">
-                    Tur Interaktif Langkah-demi-Langkah
-                  </p>
-                  <h2
-                    id="app-guide-hub-title"
-                    className="text-base sm:text-lg font-extrabold tracking-tight text-[var(--text-primary)] leading-snug"
-                  >
-                    Panduan Aplikasi
-                  </h2>
-                </div>
+            {/* Header — Clean Title & Functional Close Button Only */}
+            <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-start justify-between gap-3 shrink-0">
+              <div className="space-y-0.5 min-w-0">
+                <h2
+                  id="app-guide-hub-title"
+                  className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)] leading-snug"
+                >
+                  Panduan Aplikasi
+                </h2>
+                <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] leading-relaxed">
+                  Pilih halaman yang ingin dipelajari, atau mulai panduan lengkap dari awal.
+                </p>
               </div>
 
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Tutup Panduan Aplikasi"
-                className="w-8 h-8 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                className="w-8 h-8 rounded-lg hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
               >
                 <X size={16} />
               </button>
@@ -302,53 +258,38 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
 
             {/* Body */}
             <div className="p-5 overflow-y-auto space-y-4">
-              <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-                Pelajari cara kerja setiap fitur langsung di atas layar aktif. Anda dapat memulai dari modul yang sedang dibuka atau menjalankan tur lengkap lintas semua modul.
-              </p>
-
-              {/* Quick Contextual CTA for Current Module */}
+              {/* Contextual Active Module Row */}
               {canStartCurrentModule && (
-                <div className="p-4 rounded-xl bg-[var(--accent-glow)]/60 border border-[var(--accent)]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--accent-text)] flex items-center justify-center shrink-0 mt-0.5">
-                      {MODULE_ICONS[currentModuleCard.id]}
-                    </div>
-                    <div className="min-w-0">
-                      <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-[var(--accent-text)]">
-                        Modul Sedang Aktif · {currentModuleCard.stepCount} Langkah
-                      </span>
-                      <h3 className="text-sm font-bold text-[var(--text-primary)] leading-snug">
-                        Panduan Modul {currentModuleCard.label}
-                      </h3>
-                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                        {currentModuleCard.subtitle}
-                      </p>
-                    </div>
+                <div className="p-3.5 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Halaman yang sedang dibuka · {currentModuleCard.stepCount} langkah
+                    </p>
+                    <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                      {currentModuleCard.label}
+                    </h3>
                   </div>
                   <button
                     type="button"
                     data-testid="app-guide-start-current"
                     onClick={() => launchScope(currentModuleCard.id)}
-                    className="h-9 px-4 rounded-lg bg-[#173f30] hover:bg-[#123326] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors shadow-xs"
+                    className="h-9 px-4 rounded-lg bg-[#173f30] hover:bg-[#123326] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
                   >
-                    <Play size={13} />
-                    <span>Mulai Modul Ini</span>
+                    Panduan Halaman Ini
                   </button>
                 </div>
               )}
 
-              {/* Module Grid */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[var(--text-primary)]">
-                    Pilih Modul untuk Dipandu Langsung
-                  </span>
-                  <span className="text-[11px] font-semibold font-mono text-[var(--accent-text)] tabular-nums">
-                    Total {fullTourTotalSteps} Langkah
+              {/* Clean Divided Module Grid */}
+              <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+                <div className="px-3.5 py-2 bg-[var(--bg-primary)] border-b border-[var(--border-subtle)] flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[var(--text-primary)]">Semua bagian</span>
+                  <span className="text-[var(--text-secondary)] tabular-nums">
+                    {fullTourTotalSteps} langkah
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 bg-[var(--border-subtle)] gap-px">
                   {moduleCards.map(card => {
                     const isCurrent = card.id === currentModuleId;
                     return (
@@ -357,50 +298,47 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
                         type="button"
                         data-testid={`app-guide-module-${card.id}`}
                         onClick={() => launchScope(card.id)}
-                        className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-start gap-1 ${
+                        className={`text-left p-3.5 transition-colors cursor-pointer flex flex-col justify-start gap-1 ${
                           isCurrent
-                            ? 'bg-[var(--bg-primary)] border-[var(--accent)] ring-1 ring-[var(--accent)]/30'
-                            : 'bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] border-[var(--border-subtle)]'
+                            ? 'bg-[var(--accent-glow)]/40 hover:bg-[var(--accent-glow)]/60'
+                            : 'bg-[var(--bg-card)] hover:bg-[var(--bg-primary)]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 w-full">
-                          <span className="inline-flex items-center gap-2 text-xs font-bold text-[var(--text-primary)] min-w-0">
-                            <span className="text-[var(--accent-text)] shrink-0">
-                              {MODULE_ICONS[card.id]}
-                            </span>
-                            <span className="truncate">{card.label}</span>
+                        <div className="flex items-baseline justify-between gap-2 w-full">
+                          <span className="text-[13px] font-bold text-[var(--text-primary)] truncate">
+                            {card.label}
                           </span>
-                          <span className="text-[10.5px] font-mono font-bold px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] shrink-0 tabular-nums">
+                          <span className="text-[11px] text-[var(--text-muted)] shrink-0 tabular-nums">
                             {card.stepCount} langkah
                           </span>
                         </div>
-                        <p className="text-[11.5px] text-[var(--text-secondary)] leading-snug">
+                        <p className="text-xs text-[var(--text-secondary)] leading-snug">
                           {card.subtitle}
                         </p>
                       </button>
                     );
                   })}
+                  {moduleCards.length % 2 === 1 && (
+                    <div aria-hidden="true" className="hidden sm:block bg-[var(--bg-card)]" />
+                  )}
                 </div>
               </div>
 
-              {/* Optional link to Role Guidebook summary */}
+              {/* Quiet Inline Link to Role Guidebook */}
               {onOpenRoleGuidebook && userRole !== 'MASTER_SUPER_ADMIN' && (
-                <div className="pt-1 flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)]">
-                  <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] min-w-0">
-                    <BookOpen size={14} className="text-[var(--accent-text)] shrink-0" />
-                    <span className="truncate">Ingin membaca ringkasan tugas &amp; batasan wewenang peran Anda?</span>
-                  </div>
+                <p className="text-xs text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
+                  <span>Butuh ringkasan tugas dan hak akses akun Anda?</span>
                   <button
                     type="button"
                     onClick={() => {
                       onClose();
                       onOpenRoleGuidebook();
                     }}
-                    className="text-xs font-bold text-[var(--accent-text)] hover:underline shrink-0 cursor-pointer"
+                    className="font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
                   >
-                    Buka Ringkasan
+                    Lihat ringkasan peran
                   </button>
-                </div>
+                </p>
               )}
             </div>
 
@@ -418,10 +356,9 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
                 type="button"
                 data-testid="app-guide-start-all"
                 onClick={() => launchScope('all')}
-                className="h-10 px-5 rounded-xl bg-[#173f30] hover:bg-[#123326] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                className="h-10 px-5 rounded-xl bg-[#173f30] hover:bg-[#123326] text-white text-xs font-semibold cursor-pointer transition-colors"
               >
-                <span>Mulai Tur Lengkap ({fullTourTotalSteps} Langkah)</span>
-                <ArrowRight size={14} />
+                Mulai dari Awal ({fullTourTotalSteps} Langkah)
               </button>
             </div>
           </motion.div>
@@ -439,9 +376,8 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
   const isLast = safeIndex === activeSteps.length - 1;
   const progressPct = Math.round(((safeIndex + 1) / activeSteps.length) * 100);
 
-  // Calculate smart popover coordinates that never clip outside viewport
   const cardWidth = Math.min(372, viewport.width - 24);
-  const estimatedCardHeight = currentStep.tip ? 268 : 220;
+  const estimatedCardHeight = currentStep.tip ? 250 : 210;
 
   let cardStyle: { width: number; left: number; top: number };
   if (!targetRect) {
@@ -507,7 +443,6 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
       aria-label={`Panduan Aplikasi — ${currentStep.title}`}
       data-testid="app-guide-spotlight"
     >
-      {/* Dimmed Backdrop / Spotlight Cutout */}
       {targetRect ? (
         <motion.div
           key="spotlight-ring"
@@ -532,14 +467,12 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
         />
       )}
 
-      {/* Click-blocker outside popover so user doesn't accidentally mutate underlying state */}
       <div
         className="fixed inset-0"
         onClick={e => e.stopPropagation()}
         aria-hidden="true"
       />
 
-      {/* Floating Walkthrough Card */}
       <motion.div
         key={currentStep.id}
         initial={{ opacity: 0, y: 8, scale: 0.98 }}
@@ -549,7 +482,6 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
         style={cardStyle}
         className="fixed rounded-2xl bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden"
       >
-        {/* Top Progress Strip */}
         <div className="h-1 w-full bg-[var(--bg-tertiary)]">
           <div
             className="h-full bg-[#173f30] dark:bg-emerald-400 transition-all duration-300"
@@ -558,14 +490,15 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
         </div>
 
         <div className="p-4 space-y-3">
-          {/* Meta row */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="px-2 py-0.5 rounded-md bg-[var(--accent-glow)] text-[var(--accent-text)] text-[10.5px] font-bold uppercase tracking-wider truncate">
+          {/* Clean Unboxed Section Label + Counter + Close */}
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+            <div className="flex items-center gap-1.5 min-w-0 text-xs">
+              <span className="font-semibold text-[var(--accent-text)] truncate">
                 {currentStep.sectionLabel}
               </span>
-              <span className="text-[11px] font-mono font-semibold text-[var(--text-muted)] tabular-nums shrink-0">
-                {safeIndex + 1} / {activeSteps.length}
+              <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+              <span className="text-[var(--text-muted)] tabular-nums shrink-0">
+                {safeIndex + 1} dari {activeSteps.length}
               </span>
             </div>
 
@@ -579,32 +512,27 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
             </button>
           </div>
 
-          {/* Copy */}
           <div className="space-y-1.5">
-            <h3 className="text-sm sm:text-[15px] font-extrabold text-[var(--text-primary)] leading-snug">
+            <h3 className="text-sm sm:text-[15px] font-bold text-[var(--text-primary)] leading-snug">
               {currentStep.title}
             </h3>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] leading-relaxed">
               {currentStep.description}
             </p>
+            {currentStep.tip && (
+              <p className="text-xs text-[var(--text-muted)] pt-1 leading-snug">
+                Catatan: {currentStep.tip}
+              </p>
+            )}
           </div>
 
-          {/* Optional Tip */}
-          {currentStep.tip && (
-            <div className="p-2.5 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] flex items-start gap-2 text-[11.5px] text-[var(--text-secondary)]">
-              <Sparkles size={13} className="text-[var(--accent-text)] shrink-0 mt-0.5" />
-              <span className="leading-snug">{currentStep.tip}</span>
-            </div>
-          )}
-
-          {/* Footer Controls */}
           <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={onClose}
               className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1.5 py-1 cursor-pointer transition-colors"
             >
-              Lewati
+              Tutup
             </button>
 
             <div className="flex items-center gap-2">
@@ -613,10 +541,9 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
                   type="button"
                   data-testid="app-guide-prev"
                   onClick={handlePrev}
-                  className="h-8.5 px-3 rounded-lg bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="h-9 px-3.5 rounded-lg bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer transition-colors"
                 >
-                  <ArrowLeft size={13} />
-                  <span>Sebelumnya</span>
+                  Kembali
                 </button>
               )}
 
@@ -624,19 +551,9 @@ export const AppGuideTour: React.FC<AppGuideTourProps> = ({
                 type="button"
                 data-testid="app-guide-next"
                 onClick={handleNext}
-                className="h-8.5 px-3.5 rounded-lg bg-[#173f30] hover:bg-[#123326] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors shadow-xs"
+                className="h-9 px-4 rounded-lg bg-[#173f30] hover:bg-[#123326] text-white text-xs font-semibold cursor-pointer transition-colors"
               >
-                {isLast ? (
-                  <>
-                    <Check size={13} />
-                    <span>Selesai</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Lanjut</span>
-                    <ArrowRight size={13} />
-                  </>
-                )}
+                {isLast ? 'Selesai' : 'Lanjut'}
               </button>
             </div>
           </div>

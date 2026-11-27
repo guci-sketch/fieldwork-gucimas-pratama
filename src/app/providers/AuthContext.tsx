@@ -3,6 +3,12 @@ import { AppUser } from '@/entities/types';
 import { supabase } from '@/shared/lib/supabase';
 import { fetchAppUser } from '@/shared/api/authProfile';
 import { useAuthStore } from '@/app/store/authStore';
+import {
+  clearCachedAuthProfile,
+  clearTechnicianDataCache,
+  loadCachedAuthProfile,
+  saveCachedAuthProfile,
+} from '@/widgets/executor/offlineSyncUtils';
 
 interface AuthContextValue {
   user: AppUser | null;
@@ -27,13 +33,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const hydrate = useCallback(async (uid: string | null) => {
     if (!uid) { applyUser(null); return; }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const cached = loadCachedAuthProfile(uid);
+      if (cached) {
+        applyUser(cached);
+        return;
+      }
+    }
     const res = await fetchAppUser(uid);
     if (!res.user) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const cached = loadCachedAuthProfile(uid);
+        if (cached) {
+          applyUser(cached);
+          return;
+        }
+      }
       console.warn('[auth]', (res.message ?? 'Akun tidak dapat digunakan.'));
       await supabase.auth.signOut();
       applyUser(null);
       return;
     }
+    saveCachedAuthProfile(res.user);
     applyUser(res.user);
   }, [applyUser]);
 
@@ -65,9 +86,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [hydrate]);
 
   const logout = useCallback(async () => {
+    const uid = user?.uid ?? useAuthStore.getState().user?.uid;
+    clearCachedAuthProfile(uid);
+    clearTechnicianDataCache(uid);
     await supabase.auth.signOut();
     applyUser(null);
-  }, [applyUser]);
+  }, [applyUser, user?.uid]);
 
   return (
     <AuthContext.Provider value={{ user, status, logout, refreshUser }}>

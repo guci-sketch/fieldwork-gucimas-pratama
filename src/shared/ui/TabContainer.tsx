@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { MOTION_SPRING } from '@/shared/lib/motion';
 
 export interface CapsuleTabItem {
     id: string;
@@ -76,21 +77,29 @@ export const TabContainer: React.FC<TabContainerProps> = ({
                                 role="tab"
                                 aria-selected={isActive}
                                 onClick={() => onChange(tab.id)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition-all duration-150 cursor-pointer ${
+                                className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                                     isActive
-                                        ? 'bg-[var(--bg-card)] text-[var(--accent)] font-bold shadow-2xs border border-[var(--border-subtle)]'
-                                        : 'text-[var(--text-secondary)] font-medium hover:text-[var(--text-primary)] hover:bg-[var(--bg-card)]/60 border border-transparent'
+                                        ? 'text-[var(--accent)] font-bold'
+                                        : 'text-[var(--text-secondary)] font-medium hover:text-[var(--text-primary)] hover:bg-[var(--bg-card)]/60'
                                 }`}
                             >
+                                {isActive && (
+                                    <motion.span
+                                        layoutId="tab-container-active"
+                                        transition={MOTION_SPRING.indicator}
+                                        aria-hidden="true"
+                                        className="absolute inset-0 rounded-lg bg-[var(--bg-card)] shadow-2xs border border-[var(--border-subtle)] pointer-events-none"
+                                    />
+                                )}
                                 {tab.icon && (
-                                    <span className={`shrink-0 ${isActive ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}>
+                                    <span className={`relative z-10 shrink-0 ${isActive ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}>
                                         {tab.icon}
                                     </span>
                                 )}
-                                <span>{tab.label}</span>
+                                <span className="relative z-10">{tab.label}</span>
                                 {tab.badge !== undefined && tab.badge !== 0 && tab.badge !== '0' && (
                                     <span
-                                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
+                                        className={`relative z-10 px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
                                             isActive && tone === 'default'
                                                 ? 'bg-[var(--accent-glow)] text-[var(--accent)]'
                                                 : BADGE_TONES[tone]
@@ -115,7 +124,7 @@ export const TabContainer: React.FC<TabContainerProps> = ({
                 >
                     <motion.div
                         layout
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        transition={MOTION_SPRING.subtle}
                         className="floating-bottom-pill bg-[var(--bg-card)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-[0_8px_24px_rgba(0,0,0,0.18)] rounded-full p-1 flex items-center gap-0.5 overflow-x-auto no-scrollbar"
                     >
                         {tabs.map(tab => {

@@ -41,62 +41,62 @@ const MODULE_META: Record<
   { label: string; subtitle: string; tabId?: string }
 > = {
   navigation: {
-    label: 'Navigasi & Header',
-    subtitle: 'Sidebar modul, pencarian cepat & akun',
+    label: 'Menu & Header',
+    subtitle: 'Pindah halaman, muat ulang & akun',
   },
   dashboard: {
     label: 'Dashboard',
-    subtitle: 'Ringkasan KPI, laporan terbaru & prioritas',
+    subtitle: 'Ringkasan kerja hari ini & laporan terbaru',
     tabId: 'dashboard',
   },
   reports: {
     label: 'Laporan Kerja',
-    subtitle: 'Filter, verifikasi anomali, PDF & arsip ZIP',
+    subtitle: 'Cek laporan teknisi, cetak PDF & unduh foto',
     tabId: 'reports',
   },
   tracking: {
     label: 'Peta Lokasi',
-    subtitle: 'GPS langsung, rute perjalanan & keaktifan tim',
+    subtitle: 'Lihat posisi teknisi & rute kunjungan',
     tabId: 'tracking',
   },
   customers: {
     label: 'Pelanggan',
-    subtitle: 'Master klien, koordinat & kontrol garansi',
+    subtitle: 'Daftar klien, alamat peta & masa garansi',
     tabId: 'customers',
   },
   approval: {
     label: 'Tim & Akun',
-    subtitle: 'Tambah staf, link undangan & status akses',
+    subtitle: 'Tambah staf, buat link daftar & atur akses',
     tabId: 'approval',
   },
   templates: {
     label: 'Pengaturan',
-    subtitle: 'Kop surat, aturan risiko & preferensi tema',
+    subtitle: 'Kop surat, aturan jarak & tema layar',
     tabId: 'templates',
   },
   quotation: {
     label: 'Penawaran (PH)',
-    subtitle: 'Draft GP-DRF, approval & cetak PDF resmi',
+    subtitle: 'Buat draf penawaran, persetujuan & cetak PDF',
     tabId: 'quotation',
   },
   inventory: {
-    label: 'Gudang & Chemical',
-    subtitle: 'Stok obat, mutasi & alokasi ke proyek',
+    label: 'Gudang & Obat',
+    subtitle: 'Catat stok masuk, stok keluar & pemakaian proyek',
     tabId: 'inventory',
   },
   'spk-cms': {
     label: 'SPK & Proyek',
-    subtitle: 'Surat Perintah Kerja & jadwal lapangan',
+    subtitle: 'Buat surat perintah kerja & atur jadwal',
     tabId: 'spk-cms',
   },
   'order-tracking': {
-    label: 'Tracking & Performa',
-    subtitle: 'Alur order, cashflow & kinerja bulanan',
+    label: 'Tagihan & Performa',
+    subtitle: 'Pantau pembayaran, pemasukan & target bulanan',
     tabId: 'order-tracking',
   },
   'saas-companies': {
-    label: 'Perusahaan SaaS',
-    subtitle: 'Kelola tenant perusahaan & status langganan',
+    label: 'Daftar Perusahaan',
+    subtitle: 'Atur perusahaan terdaftar & status langganan',
     tabId: 'saas-companies',
   },
 };
@@ -107,21 +107,21 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       id: 'nav-sidebar',
       moduleId: 'navigation',
       target: 'sidebar-nav',
-      sectionLabel: 'Navigasi Utama',
-      title: 'Berpindah Modul Lewat Sidebar',
+      sectionLabel: 'Menu Utama',
+      title: 'Pindah Halaman dari Menu Kiri',
       description:
-        'Gunakan menu di sidebar kiri untuk berpindah antar modul operasional sesuai peran akun Anda. Badge merah menandakan ada laporan prioritas yang perlu ditinjau.',
-      tip: 'Tekan Ctrl+K (atau Cmd+K) kapan saja untuk membuka Pencarian Cepat Menu.',
+        'Klik menu di sebelah kiri untuk membuka halaman yang Anda butuhkan. Jika muncul angka merah, berarti ada laporan yang perlu segera dicek.',
+      tip: 'Tekan Ctrl+K di keyboard untuk langsung mencari nama menu.',
       placement: 'right',
     },
     {
       id: 'nav-header-tools',
       moduleId: 'navigation',
       target: 'header-actions',
-      sectionLabel: 'Header Modul',
-      title: 'Bantuan, Muat Ulang & Pengaturan Akun',
+      sectionLabel: 'Bagian Atas',
+      title: 'Panduan, Muat Ulang & Menu Akun',
       description:
-        'Ikon bantuan (?) selalu tersedia di setiap modul untuk membuka Panduan Aplikasi. Di sebelahnya terdapat tombol muat ulang data serta menu profil untuk ganti tema dan kata sandi.',
+        'Tombol Panduan selalu ada di pojok kanan atas untuk membuka bantuan kapan saja. Di sebelahnya ada tombol muat ulang data serta menu profil untuk ganti tema dan kata sandi.',
       placement: 'bottom',
     },
   ],
@@ -132,9 +132,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'dashboard',
       target: 'dashboard-kpi',
       sectionLabel: 'Dashboard',
-      title: '4 Kartu Ringkasan KPI Interaktif',
+      title: 'Ringkasan Status Pekerjaan',
       description:
-        'Pantau jumlah pekerjaan Siap Dikerjakan, Sedang Berlangsung, Selesai, dan Perlu Ditinjau secara real-time. Klik salah satu kartu untuk langsung memfilter daftar laporan.',
+        'Empat kotak ini menampilkan jumlah tugas yang siap dikerjakan, sedang berjalan, sudah selesai, dan perlu dicek. Klik salah satu kotak untuk langsung menyaring laporan.',
       placement: 'bottom',
     },
     {
@@ -145,7 +145,7 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       sectionLabel: 'Dashboard',
       title: 'Laporan Kerja Terbaru',
       description:
-        'Menampilkan kunjungan teknisi terakhir beserta nama proyek, waktu check-in, dan status verifikasi. Klik baris atau tombol Detail untuk memeriksa bukti foto dan tanda tangan.',
+        'Berisi daftar kunjungan teknisi terakhir lengkap dengan nama proyek, jam mulai, dan statusnya. Klik salah satu baris untuk melihat foto dan tanda tangan.',
       placement: 'top',
     },
     {
@@ -154,9 +154,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'dashboard',
       target: 'dashboard-priority',
       sectionLabel: 'Dashboard',
-      title: 'Panel Perlu Tindakan',
+      title: 'Daftar Perlu Tindakan',
       description:
-        'Sorotan cepat untuk laporan yang sedang berjalan atau terdeteksi memiliki anomali risiko agar segera ditindaklanjuti oleh Admin atau Direktur.',
+        'Menampilkan laporan yang sedang dikerjakan atau perlu pemeriksaan admin agar tidak terlewat.',
       placement: 'left',
     },
   ],
@@ -167,9 +167,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'reports',
       target: 'reports-kpi',
       sectionLabel: 'Laporan Kerja',
-      title: 'Filter Cepat & Ringkasan Status Laporan',
+      title: 'Filter Cepat & Ringkasan Laporan',
       description:
-        'Kartu ringkasan di bagian atas berfungsi sebagai filter satu klik (Semua Laporan, Selesai, Perlu Dicek, Sedang Kerja) dilengkapi kartu Rata-Rata Durasi & Skor Risiko.',
+        'Klik kartu Semua Laporan, Selesai, Perlu Dicek, atau Sedang Kerja untuk langsung menyaring daftar. Kartu paling kanan menampilkan Rata-Rata Durasi kerja.',
       placement: 'bottom',
     },
     {
@@ -178,10 +178,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'reports',
       target: 'reports-toolbar',
       sectionLabel: 'Laporan Kerja',
-      title: 'Pencarian, Rekap Bulanan & Ekspor',
+      title: 'Cari, Buat Rekap & Unduh Laporan',
       description:
-        'Cari laporan berdasarkan teknisi, proyek, atau alamat. Gunakan tombol di kanan untuk membuat Rekap Pest Control/Anti Rayap, mengunduh Arsip Foto Raw (.ZIP), atau ekspor PDF/Excel/CSV.',
-      tip: 'Fitur Arsip Foto Raw (.ZIP) juga membantu menghemat ruang database sambil menjaga foto di dalam PDF tetap utuh.',
+        'Ketik nama teknisi, proyek, atau alamat untuk mencari laporan. Gunakan tombol di kanan untuk membuat rekap bulanan, mengunduh arsip foto (ZIP), atau menyimpan data ke PDF dan Excel.',
       placement: 'bottom',
     },
     {
@@ -190,9 +189,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'reports',
       target: 'reports-table',
       sectionLabel: 'Laporan Kerja',
-      title: 'Tabel Daftar & Verifikasi Laporan',
+      title: 'Daftar Laporan Teknisi',
       description:
-        'Klik baris laporan mana pun untuk membuka detail lengkap: koordinat GPS, foto sebelum-progres-sesudah, catatan chemical, hingga tombol verifikasi Admin dan unduh PDF resmi.',
+        'Klik baris laporan mana saja untuk melihat detail lengkap mulai dari lokasi GPS, foto pengerjaan, catatan obat, verifikasi admin, hingga unduh PDF resmi.',
       placement: 'top',
     },
   ],
@@ -203,9 +202,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'tracking',
       target: 'tracking-mode-switcher',
       sectionLabel: 'Peta Lokasi',
-      title: 'Posisi Saat Ini vs Riwayat Rute',
+      title: 'Pilih Posisi Saat Ini atau Riwayat Rute',
       description:
-        'Beralih antara tampilan titik posisi GPS terakhir teknisi ("Posisi Saat Ini") dan garis urutan kunjungan kerja harian ("Riwayat Rute").',
+        'Pilih "Posisi Saat Ini" untuk melihat titik terakhir teknisi di peta, atau "Riwayat Rute" untuk melihat urutan lokasi yang sudah dikunjungi hari ini.',
       placement: 'bottom',
     },
     {
@@ -214,9 +213,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'tracking',
       target: 'tracking-activity-cards',
       sectionLabel: 'Peta Lokasi',
-      title: 'Ringkasan Keaktifan Sinyal GPS',
+      title: 'Status Keaktifan Lokasi Tim',
       description:
-        'Lihat cepat berapa teknisi yang baru mengirim pembaruan lokasi (< 10 menit), aktif baru-baru ini (10–60 menit), atau sedang standby.',
+        'Melihat cepat berapa teknisi yang baru mengirim lokasi dalam 10 menit terakhir, 1 jam terakhir, atau sedang istirahat.',
       placement: 'bottom',
     },
     {
@@ -225,9 +224,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'tracking',
       target: 'tracking-map-panel',
       sectionLabel: 'Peta Lokasi',
-      title: 'Filter Teknisi & Peta Interaktif',
+      title: 'Pilih Teknisi & Lihat Peta',
       description:
-        'Pilih nama teknisi di sisi kiri untuk memfokuskan peta pada posisi atau rute kunjungan personel tersebut, atau klik "Tampilkan Semua" untuk melihat seluruh tim.',
+        'Klik nama salah satu teknisi di kiri untuk fokus pada posisi atau rute orang tersebut, atau klik "Tampilkan Semua" untuk melihat seluruh tim.',
       placement: 'top',
     },
   ],
@@ -238,10 +237,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'customers',
       target: 'customers-workspace',
       sectionLabel: 'Pelanggan',
-      title: 'Database Pelanggan & Kontrol Garansi',
+      title: 'Data Pelanggan & Kontrol Garansi',
       description:
-        'Kelola data master klien, titik koordinat lokasi proyek untuk geofencing teknisi, riwayat layanan Anti Rayap/Pest Control, serta pemantauan masa garansi aktif.',
-      tip: 'Pastikan koordinat lokasi pelanggan akurat agar validasi radius check-in teknisi berjalan presisi.',
+        'Simpan data klien, titik peta lokasi proyek agar absen GPS teknisi akurat, riwayat layanan Anti Rayap atau Pest Control, serta masa garansi yang masih aktif.',
       placement: 'top',
     },
   ],
@@ -252,9 +250,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'approval',
       target: 'approval-create-form',
       sectionLabel: 'Tim & Akun',
-      title: 'Tambah Akun Staf Secara Langsung',
+      title: 'Tambah Akun Staf Baru',
       description:
-        'Buat akun baru untuk Teknisi Lapangan, Marketing, Gudang, atau Admin perusahaan. Akun yang dibuat langsung aktif dan siap digunakan login.',
+        'Isi nama, email, kata sandi awal, dan jabatan untuk membuat akun baru. Akun langsung aktif dan bisa dipakai login.',
       placement: 'bottom',
     },
     {
@@ -263,9 +261,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'approval',
       target: 'approval-invite-card',
       sectionLabel: 'Tim & Akun',
-      title: 'Buat Tautan Undangan Mandiri',
+      title: 'Buat Link Pendaftaran Sendiri',
       description:
-        'Alternatif cepat: pilih peran lalu buat tautan pendaftaran berlaku 7 hari agar calon anggota tim dapat mendaftarkan akun dan kata sandinya sendiri.',
+        'Pilih jabatan lalu buat link undangan (berlaku 7 hari) supaya anggota tim baru bisa mengisi data dan kata sandi sendiri.',
       placement: 'bottom',
     },
     {
@@ -274,9 +272,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'approval',
       target: 'approval-user-list',
       sectionLabel: 'Tim & Akun',
-      title: 'Daftar & Kontrol Status Anggota',
+      title: 'Daftar Akun Anggota Tim',
       description:
-        'Cari anggota tim, filter berdasarkan status aktif/nonaktif, reset kata sandi, atau nonaktifkan sementara akses akun yang sudah tidak bertugas.',
+        'Cari nama staf, lihat status aktif atau nonaktif, reset kata sandi jika lupa, atau nonaktifkan akun yang sudah tidak bertugas.',
       placement: 'top',
     },
   ],
@@ -287,9 +285,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'templates',
       target: 'settings-subtabs',
       sectionLabel: 'Pengaturan',
-      title: 'Sub-Menu Pengaturan Sistem',
+      title: 'Pilihan Menu Pengaturan',
       description:
-        'Beralih cepat antara pengaturan "Kop Surat & TTD" untuk dokumen PDF, "Aturan Jarak & Foto" untuk sensitivitas deteksi anomali, serta "Profil & Tema" akun Anda.',
+        'Ganti antara pengaturan "Kop Surat & TTD" untuk tampilan PDF, "Aturan Jarak & Foto" untuk batas absen teknisi, serta "Profil & Tema".',
       placement: 'bottom',
     },
     {
@@ -298,9 +296,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'templates',
       target: 'settings-content',
       sectionLabel: 'Pengaturan',
-      title: 'Kustomisasi Kop Dokumen & Identitas',
+      title: 'Atur Kop Dokumen & Tanda Tangan',
       description:
-        'Unggah logo, atur alamat kantor, penandatangan resmi, dan preferensi dokumen agar setiap PDF Laporan Kunjungan maupun Penawaran tampil seragam sesuai identitas perusahaan.',
+        'Pasang logo perusahaan, alamat kantor, dan nama penandatangan agar setiap PDF laporan dan penawaran tercetak rapi dan seragam.',
       placement: 'top',
     },
   ],
@@ -311,9 +309,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'quotation',
       target: 'quotation-workspace',
       sectionLabel: 'Penawaran (PH)',
-      title: 'Penyusunan & Approval Penawaran Harga',
+      title: 'Buat & Pantau Surat Penawaran',
       description:
-        'Susun draft penawaran (GP-DRF), pantau status persetujuan Direktur, cetak PDF resmi bertanda tangan digital, hingga konversi status Deal Kontrak.',
+        'Susun draf penawaran harga untuk klien, ajukan persetujuan pimpinan, cetak PDF resmi, lalu ubah statusnya jika sudah disepakati.',
       placement: 'top',
     },
   ],
@@ -323,10 +321,10 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       moduleId: 'inventory',
       tabId: 'inventory',
       target: 'inventory-workspace',
-      sectionLabel: 'Gudang & Chemical',
-      title: 'Stok Obat, Mutasi & Alokasi Proyek',
+      sectionLabel: 'Gudang & Obat',
+      title: 'Kelola Stok Obat & Pemakaian Proyek',
       description:
-        'Catat penerimaan stok masuk, alokasikan bahan kimia ke proyek aktif, pantau peringatan stok minimum, dan ekspor laporan inventaris ke Excel.',
+        'Catat barang masuk dari supplier, catat obat yang dibawa teknisi ke proyek, pantau stok yang hampir habis, dan unduh laporan Excel.',
       placement: 'top',
     },
   ],
@@ -337,9 +335,9 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       tabId: 'spk-cms',
       target: 'spk-workspace',
       sectionLabel: 'SPK & Proyek',
-      title: 'Penerbitan SPK & Penjadwalan Proyek',
+      title: 'Buat SPK & Jadwal Lapangan',
       description:
-        'Terbitkan Surat Perintah Kerja (SPK) untuk teknisi lapangan dan kelola daftar jadwal proyek aktif beserta titik lokasi klien.',
+        'Terbitkan Surat Perintah Kerja untuk teknisi lapangan dan atur lokasi serta jadwal setiap proyek yang berjalan.',
       placement: 'top',
     },
   ],
@@ -349,10 +347,10 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       moduleId: 'order-tracking',
       tabId: 'order-tracking',
       target: 'order-tracking-workspace',
-      sectionLabel: 'Tracking & Performa',
-      title: 'Pelacakan Order, Cashflow & Performa MoM',
+      sectionLabel: 'Tagihan & Performa',
+      title: 'Pantau Tagihan, Pemasukan & Target',
       description:
-        'Pantau progres order dari penawaran hingga eksekusi lapangan, evaluasi arus kas masuk, dan cek pertumbuhan performa tim per bulan.',
+        'Cek status pembayaran dan cicilan klien, rekap pemasukan bulanan, serta pencapaian target tim marketing.',
       placement: 'top',
     },
   ],
@@ -362,10 +360,10 @@ export const APP_GUIDE_STEPS_BY_MODULE: Record<AppGuideModuleId, AppGuideStep[]>
       moduleId: 'saas-companies',
       tabId: 'saas-companies',
       target: 'saas-workspace',
-      sectionLabel: 'Perusahaan SaaS',
-      title: 'Manajemen Tenant Perusahaan',
+      sectionLabel: 'Daftar Perusahaan',
+      title: 'Kelola Perusahaan Terdaftar',
       description:
-        'Kelola daftar perusahaan penyewa (tenant), status langganan (ACTIVE/TRIAL/SUSPENDED), serta penerbitan tautan undangan Superadmin.',
+        'Lihat daftar perusahaan yang memakai aplikasi, ubah status aktif atau masa percobaan, serta buat link undangan untuk Direktur perusahaan.',
       placement: 'top',
     },
   ],
@@ -431,7 +429,6 @@ export function getAvailableGuideModuleIds(
     }
   }
 
-  // Pastikan modul default/aktif untuk role khusus selalu masuk daftar meski sidebar disederhanakan
   if (role === 'MASTER_SUPER_ADMIN') {
     pushUnique('saas-companies');
   } else if (role === 'INVENTORY') {

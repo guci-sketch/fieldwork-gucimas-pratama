@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/shared/lib/utils';
+import { MOTION_EASE, MOTION_SPRING } from '@/shared/lib/motion';
 import { X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { DynamicIslandNav, NavItem } from './DynamicIslandNav';
 
@@ -217,7 +218,7 @@ export function AppLayout({
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
-                            transition={{ duration: 0.18, ease: 'easeOut' }}
+                            transition={{ duration: 0.16, ease: MOTION_EASE.enter }}
                             className="fixed inset-0 z-40 bg-[#0d1c13]/45 backdrop-blur-[1.5px]"
                             aria-hidden="true"
                             onClick={() => setSidebarOpen(false)}
@@ -237,7 +238,7 @@ export function AppLayout({
                     transition={{
                         type: 'tween',
                         duration: 0.2,
-                        ease: [0.16, 1, 0.3, 1],
+                        ease: MOTION_EASE.enter,
                     }}
                     className={cn(
                         'fixed inset-y-0 left-0 z-50 bg-[#173f30] text-white border-r border-white/10 flex flex-col select-none overflow-hidden',
@@ -313,7 +314,7 @@ export function AppLayout({
                                         <>
                                             <motion.div
                                                 layoutId="active-nav-indicator"
-                                                transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                                                transition={MOTION_SPRING.indicator}
                                                 className="absolute inset-0 rounded-[10px] bg-white/10 pointer-events-none -z-10"
                                             />
                                             <span

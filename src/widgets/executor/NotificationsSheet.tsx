@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Bell, CheckCircle2, ChevronRight, ClipboardList, CloudOff, X } from 'lucide-react';
+import {
+  MODAL_BACKDROP_VARIANTS,
+  MOTION_EASE,
+  MOTION_SPRING,
+  SHEET_PANEL_VARIANTS,
+  getStaggerDelay,
+} from '@/shared/lib/motion';
 
 export interface TechNotificationItem {
   id: string;
@@ -35,7 +42,11 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({ items, o
   });
 
   return (
-    <div
+    <motion.div
+      variants={MODAL_BACKDROP_VARIANTS}
+      initial="initial"
+      animate="animate"
+      exit="exit"
       onClick={onClose}
       className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-[#233144]/60 backdrop-blur-xs"
     >
@@ -43,10 +54,10 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({ items, o
         role="dialog"
         aria-modal="true"
         aria-label="Pusat Notifikasi"
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 24 }}
-        transition={{ duration: 0.18, ease: 'easeOut' }}
+        variants={SHEET_PANEL_VARIANTS}
+        initial="initial"
+        animate="animate"
+        exit="exit"
         onClick={e => e.stopPropagation()}
         className="tech-lite-shell w-full max-w-[430px] max-h-[82dvh] rounded-t-2xl sm:rounded-2xl bg-[var(--tl-card)] flex flex-col overflow-hidden shadow-2xl"
       >
@@ -78,20 +89,31 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({ items, o
             { id: 'all', label: 'Semua' },
             { id: 'task', label: 'Tugas' },
             { id: 'system', label: 'Sistem & Offline' },
-          ] as const).map(t => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`min-h-[34px] px-3 rounded-full text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                tab === t.id
-                  ? 'bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] shadow-2xs'
-                  : 'bg-[var(--tl-container)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+          ] as const).map(t => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`relative min-h-[34px] px-3 rounded-full text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? 'text-[var(--tl-on-primary)]'
+                    : 'bg-[var(--tl-container)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="notif-sheet-active-tab"
+                    transition={MOTION_SPRING.indicator}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-[var(--tl-primary-container)] shadow-2xs pointer-events-none"
+                  />
+                )}
+                <span className="relative z-10">{t.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Clean 2-Line List with Working Deep-Links */}
@@ -101,10 +123,17 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({ items, o
               Belum ada notifikasi pada kategori ini.
             </div>
           ) : (
-            filtered.map(item => (
-              <button
+            filtered.map((item, idx) => (
+              <motion.button
                 key={item.id}
                 type="button"
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.16,
+                  delay: getStaggerDelay(idx),
+                  ease: MOTION_EASE.enter,
+                }}
                 onClick={() => {
                   onClose();
                   item.onPress();
@@ -140,11 +169,11 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({ items, o
                   </p>
                 </div>
                 <ChevronRight size={15} className="text-[var(--tl-outline)] shrink-0" />
-              </button>
+              </motion.button>
             ))
           )}
         </div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 };

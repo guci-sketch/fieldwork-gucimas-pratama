@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Calendar, ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react';
+import { MOTION_EASE } from '@/shared/lib/motion';
 import {
   applyCalendarDaySelection,
   buildCalendarMonthGrid,
@@ -227,47 +229,56 @@ export const HistoryDateRangePicker: React.FC<HistoryDateRangePickerProps> = ({
         </div>
 
         {/* Day Cells */}
-        <div className="grid grid-cols-7 gap-y-1">
-          {calendarCells.map(cell => {
-            const { isStart, isEnd, isBetween } = getDateRangeCellState(cell.dateKey, draft);
-            const hasReport = Boolean(reportDateKeys?.has(cell.dateKey));
-            const isEndpoint = isStart || isEnd;
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={`${viewYear}-${viewMonth}`}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.14, ease: MOTION_EASE.enter }}
+            className="grid grid-cols-7 gap-y-1"
+          >
+            {calendarCells.map(cell => {
+              const { isStart, isEnd, isBetween } = getDateRangeCellState(cell.dateKey, draft);
+              const hasReport = Boolean(reportDateKeys?.has(cell.dateKey));
+              const isEndpoint = isStart || isEnd;
 
-            return (
-              <button
-                key={cell.dateKey}
-                type="button"
-                data-testid={`calendar-day-${cell.dateKey}`}
-                data-in-range={isEndpoint || isBetween ? 'true' : 'false'}
-                aria-pressed={isEndpoint}
-                onClick={() => handleDayClick(cell.dateKey)}
-                className={`relative h-8 flex flex-col items-center justify-center text-[11px] transition-colors cursor-pointer ${
-                  isEndpoint
-                    ? 'rounded-lg bg-[var(--tl-primary)] text-[var(--tl-on-primary)] font-bold shadow-xs'
-                    : isBetween
-                    ? 'bg-[var(--tl-secondary-container)]/75 text-[var(--tl-primary)] font-semibold'
-                    : cell.inCurrentMonth
-                    ? 'rounded-lg text-[var(--tl-text)] hover:bg-[var(--tl-card)] font-medium'
-                    : 'rounded-lg text-[var(--tl-outline)] opacity-45 hover:opacity-75'
-                } ${
-                  cell.isToday && !isEndpoint
-                    ? 'ring-1 ring-[var(--tl-secondary)]'
-                    : ''
-                }`}
-              >
-                <span className="leading-none tabular-nums">{cell.dayNumber}</span>
-                {hasReport && (
-                  <span
-                    aria-hidden="true"
-                    className={`absolute bottom-1 w-1 h-1 rounded-full ${
-                      isEndpoint ? 'bg-[var(--tl-on-primary)]' : 'bg-[var(--tl-secondary)]'
-                    }`}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
+              return (
+                <button
+                  key={cell.dateKey}
+                  type="button"
+                  data-testid={`calendar-day-${cell.dateKey}`}
+                  data-in-range={isEndpoint || isBetween ? 'true' : 'false'}
+                  aria-pressed={isEndpoint}
+                  onClick={() => handleDayClick(cell.dateKey)}
+                  className={`relative h-8 flex flex-col items-center justify-center text-[11px] transition-colors cursor-pointer ${
+                    isEndpoint
+                      ? 'rounded-lg bg-[var(--tl-primary)] text-[var(--tl-on-primary)] font-bold shadow-xs'
+                      : isBetween
+                      ? 'bg-[var(--tl-secondary-container)]/75 text-[var(--tl-primary)] font-semibold'
+                      : cell.inCurrentMonth
+                      ? 'rounded-lg text-[var(--tl-text)] hover:bg-[var(--tl-card)] font-medium'
+                      : 'rounded-lg text-[var(--tl-outline)] opacity-45 hover:opacity-75'
+                  } ${
+                    cell.isToday && !isEndpoint
+                      ? 'ring-1 ring-[var(--tl-secondary)]'
+                      : ''
+                  }`}
+                >
+                  <span className="leading-none tabular-nums">{cell.dayNumber}</span>
+                  {hasReport && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute bottom-1 w-1 h-1 rounded-full ${
+                        isEndpoint ? 'bg-[var(--tl-on-primary)]' : 'bg-[var(--tl-secondary)]'
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       {/* Footer Summary & Actions */}

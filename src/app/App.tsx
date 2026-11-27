@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
 import { AuthProvider, useAuth } from "@/app/providers/AuthContext";
 
 const AdminDashboard = lazy(() =>
@@ -51,17 +52,19 @@ const AuthRoute = ({ component: Component }: { component: React.ComponentType })
 
 export function App() {
     return (
-        <BrowserRouter>
-            <AuthProvider>
-                <Suspense fallback={<PageLoader />}>
-                    <Routes>
-                        <Route path="/login" element={<AuthRoute component={LoginForm} />} />
-                        <Route path="/signup" element={<AuthRoute component={SignupPage} />} />
-                        <Route path="/*" element={<Shell />} />
-                    </Routes>
-                </Suspense>
-            </AuthProvider>
-        </BrowserRouter>
+        <MotionConfig reducedMotion="user">
+            <BrowserRouter>
+                <AuthProvider>
+                    <Suspense fallback={<PageLoader />}>
+                        <Routes>
+                            <Route path="/login" element={<AuthRoute component={LoginForm} />} />
+                            <Route path="/signup" element={<AuthRoute component={SignupPage} />} />
+                            <Route path="/*" element={<Shell />} />
+                        </Routes>
+                    </Suspense>
+                </AuthProvider>
+            </BrowserRouter>
+        </MotionConfig>
     );
 }
 

@@ -730,44 +730,72 @@ html.dark textarea {
   border-color: var(--border-subtle);
 }
 
-/* Animations */
-.row-fade-in { animation: rowFadeIn 0.22s cubic-bezier(0.4, 0, 0.2, 1) backwards; }
+/* Animations & Smooth Micro-Interactions */
+:root {
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.row-fade-in { animation: rowFadeIn 0.2s var(--ease-enter) backwards; }
 @keyframes rowFadeIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-.page-fade-in { animation: pageContentIn 0.22s cubic-bezier(0.4, 0, 0.2, 1); }
+.page-fade-in { animation: pageContentIn 0.18s var(--ease-enter); }
 @keyframes pageContentIn {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-.modal-overlay-in { animation: modalOverlayIn 0.15s ease; }
+.modal-overlay-in { animation: modalOverlayIn 0.15s var(--ease-enter); }
 @keyframes modalOverlayIn { from { opacity: 0; } to { opacity: 1; } }
 
-.modal-card-in { animation: modalCardIn 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+.modal-card-in { animation: modalCardIn 0.2s var(--ease-enter); }
 @keyframes modalCardIn {
-  from { opacity: 0; transform: scale(0.97) translateY(6px); }
+  from { opacity: 0; transform: scale(0.985) translateY(8px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
-.btn-tactile { transform: translateZ(0); transition: transform 0.1s ease-out, background-color 0.15s ease; }
-.btn-tactile:active:not(:disabled) { transform: scale(0.97) translateY(1px); }
+.btn-tactile {
+  transform: translateZ(0);
+  transition: transform 130ms var(--ease-enter), background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), box-shadow 150ms var(--ease-standard);
+}
+.btn-tactile:active:not(:disabled) { transform: scale(0.98); }
 
-.hover-lift { transition: transform 0.18s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.18s ease; }
-.hover-lift:hover { transform: translateY(-1px); box-shadow: var(--shadow-md); }
+.hover-lift {
+  transition: transform 180ms var(--ease-enter), box-shadow 180ms var(--ease-enter), border-color 160ms var(--ease-standard);
+}
+.hover-lift:hover { transform: translateY(-1.5px); box-shadow: var(--shadow-md); }
+
+.clean-card {
+  transition: border-color 160ms var(--ease-standard), box-shadow 180ms var(--ease-enter), background-color 160ms var(--ease-standard);
+}
+
+tbody tr {
+  transition: background-color 140ms var(--ease-standard);
+}
 
 @keyframes result-enter {
-  from { opacity: 0.72; transform: translateY(3px); }
+  from { opacity: 0.78; transform: translateY(3px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.result-enter { animation: result-enter 160ms ease-out both; }
+.result-enter { animation: result-enter 160ms var(--ease-enter) both; }
 
 button, a, [role="button"] {
   transition-property: color, background-color, border-color, box-shadow, opacity, transform;
   transition-duration: 150ms;
-  transition-timing-function: ease-out;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+button:active:not(:disabled):not([data-no-press="true"]),
+[role="button"]:active:not([aria-disabled="true"]):not([data-no-press="true"]) {
+  transform: scale(0.985);
+}
+
+input, select, textarea {
+  transition: border-color 150ms var(--ease-standard), box-shadow 150ms var(--ease-standard), background-color 150ms var(--ease-standard);
 }
 
 

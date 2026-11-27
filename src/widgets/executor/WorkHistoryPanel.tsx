@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   Calendar,
@@ -6,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Clock,
   Download,
   Eye,
@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { WorkReport } from '@/entities/types';
+import { COLLAPSE_PANEL_VARIANTS, MOTION_EASE, getStaggerDelay } from '@/shared/lib/motion';
 import {
   formatDurationId,
   formatTimeWib,
@@ -182,34 +183,45 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
           </div>
 
           {/* Active Custom Range Readout */}
-          {(dateFrom || dateTo) && !showDateFilter && (
-            <div
-              data-testid="active-date-range-bar"
-              className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[11.5px] font-semibold text-[var(--tl-primary)]"
-            >
-              <button
-                type="button"
-                onClick={() => setShowDateFilter(true)}
-                className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:underline text-left"
+          <AnimatePresence initial={false}>
+            {(dateFrom || dateTo) && !showDateFilter && (
+              <motion.div
+                key="active-date-range-bar"
+                variants={COLLAPSE_PANEL_VARIANTS}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="overflow-hidden"
               >
-                <Calendar size={12} className="shrink-0" />
-                <span className="truncate">
-                  {formatDateRangeSummary({ startDate: dateFrom, endDate: dateTo })}
-                </span>
-              </button>
-              <button
-                type="button"
-                aria-label="Hapus filter tanggal"
-                onClick={() => {
-                  setDateFrom('');
-                  setDateTo('');
-                }}
-                className="p-0.5 cursor-pointer hover:opacity-75 shrink-0"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          )}
+                <div
+                  data-testid="active-date-range-bar"
+                  className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[11.5px] font-semibold text-[var(--tl-primary)]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setShowDateFilter(true)}
+                    className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer hover:underline text-left"
+                  >
+                    <Calendar size={12} className="shrink-0" />
+                    <span className="truncate">
+                      {formatDateRangeSummary({ startDate: dateFrom, endDate: dateTo })}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Hapus filter tanggal"
+                    onClick={() => {
+                      setDateFrom('');
+                      setDateTo('');
+                    }}
+                    className="p-0.5 cursor-pointer hover:opacity-75 shrink-0"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* Row 2: Quick Period, Service Category & Project Status Filter Grid */}
@@ -360,21 +372,32 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
       </section>
 
       {/* Interactive Date Range Picker Component */}
-      {showDateFilter && (
-        <HistoryDateRangePicker
-          startDate={dateFrom}
-          endDate={dateTo}
-          reportDateKeys={availableReportDateKeys}
-          onChange={({ startDate, endDate }) => {
-            setDateFrom(startDate);
-            setDateTo(endDate);
-            if (startDate || endDate) {
-              setDatePreset('ALL');
-            }
-          }}
-          onClose={() => setShowDateFilter(false)}
-        />
-      )}
+      <AnimatePresence initial={false}>
+        {showDateFilter && (
+          <motion.div
+            key="history-date-picker-collapse"
+            variants={COLLAPSE_PANEL_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="overflow-hidden"
+          >
+            <HistoryDateRangePicker
+              startDate={dateFrom}
+              endDate={dateTo}
+              reportDateKeys={availableReportDateKeys}
+              onChange={({ startDate, endDate }) => {
+                setDateFrom(startDate);
+                setDateTo(endDate);
+                if (startDate || endDate) {
+                  setDatePreset('ALL');
+                }
+              }}
+              onClose={() => setShowDateFilter(false)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Date-Categorized History Sections */}
       <div data-tour="history-groups">
@@ -396,7 +419,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                     data-testid="history-date-header"
                     onClick={() => toggleDateCollapse(group.dateKey)}
                     aria-expanded={!isCollapsed}
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] flex items-center justify-between gap-2 text-left cursor-pointer group"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)]/70 border border-[var(--tl-border)] flex items-center justify-between gap-2 text-left cursor-pointer group transition-colors"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="w-2 h-2 rounded-full bg-[var(--tl-secondary)] shrink-0" />
@@ -415,34 +438,53 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                       <span className="font-mono tabular-nums text-[var(--tl-secondary)]">
                         {group.count} Laporan
                       </span>
-                      {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                      <ChevronDown
+                        size={14}
+                        className={`transition-transform duration-200 ${isCollapsed ? 'rotate-0' : 'rotate-180'}`}
+                      />
                     </div>
                   </button>
 
                   {/* Reports inside this date category */}
-                  {!isCollapsed && (
-                    <div className="space-y-2.5 pl-2.5 border-l-2 border-[var(--tl-border-strong)]">
-                      {group.reports.map(rep => {
-                        const durationText = formatDurationId(
-                          rep.durationSeconds,
-                          rep.checkInAt,
-                          rep.checkOutAt
-                        );
-                        const isSample = isSampleCompleteReport(rep.id);
-                        const isTermite = isTermiteService(rep.serviceType);
-                        const completedTime = formatTimeWib(rep.checkOutAt || rep.createdAt);
-                        const hasGpsTag =
-                          Boolean(loadWorkPointLocation(rep.id)) ||
-                          isValidCoordinate(rep.checkInLatitude, rep.checkInLongitude);
-                        const statusMeta = getHistoryStatusMeta(rep.status);
+                  <AnimatePresence initial={false}>
+                    {!isCollapsed && (
+                      <motion.div
+                        key={`group-body-${group.dateKey}`}
+                        variants={COLLAPSE_PANEL_VARIANTS}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                        className="overflow-hidden"
+                      >
+                        <div className="space-y-2.5 pl-2.5 border-l-2 border-[var(--tl-border-strong)] pt-0.5">
+                          {group.reports.map((rep, idx) => {
+                            const durationText = formatDurationId(
+                              rep.durationSeconds,
+                              rep.checkInAt,
+                              rep.checkOutAt
+                            );
+                            const isSample = isSampleCompleteReport(rep.id);
+                            const isTermite = isTermiteService(rep.serviceType);
+                            const completedTime = formatTimeWib(rep.checkOutAt || rep.createdAt);
+                            const hasGpsTag =
+                              Boolean(loadWorkPointLocation(rep.id)) ||
+                              isValidCoordinate(rep.checkInLatitude, rep.checkInLongitude);
+                            const statusMeta = getHistoryStatusMeta(rep.status);
 
-                        return (
-                          <article
-                            key={rep.id}
-                            data-testid="history-report-card"
-                            data-report-status={rep.status}
-                            className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] overflow-hidden"
-                          >
+                            return (
+                              <motion.article
+                                key={rep.id}
+                                data-testid="history-report-card"
+                                data-report-status={rep.status}
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{
+                                  duration: 0.18,
+                                  delay: getStaggerDelay(idx),
+                                  ease: MOTION_EASE.enter,
+                                }}
+                                className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] overflow-hidden transition-shadow hover:shadow-md"
+                              >
                             {/* Card Top Bar */}
                             <div className="px-3.5 py-2 bg-[var(--tl-low)]/75 border-b border-[var(--tl-border)] flex items-center justify-between gap-2 flex-wrap">
                               <div className="flex items-center gap-1.5 text-[11px] min-w-0">
@@ -555,11 +597,13 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                                 </button>
                               </div>
                             </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
+                              </motion.article>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </section>
               );
             })}

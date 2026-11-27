@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, ShieldAlert, X } from 'lucide-react';
+import { MODAL_BACKDROP_VARIANTS, MODAL_PANEL_VARIANTS } from '@/shared/lib/motion';
 
 export type ConfirmActionTone = 'danger' | 'warning' | 'primary';
 
@@ -81,7 +82,11 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
   return (
     <AnimatePresence>
       {request && (
-        <div
+        <motion.div
+          variants={MODAL_BACKDROP_VARIANTS}
+          initial="initial"
+          animate="animate"
+          exit="exit"
           className="fixed inset-0 z-[140] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#0d1c2e]/65 backdrop-blur-xs"
           onClick={() => {
             if (!isPending) onClose();
@@ -92,10 +97,10 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
             aria-modal="true"
             aria-labelledby="confirm-action-title"
             aria-describedby="confirm-action-desc"
-            initial={{ opacity: 0, y: 24, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 18, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: 'easeOut' }}
+            variants={MODAL_PANEL_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             onClick={e => e.stopPropagation()}
             className="tech-lite-shell bg-[var(--tl-card)] text-[var(--tl-text)] rounded-t-3xl sm:rounded-2xl w-full max-w-[400px] shadow-2xl overflow-hidden"
           >
@@ -190,7 +195,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
               )}
             </div>
           </motion.div>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );

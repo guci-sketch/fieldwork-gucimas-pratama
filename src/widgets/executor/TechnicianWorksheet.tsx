@@ -18,6 +18,7 @@ import {
   Minus,
   PenTool,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Star,
@@ -53,6 +54,7 @@ import {
   saveWorkPointLocation,
   WorkPointLocation,
 } from './workPointLocationUtils';
+import type { SyncConnectivityState } from './offlineSyncUtils';
 
 export interface WorksheetClientPrefill {
   customerName: string;
@@ -67,6 +69,10 @@ interface TechnicianWorksheetProps {
   technicianName: string;
   technicianNip?: string | null;
   isOnline?: boolean;
+  syncState?: SyncConnectivityState;
+  pendingCount?: number;
+  isSyncing?: boolean;
+  onManualSync?: () => void;
   onBack: () => void;
   onOpenGuide?: () => void;
   onCapturePhoto: (tag: PhotoTag) => void;
@@ -312,6 +318,10 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
   technicianName,
   technicianNip,
   isOnline = true,
+  syncState,
+  pendingCount = 0,
+  isSyncing = false,
+  onManualSync,
   onBack,
   onOpenGuide,
   onCapturePhoto,
@@ -319,6 +329,8 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
   onSaveTreatment,
   onProceedToClientSign,
 }) => {
+  const effectiveSyncState: SyncConnectivityState =
+    syncState ?? (!isOnline ? 'offline' : isSyncing ? 'syncing' : pendingCount > 0 ? 'unstable' : 'online');
   const draftKey = `fw_tech_draft_${report.id}`;
   const lockedServiceMode = resolveLockedWorksheetMode(report.serviceType);
 
@@ -748,11 +760,83 @@ export const TechnicianWorksheet: React.FC<TechnicianWorksheetProps> = ({
             <span>{elapsedTime}</span>
           </span>
           <span
-            aria-label={isOnline ? 'Status Online' : 'Status Offline'}
-            className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-rose-500'}`}
-          />
+            data-testid="worksheet-sync-indicator"
+            data-sync-state={effectiveSyncState}
+            aria-label={
+              effectiveSyncState === 'offline'
+                ? 'Status Offline'
+                : effectiveSyncState === 'unstable'
+                  ? 'Koneksi Tidak Stabil'
+                  : effectiveSyncState === 'syncing'
+                    ? 'Menyinkronkan Data'
+                    : 'Status Online'
+            }
+            className={`inline-flex items-center gap-1 px-2 h-7 rounded-full border text-[11px] font-semibold whitespace-nowrap ${
+              effectiveSyncState === 'offline'
+                ? 'bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                : effectiveSyncState === 'unstable'
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
+                  : effectiveSyncState === 'syncing'
+                    ? 'bg-sky-500/12 border-sky-500/35 text-sky-700 dark:text-sky-300'
+                    : 'bg-emerald-500/12 border-emerald-500/35 text-emerald-800 dark:text-emerald-300'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                effectiveSyncState === 'offline'
+                  ? 'bg-rose-500'
+                  : effectiveSyncState === 'unstable'
+                    ? 'bg-amber-500'
+                    : effectiveSyncState === 'syncing'
+                      ? 'bg-sky-500'
+                      : 'bg-emerald-500'
+              }`}
+            />
+            <span>
+              {effectiveSyncState === 'offline'
+                ? 'Offline'
+                : effectiveSyncState === 'unstable'
+                  ? 'Tidak Stabil'
+                  : effectiveSyncState === 'syncing'
+                    ? 'Sinkron...'
+                    : 'Online'}
+            </span>
+          </span>
         </div>
       </header>
+
+      {(effectiveSyncState === 'unstable' || effectiveSyncState === 'offline') && (
+        <div
+          data-testid="worksheet-sync-banner"
+          className={`px-4 py-2 border-b flex items-center justify-between gap-2 text-[11.5px] ${
+            effectiveSyncState === 'offline'
+              ? 'bg-rose-500/10 border-rose-500/25 text-rose-900 dark:text-rose-200'
+              : 'bg-amber-500/12 border-amber-500/30 text-amber-950 dark:text-amber-200'
+          }`}
+        >
+          <span className="font-medium leading-snug min-w-0">
+            {effectiveSyncState === 'offline'
+              ? pendingCount > 0
+                ? `Offline · ${pendingCount} data disimpan di cache browser`
+                : 'Mode offline · Perubahan otomatis disimpan di cache browser'
+              : pendingCount > 0
+                ? `Koneksi tidak stabil · ${pendingCount} data menunggu dikirim`
+                : 'Koneksi tidak stabil · Data tetap aman di cache browser'}
+          </span>
+          {effectiveSyncState === 'unstable' && onManualSync && (
+            <button
+              type="button"
+              data-testid="worksheet-manual-sync-btn"
+              onClick={onManualSync}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[11px] font-semibold shrink-0 whitespace-nowrap active:scale-95 transition-transform cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw size={12} className={isSyncing ? 'animate-spin' : ''} />
+              <span>Sinkron Data</span>
+            </button>
+          )}
+        </div>
+      )}
 
       <main className="flex-1 px-4 pt-3.5 pb-36 space-y-3.5">
         {validationMsg && (

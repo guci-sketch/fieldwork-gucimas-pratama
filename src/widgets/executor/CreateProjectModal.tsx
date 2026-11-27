@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { motion } from 'framer-motion';
 import { X, Calendar, Building, CheckCircle2, Crosshair, Clock, Loader2, ShieldCheck, Search, Lock, Plus, ChevronDown, UserPlus } from 'lucide-react';
 import { PRIMARY_SERVICE_TYPES, SERVICE_TYPE_META } from '@/shared/utils/serviceMeta';
+import { MODAL_BACKDROP_VARIANTS, SHEET_PANEL_VARIANTS } from '@/shared/lib/motion';
 import { ServiceType } from '@/entities/types';
 import { MapPicker } from '../common/MapPicker';
 import { CreateProjectInput } from '@/shared/api/projects';
@@ -460,20 +462,28 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
   const { isKeyboardOpen, viewportHeight } = useVisualViewportMetrics();
 
   return (
-    <div
+    <motion.div
       id="create-project-modal-backdrop"
+      variants={MODAL_BACKDROP_VARIANTS}
+      initial="initial"
+      animate="animate"
+      exit="exit"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/55"
       onClick={handleRequestClose}
     >
-      <div
+      <motion.div
         id="create-project-modal-card"
+        variants={SHEET_PANEL_VARIANTS}
+        initial="initial"
+        animate="animate"
+        exit="exit"
         style={{
           maxHeight: viewportHeight ? `${Math.min(viewportHeight, window.innerHeight)}px` : undefined,
           height: isKeyboardOpen && viewportHeight ? `${viewportHeight}px` : undefined,
         }}
         className={`relative w-full max-w-xl bg-[var(--bg-card)] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col ${
           isKeyboardOpen ? 'h-full' : 'h-[95dvh]'
-        } sm:h-auto sm:max-h-[88dvh] overflow-hidden text-[var(--text-primary)] animate-in fade-in zoom-in-95 duration-200`}
+        } sm:h-auto sm:max-h-[88dvh] overflow-hidden text-[var(--text-primary)]`}
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -964,8 +974,8 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
             </button>
           </div>
         </form>
-      </div>
+      </motion.div>
       <ConfirmActionModal request={confirmRequest} onClose={closeConfirm} />
-    </div>
+    </motion.div>
   );
 };
