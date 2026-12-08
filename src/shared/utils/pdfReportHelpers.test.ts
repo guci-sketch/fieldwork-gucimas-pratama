@@ -98,7 +98,7 @@ test('visitReportFromWorkReport maps team, signatures, and termite details for o
     ],
     status: 'COMPLETED',
     riskScore: 0,
-    riskLevel: 'LOW',
+    riskLevel: 'LOW_RISK',
     checkInAt: '2026-11-20T01:02:00.000Z',
     checkOutAt: '2026-11-20T03:17:00.000Z',
     durationSeconds: 8100,

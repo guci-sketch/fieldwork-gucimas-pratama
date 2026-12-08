@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { customerWorkStatus, parseScheduleCoordinates } from './customerWorkStatus';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { Pagination } from '@/shared/ui/Pagination';
 import {
@@ -82,11 +83,11 @@ const STATUS_COLOR: Record<string, string> = {
     draft: "bg-slate-100 text-slate-600", pending: "bg-amber-100 text-amber-700",
     approved: "bg-blue-100 text-blue-700", rejected: "bg-red-100 text-red-600",
     sent_to_client: "bg-cyan-100 text-cyan-700", deal: "bg-emerald-100 text-emerald-700",
-    cancelled: "bg-slate-100 text-slate-400",
+    cancelled: "bg-slate-100 text-slate-400", working: "bg-blue-100 text-blue-700", flagged: "bg-red-100 text-red-700", unknown: "bg-slate-100 text-slate-600",
 };
 const STATUS_LABEL: Record<string, string> = {
     draft: "Terdaftar", pending: "Terjadwal", approved: "Terverifikasi",
-    rejected: "Dibatalkan", sent_to_client: "Dilaporkan", deal: "Selesai Dilaporkan", cancelled: "Batal",
+    rejected: "Dibatalkan", sent_to_client: "Dilaporkan", deal: "Selesai Dilaporkan", cancelled: "Batal", working: "Sedang Dikerjakan", flagged: "Perlu Ditinjau", unknown: "Status Belum Diketahui",
 };
 
 function getSmartCustomerInitials(rawName: string): string {
@@ -708,7 +709,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                             )}
                         </div>
                         <p className="text-[11px] font-mono font-semibold text-slate-600 mt-1">
-                            {customer.services.length}x laporan kunjungan
+                            {customer.totalDeal}x laporan selesai
                         </p>
                     </div>
 
@@ -996,8 +997,8 @@ function ScheduleToTechnicianModal({
     const [startTime, setStartTime] = useState("09:00");
     const [radius, setRadius] = useState(100);
     const [address, setAddress] = useState(fullAddr);
-    const [latitude, setLatitude] = useState(customer.latitude ? String(customer.latitude) : "-6.310000");
-    const [longitude, setLongitude] = useState(customer.longitude ? String(customer.longitude) : "106.710000");
+    const [latitude, setLatitude] = useState(customer.latitude != null ? String(customer.latitude) : "");
+    const [longitude, setLongitude] = useState(customer.longitude != null ? String(customer.longitude) : "");
     const [notes, setNotes] = useState(
         [
             customer.wa ? `Kontak PIC/WA: ${customer.wa}` : "",
@@ -1013,10 +1014,9 @@ function ScheduleToTechnicianModal({
             setErr("Nama proyek dan alamat wajib diisi.");
             return;
         }
-        const latNum = Number(latitude);
-        const lngNum = Number(longitude);
-        if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
-            setErr("Koordinat latitude/longitude harus berupa angka valid.");
+        const coordinates = parseScheduleCoordinates(latitude, longitude);
+        if (!coordinates) {
+            setErr("Isi kedua koordinat yang valid, atau kosongkan keduanya untuk penentuan lokasi saat check-in.");
             return;
         }
         setSaving(true);
@@ -1026,8 +1026,8 @@ function ScheduleToTechnicianModal({
                 projectName: projectName.trim(),
                 clientName: customer.name,
                 address: address.trim(),
-                latitude: latNum,
-                longitude: lngNum,
+                latitude: coordinates.latitude,
+                longitude: coordinates.longitude,
                 radius: Math.max(25, Number(radius) || 100),
                 workDate,
                 workType: projectName.trim(),
@@ -1155,7 +1155,7 @@ function ScheduleToTechnicianModal({
                                     ? "bg-emerald-100 text-emerald-700"
                                     : "bg-amber-100 text-amber-700"
                             }`}>
-                                {customer.latitude && customer.longitude ? "Dari Pin Pelanggan" : "Default — bisa disesuaikan"}
+                                {customer.latitude && customer.longitude ? "Dari Pin Pelanggan" : "Belum ada pin — lokasi ditentukan saat check-in"}
                             </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
@@ -1890,7 +1890,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                 }).catch(() => [] as Quotation[]),
                 supabase
                     .from("projects")
-                    .select("id, client_name, project_name, address, latitude, longitude, service_type, warranty_months, work_date, created_at")
+                    .select("id, client_name, project_name, address, latitude, longitude, service_type, warranty_months, work_date, created_at, work_reports(id, status, check_in_at)")
                     .eq("company_id", user.companyId)
                     .order("created_at", { ascending: false })
                     .limit(300),
@@ -1992,7 +1992,6 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
             if (!c.jasaDigunakan.includes(jasa)) c.jasaDigunakan.push(jasa);
 
             if (q.status === "deal") {
-                c.totalDeal++;
                 const dealDate = (q as any).dealAt instanceof Date ? (q as any).dealAt : null;
                 if (dealDate && (!c.lastServiceDate || dealDate > c.lastServiceDate)) {
                     c.lastServiceDate = dealDate;
@@ -2024,26 +2023,27 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
             if (c.wilayah === "Tidak Diketahui" && c.address) c.wilayah = extractWilayah(c.address);
         });
 
-        const localReports: any[] = [];
-
         fieldProjects.forEach((p: any) => {
             const cName = String(p.client_name || p.project_name || "").trim();
             if (!cName) return;
             const key = cName.toLowerCase().replace(/\s+/g, "_");
             const isTermite = p.service_type === "TERMITE_CONTROL";
             const svcLabel = isTermite ? "Anti Rayap" : "Pest Control";
-            const matchingReports = localReports.filter(
-                r => r.projectId === p.id || (r.clientName || "").trim().toLowerCase() === cName.toLowerCase()
-            );
+            const reportRows = Array.isArray(p.work_reports) ? p.work_reports : p.work_reports ? [p.work_reports] : [];
+            const matchingReports = reportRows.map((r: any) => ({
+                id: r.id, status: r.status, checkInAt: r.check_in_at,
+                serviceType: p.service_type,
+                executorName: "Tim Teknisi Lapangan", customerPhone: "", customerName: undefined,
+            }));
             const executorLabel = matchingReports[0]?.executorName || "Tim Teknisi Lapangan";
             const customerPhone = matchingReports.find(r => r.customerPhone)?.customerPhone || "";
             const picName = matchingReports.find(r => r.customerName)?.customerName || undefined;
             const visitDate = p.work_date ? new Date(p.work_date) : p.created_at ? new Date(p.created_at) : new Date();
-            const warrantyMonths = Number(p.warranty_months || (isTermite ? 36 : 0));
+            const warrantyMonths = Number(p.warranty_months || 0);
             const warrantyYears = warrantyMonths >= 12 ? Math.round(warrantyMonths / 12) : 0;
 
             let warrantyObj: WarrantyInfo | null = null;
-            if (warrantyYears > 0) {
+            if (warrantyYears > 0 && matchingReports.some((r: any) => ["COMPLETED", "REVIEWED"].includes(r.status))) {
                 const expiredAt = new Date(visitDate);
                 expiredAt.setFullYear(expiredAt.getFullYear() + warrantyYears);
                 const daysRemaining = Math.ceil((expiredAt.getTime() - now.getTime()) / 86400000);
@@ -2067,7 +2067,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                         kategori: rep.serviceType === "TERMITE_CONTROL" ? "AR" : "PCO",
                         jenisLayanan: rep.serviceType === "TERMITE_CONTROL" ? "Anti Rayap" : "Pest Control",
                         tanggal: rep.checkInAt ? new Date(rep.checkInAt) : visitDate,
-                        status: rep.status === "COMPLETED" || rep.status === "REVIEWED" ? "deal" : "pending",
+                        status: customerWorkStatus(rep.status),
                         marketingNama: rep.executorName || executorLabel,
                         garansiTahun: warrantyYears > 0 ? warrantyYears : undefined,
                         jenisGaransi: isTermite ? "Anti Rayap" : undefined,
@@ -2077,7 +2077,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                         kategori: isTermite ? "AR" : "PCO",
                         jenisLayanan: svcLabel,
                         tanggal: visitDate,
-                        status: "deal",
+                        status: "unknown",
                         marketingNama: executorLabel,
                         garansiTahun: warrantyYears > 0 ? warrantyYears : undefined,
                         jenisGaransi: isTermite ? "Anti Rayap" : undefined,
@@ -2095,7 +2095,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                     longitude: typeof p.longitude === "number" && p.longitude !== 0 ? p.longitude : undefined,
                     services: serviceEntries,
                     totalQuotations: serviceEntries.length,
-                    totalDeal: serviceEntries.length,
+                    totalDeal: serviceEntries.filter(s => s.status === "deal").length,
                     lastServiceDate: serviceEntries[0]?.tanggal ?? visitDate,
                     jasaDigunakan: [svcLabel],
                     warranties: warrantyObj ? [warrantyObj] : [],
@@ -2115,11 +2115,11 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                     kategori: isTermite ? "AR" : "PCO",
                     jenisLayanan: svcLabel,
                     tanggal: visitDate,
-                    status: "deal",
+                    status: customerWorkStatus(matchingReports[0]?.status),
                     marketingNama: executorLabel,
                     garansiTahun: warrantyYears > 0 ? warrantyYears : undefined,
                 });
-                existing.totalDeal = existing.services.length;
+                existing.totalDeal = existing.services.filter(s => s.noSurat.startsWith("LKP-") && s.status === "deal").length;
                 existing.totalQuotations = existing.services.length;
                 if (warrantyObj && existing.warranties.length === 0) {
                     existing.warranties.push(warrantyObj);
@@ -2229,7 +2229,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                                 Alamat: c.address,
                                 PIC: c.up || "-",
                                 WhatsApp: c.wa || "-",
-                                Total_Kunjungan: c.services.length,
+                                Total_Kunjungan: c.totalDeal,
                                 Layanan: c.jasaDigunakan.join(", ") || "-",
                                 Status_Garansi: c.activeWarranty?.isActive ? `Aktif (${c.activeWarranty.daysRemaining} hari)` : "Tidak Ada",
                                 Koordinat: c.latitude && c.longitude ? `${c.latitude}, ${c.longitude}` : "Belum Ada Pin",
@@ -2635,7 +2635,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                                                     <p className="font-mono text-[11px] text-[var(--text-muted)]">{c.wa || "-"}</p>
                                                 </td>
                                                 <td className="py-3 px-3.5 text-center font-mono font-bold text-emerald-700">
-                                                    {c.services.length} Kunjungan
+                                                    {c.totalDeal} Kunjungan selesai
                                                 </td>
                                                 <td className="py-3 px-3.5">
                                                     {c.activeWarranty?.isActive ? (

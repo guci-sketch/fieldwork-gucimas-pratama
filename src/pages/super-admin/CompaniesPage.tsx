@@ -102,6 +102,7 @@ export function CompaniesPage() {
         try {
             await generateInvite("SUPERADMIN", {
                 companyId: company.id,
+                companyName: company.name,
                 createdBy: user.uid,
             });
             const updatedInvites = await getInvitesByCompany(company.id, "SUPERADMIN");

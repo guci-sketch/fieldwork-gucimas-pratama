@@ -37,7 +37,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ onClos
 
     setIsLoading(true);
     try {
-      const msg = await changePassword(oldPassword, newPassword, user?.email);
+      const msg = await changePassword(oldPassword, newPassword);
       setSuccess(msg);
       setOldPassword('');
       setNewPassword('');

@@ -105,7 +105,7 @@ import {
 
 import { useAuth } from '@/app/providers/AuthContext';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
-import { generateInvite, DEFAULT_ACCOUNT_PASSWORD } from '@/shared/api/auth';
+import { generateInvite } from '@/shared/api/auth';
 import { TemplateSettingsPanel } from '@/widgets/admin/TemplateSettingsPanel';
 import { MonthlyRecapBuilderModal } from '@/widgets/admin/MonthlyRecapBuilderModal';
 import { canGenerateMonthlyRecap } from '@/shared/lib/permenkesRecapEngine';
@@ -215,7 +215,7 @@ export const AdminDashboard: React.FC = () => {
   const [newUser, setNewUser] = useState({
     name: '',
     email: '',
-    password: DEFAULT_ACCOUNT_PASSWORD,
+    password: '',
     role: 'TEKNISI_LAPANGAN' as AdminUser['role'],
     phone: '',
   });
@@ -612,7 +612,7 @@ export const AdminDashboard: React.FC = () => {
     try {
       const created = await createUser({ ...newUser, phone: newUser.phone || undefined });
       setAdminUsers(prev => [created, ...prev]);
-      setNewUser({ name: '', email: '', password: DEFAULT_ACCOUNT_PASSWORD, role: 'TEKNISI_LAPANGAN', phone: '' });
+      setNewUser({ name: '', email: '', password: '', role: 'TEKNISI_LAPANGAN', phone: '' });
       setActionBanner({
         tone: 'success',
         message: `Akun ${created.email} berhasil dibuat. Bagikan email dan kata sandi awal kepada pengguna.`,
@@ -629,10 +629,10 @@ export const AdminDashboard: React.FC = () => {
 
   const handleResetPasswordToDefault = async (targetUser: AdminUser) => {
     try {
-      const resetPw = await resetUserPassword(targetUser.id, targetUser.email);
+      await resetUserPassword(targetUser.id, targetUser.email);
       setActionBanner({
         tone: 'success',
-        message: `Kata sandi akun ${targetUser.name} (${targetUser.email}) berhasil direset menjadi default: ${resetPw}.`,
+        message: `Permintaan tautan pemulihan untuk ${targetUser.email} telah dikirim.`,
       });
     } catch (err) {
       setActionBanner({
@@ -1192,16 +1192,16 @@ export const AdminDashboard: React.FC = () => {
                       }`}
                     >
                       <div>
-                        <span>Semua Laporan</span>
+                        <span>Laporan sesuai filter</span>
                         <span className="text-[11px] font-semibold text-[#1f7a4c] dark:text-emerald-300 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all duration-150 whitespace-nowrap shrink-0">
                           Semua ›
                         </span>
                       </div>
                       <strong className="font-mono tabular-nums tracking-tight">
-                        {kpi.totalJobs || reports.length}
+                        {totalCount}
                       </strong>
                       <small className="group-hover:text-[var(--text-secondary)] transition-colors duration-150">
-                        Klik tampilkan semua
+                        Klik untuk semua status
                       </small>
                     </button>
 
@@ -3011,14 +3011,14 @@ export const AdminDashboard: React.FC = () => {
                                             type="button"
                                             className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors cursor-pointer"
                                           >
-                                            Reset Sandi ({DEFAULT_ACCOUNT_PASSWORD})
+                                            Kirim Tautan Reset Sandi
                                           </button>
                                         </AlertDialogTrigger>
                                         <AlertDialogContent>
                                           <AlertDialogHeader>
                                             <AlertDialogTitle>Reset Kata Sandi {u.name}?</AlertDialogTitle>
                                             <AlertDialogDescription>
-                                              Kata sandi untuk akun <strong>{u.email}</strong> akan dikembalikan menjadi default <strong>{DEFAULT_ACCOUNT_PASSWORD}</strong>. Pengguna dapat mengubahnya kembali setelah masuk.
+                                              Tautan pemulihan akan dikirim ke <strong>{u.email}</strong> agar pemilik akun dapat memilih kata sandi baru.
                                             </AlertDialogDescription>
                                           </AlertDialogHeader>
                                           <AlertDialogFooter>
@@ -3027,7 +3027,7 @@ export const AdminDashboard: React.FC = () => {
                                               onClick={() => void handleResetPasswordToDefault(u)}
                                               className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
                                             >
-                                              Ya, Reset ke {DEFAULT_ACCOUNT_PASSWORD}
+                                              Ya, Kirim Tautan
                                             </AlertDialogAction>
                                           </AlertDialogFooter>
                                         </AlertDialogContent>

@@ -12,6 +12,9 @@ const ExecutorHome = lazy(() =>
 const LoginForm = lazy(() =>
     import("@/widgets/auth/LoginForm").then(m => ({ default: m.LoginPage }))
 );
+const ResetPasswordPage = lazy(() =>
+    import("@/pages/auth/ResetPasswordPage").then(m => ({ default: m.ResetPasswordPage }))
+);
 const SignupPage = lazy(() =>
     import("@/pages/auth/SignupPage").then(m => ({ default: m.SignupPage }))
 );
@@ -57,6 +60,7 @@ export function App() {
                 <AuthProvider>
                     <Suspense fallback={<PageLoader />}>
                         <Routes>
+                            <Route path="/reset-password" element={<ResetPasswordPage />} />
                             <Route path="/login" element={<AuthRoute component={LoginForm} />} />
                             <Route path="/signup" element={<AuthRoute component={SignupPage} />} />
                             <Route path="/*" element={<Shell />} />

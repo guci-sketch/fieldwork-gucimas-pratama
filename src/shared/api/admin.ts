@@ -1,4 +1,4 @@
-import { resetAccountPasswordToDefault } from './auth';
+import { sendPasswordResetEmail } from './auth';
 import { supabase, createIsolatedSupabaseClient } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
@@ -573,5 +573,5 @@ export async function purgeOldPhotos(olderThanMonths = 2): Promise<PhotoPurgeRes
 }
 
 export async function resetUserPassword(id: string, email: string): Promise<string> {
-  return resetAccountPasswordToDefault(email, id);
+  return sendPasswordResetEmail(email);
 }

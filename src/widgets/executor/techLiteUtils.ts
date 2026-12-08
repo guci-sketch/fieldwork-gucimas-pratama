@@ -22,43 +22,39 @@ export function formatWoCode(id?: string | null): string {
   return `WO-${String(Math.abs(hash)).padStart(4, '0')}`;
 }
 
-export type DayBucket = 'yesterday' | 'today' | 'tomorrow' | 'other';
+export type DayBucket = 'yesterday' | 'today' | 'tomorrow' | 'archive' | 'other';
 
-function toLocalDateKey(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+/** Resolve date-only input without UTC shifting. Invalid dates do not become today's tasks. */
+export function taskDateKey(dateStr?: string | null): string | null {
+  if (!dateStr) return null;
+  const input = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(input)) {
+    const [year, month, day] = input.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? input : null;
+  }
+  const date = new Date(input);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-/**
- * Classifies an ISO date or YYYY-MM-DD string relative to referenceDate
- * into Kemarin / Hari Ini / Besok / Lainnya using local calendar boundaries.
- */
+/** Past work before yesterday is archived; tomorrow includes all future dates. */
 export function getDayBucket(dateStr?: string | null, referenceDate: Date = new Date()): DayBucket {
-  if (!dateStr) return 'today';
+  const key = taskDateKey(dateStr);
+  if (!key) return 'other';
+  const today = taskDateKey(referenceDate.toISOString())!;
+  const previous = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate() - 1);
+  const yesterday = taskDateKey(previous.toISOString())!;
+  if (key === today) return 'today';
+  if (key === yesterday) return 'yesterday';
+  if (key < yesterday) return 'archive';
+  return 'tomorrow';
+}
 
-  let parsed: Date;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
-    const [y, m, d] = dateStr.trim().split('-').map(Number);
-    parsed = new Date(y, m - 1, d);
-  } else {
-    parsed = new Date(dateStr);
-  }
-
-  if (Number.isNaN(parsed.getTime())) return 'today';
-
-  const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(today.getDate() + 1);
-
-  const key = toLocalDateKey(parsed);
-  if (key === toLocalDateKey(today)) return 'today';
-  if (key === toLocalDateKey(yesterday)) return 'yesterday';
-  if (key === toLocalDateKey(tomorrow)) return 'tomorrow';
-  return 'other';
+/** An explicit date searches all tasks, independent of the active day tab. */
+export function selectDayItems<T>(buckets: Record<DayBucket | 'all', T[]>, day: DayBucket | 'all', dateFilter = '', getDate?: (item: T) => string | null | undefined): T[] {
+  if (dateFilter && getDate) return buckets.all.filter(item => taskDateKey(getDate(item)) === dateFilter);
+  return buckets[day];
 }
 
 export function isTermiteService(serviceType?: string | null): boolean {

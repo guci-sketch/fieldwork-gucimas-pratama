@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   formatWoCode,
   getDayBucket,
+  selectDayItems,
+  taskDateKey,
   formatDurationId,
   formatTimeWib,
   extractSeverityFromFindings,
@@ -25,8 +27,8 @@ test('getDayBucket classifies yesterday, today, tomorrow, and other accurately',
   assert.equal(getDayBucket('2026-05-14', ref), 'yesterday');
   assert.equal(getDayBucket('2026-05-15', ref), 'today');
   assert.equal(getDayBucket('2026-05-16', ref), 'tomorrow');
-  assert.equal(getDayBucket('2026-05-20', ref), 'other');
-  assert.equal(getDayBucket(null, ref), 'today');
+  assert.equal(getDayBucket('2026-05-20', ref), 'tomorrow');
+  assert.equal(getDayBucket(null, ref), 'other');
 });
 
 test('formatDurationId formats seconds and check-in/out deltas cleanly', () => {
@@ -82,4 +84,28 @@ test('isSampleCompleteReport identifies the complete sample report id', () => {
   assert.equal(isSampleCompleteReport(SAMPLE_COMPLETE_REPORT_ID), true);
   assert.equal(isSampleCompleteReport('wr-pln-bulungan-01'), false);
   assert.equal(isSampleCompleteReport(null), false);
+});
+
+test('an empty today tab does not pull in overdue or future work', () => {
+  const buckets = { today: [], yesterday: ['yesterday'], tomorrow: ['tomorrow'], archive: ['overdue'], other: [], all: ['yesterday', 'tomorrow', 'overdue'] };
+  assert.deepEqual(selectDayItems(buckets, 'today'), []);
+  assert.deepEqual(selectDayItems(buckets, 'all'), ['yesterday', 'tomorrow', 'overdue']);
+});
+
+test('archive and future dates follow calendar boundaries across months and years', () => {
+  const ref = new Date(2027, 0, 1, 12);
+  assert.equal(getDayBucket('2026-12-30', ref), 'archive');
+  assert.equal(getDayBucket('2026-12-31', ref), 'yesterday');
+  assert.equal(getDayBucket('2027-01-01', ref), 'today');
+  assert.equal(getDayBucket('2027-01-02', ref), 'tomorrow');
+  assert.equal(getDayBucket('2027-03-01', ref), 'tomorrow');
+  assert.equal(taskDateKey('2026-02-30'), null);
+});
+
+test('explicit date filters all tasks regardless of selected tab and can be cleared', () => {
+  const archived = { date: '2026-12-30' }, current = { date: '2027-01-01' };
+  const buckets = { archive: [archived], today: [current], yesterday: [], tomorrow: [], other: [], all: [archived, current] };
+  assert.deepEqual(selectDayItems(buckets, 'today', '2026-12-30', item => item.date), [archived]);
+  assert.deepEqual(selectDayItems(buckets, 'today', '', item => item.date), [current]);
+  assert.deepEqual(selectDayItems(buckets, 'archive', '2028-01-01', item => item.date), []);
 });

@@ -440,6 +440,8 @@ export interface RiskEvent {
 
 export interface WorkReport {
   id: string;
+  workDate?: string | null;
+  workNotes?: string | null;
   projectId: string;
   projectName: string;
   clientName: string;
@@ -484,6 +486,7 @@ export interface WorkReport {
   customerFeedback?: string | null;
   customerSignature?: string | null;
   technicianSignature?: string | null;
+  technicianSignedAt?: string | null;
   notes?: string | null;
   teamMembers?: { id?: string; name: string; role?: string; isManual?: boolean }[];
   photos: DocumentationPhoto[];

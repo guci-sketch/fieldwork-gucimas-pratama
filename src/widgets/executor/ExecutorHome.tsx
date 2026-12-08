@@ -111,6 +111,7 @@ import {
   formatTimeWib,
   formatWoCode,
   getDayBucket,
+  selectDayItems,
   getInitials,
   getServiceLabel,
   isSampleCompleteReport,
@@ -238,14 +239,16 @@ export const ExecutorHome: React.FC = () => {
   const [showNotifications, setShowNotifications] = useState(false);
 
   // Menu Tugas filters (3-Day Temporal Switcher + All fallback)
-  const TASK_DAY_ORDER = ['yesterday', 'today', 'tomorrow', 'all'] as const;
-  const [taskDayTab, setTaskDayTab] = useState<'yesterday' | 'today' | 'tomorrow' | 'all'>('today');
+  const TASK_DAY_ORDER = ['yesterday', 'today', 'tomorrow', 'archive', 'all'] as const;
+  const [taskDayTab, setTaskDayTab] = useState<'yesterday' | 'today' | 'tomorrow' | 'archive' | 'all'>('today');
+  const [taskDateFilter, setTaskDateFilter] = useState('');
   const [taskDayDir, setTaskDayDir] = useState<-1 | 0 | 1>(0);
   const [expandedJobIds, setExpandedJobIds] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
 
   const selectTaskDayTab = useCallback(
-    (nextTab: 'yesterday' | 'today' | 'tomorrow' | 'all') => {
+    (nextTab: 'yesterday' | 'today' | 'tomorrow' | 'archive' | 'all') => {
+      setTaskDateFilter('');
       setTaskDayTab(prev => {
         if (prev === nextTab) return prev;
         setTaskDayDir(getSegmentDirection(TASK_DAY_ORDER, prev, nextTab));
@@ -717,6 +720,7 @@ export const ExecutorHome: React.FC = () => {
       yesterday: [],
       today: [],
       tomorrow: [],
+      archive: [],
       other: [],
       all: [],
     };
@@ -725,30 +729,17 @@ export const ExecutorHome: React.FC = () => {
       const item = { project: proj, report: rep };
       map.all.push(item);
 
-      // Active WORKING jobs always show up under Hari Ini so they are never hidden
-      if (rep?.status === 'WORKING') {
-        map.today.push(item);
-        return;
-      }
-
-      const bucket = getDayBucket(proj.workDate || rep?.createdAt || proj.createdAt, ref);
+      const bucket = getDayBucket(proj.workDate || proj.nextServiceDate || rep?.createdAt || proj.createdAt, ref);
       map[bucket].push(item);
     });
     return map;
   }, [projects, reports]);
 
-  const hasOutsideThreeDayTasks = categorizedProjects.other.length > 0;
 
   // Filtered Projects for "Tugas" tab
   const filteredDayTasks = useMemo(() => {
     const source =
-      taskDayTab === 'all'
-        ? categorizedProjects.all
-        : taskDayTab === 'today'
-        ? categorizedProjects.today.length > 0
-          ? categorizedProjects.today
-          : categorizedProjects.all.filter(x => x.report?.status === 'READY' || x.report?.status === 'DRAFT')
-        : categorizedProjects[taskDayTab];
+      selectDayItems(categorizedProjects, taskDayTab, taskDateFilter, ({ project, report }) => project.workDate || project.nextServiceDate || report?.createdAt || project.createdAt);
 
     const q = searchQuery.trim().toLowerCase();
     if (!q) return source;
@@ -761,7 +752,7 @@ export const ExecutorHome: React.FC = () => {
         wo.includes(q)
       );
     });
-  }, [categorizedProjects, taskDayTab, searchQuery]);
+  }, [categorizedProjects, taskDayTab, taskDateFilter, searchQuery]);
 
   // Recent completed reports categorized by date for Beranda quick tracking
   const recentHistoryGroups = useMemo(() => {
@@ -1471,7 +1462,7 @@ export const ExecutorHome: React.FC = () => {
                   className="px-2 text-center cursor-pointer"
                 >
                   <strong className="block text-[18px] font-bold font-mono tabular-nums text-[var(--tl-text)] leading-none">
-                    {activeQueueJobs.length}
+                    {categorizedProjects.today.length}
                   </strong>
                   <span className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mt-1">
                     Hari Ini
@@ -1996,25 +1987,24 @@ export const ExecutorHome: React.FC = () => {
                   data-tour="jobs-day-tabs"
                   role="tablist"
                   aria-label="Filter Hari Tugas"
-                  className={`grid ${hasOutsideThreeDayTasks ? 'grid-cols-4' : 'grid-cols-3'} gap-1 p-1 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)]`}
+                  className="grid grid-cols-2 sm:grid-cols-5 gap-1 p-1 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)]"
                 >
                   {(
                     [
                       { id: 'yesterday', label: 'Kemarin', count: categorizedProjects.yesterday.length },
                       { id: 'today', label: 'Hari Ini', count: categorizedProjects.today.length },
-                      { id: 'tomorrow', label: 'Besok', count: categorizedProjects.tomorrow.length },
-                      ...(hasOutsideThreeDayTasks
-                        ? [{ id: 'all' as const, label: 'Semua', count: categorizedProjects.all.length }]
-                        : []),
+                      { id: 'tomorrow', label: 'Mendatang', count: categorizedProjects.tomorrow.length },
+                      { id: 'archive', label: 'Arsip', count: categorizedProjects.archive.length },
+                      { id: 'all', label: 'Semua', count: categorizedProjects.all.length },
                     ] as const
                   ).map(tab => {
-                    const active = taskDayTab === tab.id;
+                    const active = taskDayTab === tab.id && !taskDateFilter;
                     return (
                       <button
                         key={tab.id}
                         type="button"
                         role="tab"
-                        aria-selected={active}
+                        aria-selected={active && !taskDateFilter}
                         onClick={() => selectTaskDayTab(tab.id)}
                         className={`relative min-h-[38px] px-1.5 rounded-xl text-[12px] font-bold transition-colors duration-150 cursor-pointer flex items-center justify-center gap-1 select-none ${
                           active
@@ -2047,6 +2037,14 @@ export const ExecutorHome: React.FC = () => {
                   })}
                 </div>
               </LayoutGroup>
+
+              <div className="flex items-end gap-2">
+                <label className="flex-1 text-xs font-semibold text-[var(--tl-text-variant)]">
+                  Filter tanggal tugas
+                  <input type="date" aria-label="Filter tanggal tugas" value={taskDateFilter} onChange={e => setTaskDateFilter(e.target.value)} className="mt-1 block w-full h-11 px-3 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] text-[var(--tl-text)]" />
+                </label>
+                {taskDateFilter && <button type="button" onClick={() => setTaskDateFilter('')} className="h-11 px-3 rounded-xl bg-[var(--tl-low)] text-[var(--tl-primary)] text-xs font-bold">Hapus tanggal</button>}
+              </div>
 
               {/* Search Input */}
               <div data-tour="jobs-search" className="relative flex items-center">
@@ -2223,7 +2221,7 @@ export const ExecutorHome: React.FC = () => {
                         className="p-8 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-center space-y-2.5"
                       >
                         <p className="text-xs font-medium text-[var(--tl-text-variant)]">
-                          Tidak ada jadwal tugas pada pilihan hari ini.
+                          Tidak ada jadwal tugas yang sesuai dengan filter.
                         </p>
                         {taskDayTab !== 'all' && projects.length > 0 && (
                           <button
