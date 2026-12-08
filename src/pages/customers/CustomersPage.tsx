@@ -19,6 +19,7 @@ import * as XLSX from "xlsx";
 import { UploadCloud, Download, Plus, Send } from "lucide-react";
 import { getCustomerRecapPermission, setCustomerRecapPermission } from '@/shared/lib/permenkesRecapEngine';
 import { formatDate } from '@/shared/lib/utils';
+import { warrantyToTotalMonths } from '@/shared/lib/warrantyPricingEngine';
 import { LAYANAN_CONFIG } from '@/shared/lib/quotationConfig';
 import type { Quotation, ServiceType } from '@/entities/types';
 import { MapPicker } from '@/widgets/common/MapPicker';
@@ -31,7 +32,7 @@ interface ControlChecklist {
     hasilKontrol: "baik" | "perlu_tindak_lanjut" | "darurat";
 }
 interface WarrantyInfo {
-    quotationId: string; noSurat: string; garansiTahun: number; jenisGaransi?: string;
+    quotationId: string; noSurat: string; garansiTahun: number; garansiBulan: number; jenisGaransi?: string;
     dealAt: Date; expiredAt: Date; isActive: boolean; daysRemaining: number;
 }
 interface ServiceRecord {
@@ -885,7 +886,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                                                 ? <span className="font-bold text-emerald-600">{w.daysRemaining} hari lagi</span>
                                                 : <span className="text-slate-400">Kadaluarsa</span>}
                                         </div>
-                                        <p className="text-slate-600">{w.jenisGaransi ?? "Anti Rayap"} · {w.garansiTahun} tahun</p>
+                                        <p className="text-slate-600">{w.jenisGaransi ?? "Anti Rayap"} · {w.garansiBulan % 12 === 0 ? `${w.garansiBulan / 12} tahun` : `${w.garansiBulan} bulan`}</p>
                                         <p className="text-slate-400 mt-0.5">{formatDate(w.dealAt)} — {formatDate(w.expiredAt)}</p>
                                     </div>
                                 ))}
@@ -981,9 +982,7 @@ function ScheduleToTechnicianModal({
     const hasTermite = customer.jasaDigunakan.some(j => j.toLowerCase().includes("rayap")) ||
         customer.services.some(s => s.kategori === "AR");
     const todayStr = new Date().toISOString().slice(0, 10);
-    const defaultWarrantyMonths = customer.activeWarranty?.garansiTahun
-        ? customer.activeWarranty.garansiTahun * 12
-        : (customer.warranties[0]?.garansiTahun ? customer.warranties[0].garansiTahun * 12 : 0);
+    const defaultWarrantyMonths = customer.activeWarranty?.garansiBulan ?? customer.warranties[0]?.garansiBulan ?? 0;
     const fullAddr = customer.addressFull.filter(Boolean).join(", ") || customer.address || "";
     const latestCl = [...customer.checklists].sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())[0];
 
@@ -1996,13 +1995,14 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                 if (dealDate && (!c.lastServiceDate || dealDate > c.lastServiceDate)) {
                     c.lastServiceDate = dealDate;
                 }
-                if (q.garansiTahun && q.garansiTahun > 0 && dealDate) {
+                const warrantyMonths = warrantyToTotalMonths(q.garansiNilai ?? q.garansiTahun ?? 0, q.garansiUnit ?? "tahun");
+                if (warrantyMonths > 0 && dealDate && !Number.isNaN(dealDate.getTime())) {
                     const expiredAt = new Date(dealDate);
-                    expiredAt.setFullYear(expiredAt.getFullYear() + q.garansiTahun);
+                    expiredAt.setMonth(expiredAt.getMonth() + warrantyMonths);
                     const daysRemaining = Math.ceil((expiredAt.getTime() - now.getTime()) / 86400000);
                     const w: WarrantyInfo = {
                         quotationId: q.id, noSurat: q.noSurat,
-                        garansiTahun: q.garansiTahun, jenisGaransi: q.jenisGaransi,
+                        garansiTahun: warrantyMonths / 12, garansiBulan: warrantyMonths, jenisGaransi: q.jenisGaransi,
                         dealAt: dealDate, expiredAt,
                         isActive: daysRemaining > 0, daysRemaining: Math.max(0, daysRemaining),
                     };
@@ -2040,17 +2040,18 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
             const picName = matchingReports.find(r => r.customerName)?.customerName || undefined;
             const visitDate = p.work_date ? new Date(p.work_date) : p.created_at ? new Date(p.created_at) : new Date();
             const warrantyMonths = Number(p.warranty_months || 0);
-            const warrantyYears = warrantyMonths >= 12 ? Math.round(warrantyMonths / 12) : 0;
+            const warrantyYears = warrantyMonths / 12;
 
             let warrantyObj: WarrantyInfo | null = null;
             if (warrantyYears > 0 && matchingReports.some((r: any) => ["COMPLETED", "REVIEWED"].includes(r.status))) {
                 const expiredAt = new Date(visitDate);
-                expiredAt.setFullYear(expiredAt.getFullYear() + warrantyYears);
+                expiredAt.setMonth(expiredAt.getMonth() + warrantyMonths);
                 const daysRemaining = Math.ceil((expiredAt.getTime() - now.getTime()) / 86400000);
                 warrantyObj = {
                     quotationId: String(p.id),
                     noSurat: `LKP-${String(p.id).slice(0, 6).toUpperCase()}`,
                     garansiTahun: warrantyYears,
+                    garansiBulan: warrantyMonths,
                     jenisGaransi: isTermite ? "Garansi Anti Rayap" : "Garansi Layanan",
                     dealAt: visitDate,
                     expiredAt,
@@ -2262,7 +2263,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                 <div className="flex flex-wrap items-center gap-1.5">
                     {([
                         { id: "master", label: `Daftar & Lokasi Pelanggan (${totalCustomers})` },
-                        { id: "garansi", label: `Jadwal Kontrol & Garansi (${activeWarranties})` },
+                        { id: "garansi", label: "Jadwal Kontrol & Garansi" },
                     ] as const).map(t => (
                         <button
                             key={t.id}

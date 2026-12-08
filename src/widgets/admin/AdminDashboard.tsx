@@ -1227,7 +1227,7 @@ export const AdminDashboard: React.FC = () => {
                         {kpi.completedJobs}
                       </strong>
                       <small className="group-hover:text-[var(--text-secondary)] transition-colors duration-150">
-                        Tugas tuntas
+                        Tugas tuntas · 30 hari terakhir
                       </small>
                     </button>
 
@@ -1250,7 +1250,7 @@ export const AdminDashboard: React.FC = () => {
                         {kpi.flaggedJobs}
                       </strong>
                       <small className="group-hover:text-[var(--text-secondary)] transition-colors duration-150">
-                        Risiko / Di luar radius
+                        Risiko / Di luar radius · 30 hari terakhir
                       </small>
                     </button>
 
@@ -1276,7 +1276,7 @@ export const AdminDashboard: React.FC = () => {
                         {kpi.workingJobs}
                       </strong>
                       <small className="group-hover:text-[var(--text-secondary)] transition-colors duration-150">
-                        On-site aktif
+                        On-site aktif · 30 hari terakhir
                       </small>
                     </button>
 
