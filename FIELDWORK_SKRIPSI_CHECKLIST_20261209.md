@@ -7,6 +7,38 @@
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
+## Retest akun Teknisi dan patch dashboard — 9 Desember 2026
+
+Pengguna membuka sesi akun demo; identitas yang terlihat adalah Budi. Pemeriksaan berikut memakai data dummy yang sudah ada dan tidak membuat atau mengubah laporan.
+
+- [x] **HOME-RETEST-01 — PASS sampel:** `QA_FIELDWORK_RETEST_ASSIGN_20261209_02` (WO-5106) muncul sebagai Tugas Utama di beranda Budi. Di tab Hari Ini, rinciannya menunjukkan tanggal 9 Desember 2026 dan radius 100 meter. Dashboard Admin sebelumnya mencatat Budi sebagai pelaksana.
+- [x] **ARSIP-RETEST-01 — PASS sampel:** tab Arsip menampilkan tujuh tugas lama, termasuk WO-7117 yang sebelumnya keliru tampil sebagai tugas utama. Tidak semua tanggal setiap record diverifikasi.
+- [x] **FILTER-RETEST-01 — PASS sampel:** filter 9 Desember menampilkan dua tugas QA hari itu; 8 Desember menampilkan WO-9008; Hapus tanggal kembali ke tab Arsip dengan tujuh tugas.
+- [x] **LOGIN-TECH-01 — akses sesi pulih:** setelah pengguna membuka sesi, halaman Teknisi menampilkan Budi. Ini tidak membuktikan penyebab kegagalan shortcut sebelumnya ataupun bahwa shortcut telah diperbaiki.
+- [ ] **ASSIGN-OWNERSHIP-01 — perlu audit:** WO-3001 yang tercatat atas nama Admin tetap terlihat pada daftar Budi. Visibilitas saja tidak membuktikan akses tulis; aturan assignment dan RLS/direct Supabase perlu diuji bersama karena sistem menggunakan database bersama Guci-App.
+- [x] **DASH-REFRESH-01 — perbaikan lokal:** setelah penjadwalan berhasil dari halaman Pelanggan, dashboard diminta memuat ulang ringkasan dan laporan menggunakan mekanisme refresh yang ada. Ini untuk kasus penjadwalan tersebut, bukan sinkronisasi real-time seluruh perubahan. Build dan TypeScript lulus, 21 tes terarah lulus; efeknya pada website belum diretest.
+- [ ] **DASH-REFRESH-RETEST:** deploy patch baru, buat tugas sintetis, kembali ke Dashboard dan pastikan laporan dan jumlah berubah tanpa menekan Muat ulang data; ulangi saat jaringan gagal dan verifikasi pesan yang muncul.
+- [ ] **GPS/CHECKIN/CHECKOUT/REVIEW:** belum diuji end-to-end pada ponsel dengan GPS/kamera. Tugas tetap Siap. Uji lokasi dalam dan luar radius, selesaikan laporan, dan verifikasi antrean serta tindakan tinjauan Admin.
+- [ ] Perbaiki tujuh file tes lama yang gagal dimuat; hasil suite 206 lulus/7 file gagal dari pengujian sebelumnya belum diulang pada patch dashboard. 21 tes terarah tidak secara khusus menguji callback dashboard.
+
+---
+
+## Retest setelah deploy ulang — 9 Desember 2026
+
+Pengguna menyatakan ZIP perbaikan Admin–Teknisi telah di-deploy. Antarmuka baru yang terlihat sesuai dengan adanya pilihan teknisi; commit deployment tidak diverifikasi secara independen.
+
+- [x] **ASSIGN-RETEST-01 — PASS terbatas:** pada pelanggan sintetis QA, formulir menampilkan pilihan wajib teknisi aktif, termasuk Budi dan Joko. Memilih Budi dan membuat `QA_FIELDWORK_RETEST_ASSIGN_20261209_02` pada 9 Desember 2026 menghasilkan konfirmasi berhasil.
+- [x] **ASSIGN-RETEST-02 — PASS terbatas:** setelah menekan Muat ulang data di Dashboard Admin, tugas baru tampil berstatus Siap Dikerjakan dengan Budi sebagai teknisi. Ini memverifikasi assignment pada satu sampel di tampilan Admin; belum memverifikasi RLS atau akun Teknisi.
+- [ ] **DASH-REFRESH-01 — temuan baru:** setelah membuat tugas dan berpindah dari Pelanggan ke Dashboard, tampilan awal masih memuat daftar lama dan jumlah lama; setelah menekan Muat ulang data, tugas baru muncul dan jumlah bertambah. Kemungkinan cache data; penyebab belum dipastikan. Uji ulang lintas navigasi dan reload sebelum menyatakan regresi umum.
+- [ ] **LOGIN-TECH-01 — terhambat pada browser uji:** setelah keluar dari Admin, shortcut Teknisi diproses lalu kembali ke halaman login tanpa pesan yang terlihat; satu percobaan ulang memberikan hasil yang sama. Penyebab dan apakah terjadi pada perangkat lain belum diketahui. Tidak dilakukan perubahan akun atau kata sandi.
+- [ ] **HOME-RETEST-01:** prioritas beranda, detail, dan visibilitas tugas pada akun Budi belum diverifikasi karena kendala masuk tersebut. Perbaikan beranda belum dinyatakan lulus pada website.
+- [ ] **GPS/CHECKIN/CHECKOUT/REVIEW:** belum diverifikasi end-to-end pada perangkat fisik. Tidak ada laporan FLAGGED yang dibuat atau direview pada retest ini.
+- [ ] **BUG-PARTIAL-01:** perlakuan saat proyek berhasil tetapi pembuatan laporan gagal belum diuji dengan injeksi kegagalan database.
+
+Data uji `QA_FIELDWORK_RETEST_ASSIGN_20261209_02` masih tersimpan dalam database dummy yang digunakan bersama Guci-App. WO-3001 merupakan data lama yang terlanjur terdaftar atas nama Admin sebelum patch; jangan jadikan itu bukti assignment baru.
+
+---
+
 ## Pembaruan retest deployment — 9 Desember 2026
 
 Pengguna menyatakan patch GPS sebelumnya sudah di-deploy; identitas commit deployment belum diverifikasi secara independen. Pengujian menggunakan akun demo pada website dan database dummy yang digunakan bersama Guci-App. **Belum ada klaim seluruh alur lulus.**

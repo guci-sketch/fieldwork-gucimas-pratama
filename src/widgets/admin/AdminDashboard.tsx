@@ -3119,7 +3119,7 @@ export const AdminDashboard: React.FC = () => {
               )}
               {(activeTab === 'customers' || activeTab === 'kontrol-rayap') && (
                 <div data-app-tour="customers-workspace">
-                  <CustomersPage initialSubTab={activeTab === 'kontrol-rayap' ? 'garansi' : 'master'} />
+                  <CustomersPage initialSubTab={activeTab === 'kontrol-rayap' ? 'garansi' : 'master'} onTaskScheduled={() => void refreshSummaryAndReports()} />
                 </div>
               )}
               {(activeTab === 'order-tracking' || activeTab === 'cashflow' || activeTab === 'performa') && (

@@ -1657,7 +1657,7 @@ function ManualCustomerModal({
 
 export type CustomerHubTab = "master" | "garansi" | "analisis" | "pengaturan";
 
-export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: CustomerHubTab } = {}) {
+export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { initialSubTab?: CustomerHubTab; onTaskScheduled?: () => void } = {}) {
     const { user } = useAuthStore();
     const [hubTab, setHubTab] = useState<CustomerHubTab>(
         initialSubTab === "analisis" ? "master" : initialSubTab === "pengaturan" ? "garansi" : initialSubTab
@@ -2878,6 +2878,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                     onClose={() => setScheduleTarget(null)}
                     onScheduled={() => {
                         load();
+                        onTaskScheduled?.();
                     }}
                 />
             )}
