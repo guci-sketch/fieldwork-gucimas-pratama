@@ -109,3 +109,27 @@ test('explicit date filters all tasks regardless of selected tab and can be clea
   assert.deepEqual(selectDayItems(buckets, 'today', '', item => item.date), [current]);
   assert.deepEqual(selectDayItems(buckets, 'archive', '2028-01-01', item => item.date), []);
 });
+
+test('home prioritizes today, excludes stale ready tasks and keeps future work visible', async () => {
+  const { selectHomeSchedule } = await import('./techLiteUtils');
+  const ref = new Date(2026, 11, 9, 12);
+  const tasks = [
+    {id:'old', status:'READY', date:'2026-10-29', scheduledStartTime:'08:00'},
+    {id:'future', status:'READY', date:'2026-12-10', scheduledStartTime:'08:00'},
+    {id:'today-late', status:'READY', date:'2026-12-09', scheduledStartTime:'11:00'},
+    {id:'today-early', status:'READY', date:'2026-12-09', scheduledStartTime:'09:00'},
+  ];
+  const result = selectHomeSchedule(tasks, t => t.date, ref);
+  assert.equal(result.primary?.id, 'today-early');
+  assert.deepEqual(result.upcoming.map(t => t.id), ['today-late', 'future']);
+});
+test('home keeps an in-progress task resumable and does not call past tasks today', async () => {
+  const { selectHomeSchedule } = await import('./techLiteUtils');
+  const ref = new Date(2026, 11, 9, 12);
+  const tasks = [{id:'ongoing', status:'WORKING', date:'2026-10-29'}, {id:'today', status:'READY', date:'2026-12-09'}];
+  const result = selectHomeSchedule(tasks, t => t.date, ref);
+  assert.equal(result.primary?.id, 'ongoing');
+  assert.deepEqual(result.upcoming.map(t => t.id), ['today']);
+  const empty = selectHomeSchedule([{id:'stale', status:'READY', date:'2026-10-29'}], t => t.date, ref);
+  assert.equal(empty.primary, undefined);
+});

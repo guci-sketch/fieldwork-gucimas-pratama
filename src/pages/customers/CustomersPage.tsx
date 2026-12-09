@@ -26,7 +26,7 @@ import type { Quotation, ServiceType } from '@/entities/types';
 import { MapPicker } from '@/widgets/common/MapPicker';
 import { KontrolRayapPage } from './KontrolRayapPage';
 import { searchAddressSuggestions, type AddressSuggestion } from '@/shared/utils/geocoding';
-import { fetchMyProjects, createProject } from '@/shared/api/projects';
+import { fetchMyProjects, createProject, PartialProjectCreationError } from '@/shared/api/projects';
 
 interface ControlChecklist {
     id: string; tanggal: Date; teknisi: string; catatan: string;
@@ -1010,9 +1010,50 @@ function ScheduleToTechnicianModal({
     );
     const [saving, setSaving] = useState(false);
     const [err, setErr] = useState("");
+    const [partialFailure, setPartialFailure] = useState(false);
+    const [technicians, setTechnicians] = useState<Array<{ id: string; name: string }>>([]);
+    const [techniciansLoading, setTechniciansLoading] = useState(true);
+    const [techniciansError, setTechniciansError] = useState("");
+    const [technicianCompanyId, setTechnicianCompanyId] = useState<string | null>(null);
+    const [executorId, setExecutorId] = useState("");
+    const currentUser = useAuthStore(st => st.user);
+    const activeCompanyId = useAuthStore(st => st.activeCompanyId);
+    const companyId = currentUser?.role === "SUPERADMIN" || currentUser?.role === "MASTER_SUPER_ADMIN"
+        ? (activeCompanyId || currentUser?.companyId) : currentUser?.companyId;
+
+    useEffect(() => {
+        let active = true;
+        setTechnicians([]);
+        setTechnicianCompanyId(null);
+        setExecutorId("");
+        setTechniciansError("");
+        setTechniciansLoading(true);
+        if (!companyId) {
+            setTechniciansLoading(false);
+            setTechniciansError("Perusahaan belum dipilih.");
+            return () => { active = false; };
+        }
+        void (async () => {
+            const { data, error } = await supabase.from("users").select("id, name")
+                .eq("company_id", companyId).eq("role", "TEKNISI_LAPANGAN").eq("is_active", true).order("name");
+            if (!active) return;
+            if (error) setTechniciansError("Daftar teknisi tidak dapat dimuat. Periksa koneksi atau akses pengguna.");
+            else {
+                setTechnicians((data || []).map(user => ({ id: String(user.id), name: String(user.name || "Teknisi") })));
+                setTechnicianCompanyId(companyId);
+            }
+            setTechniciansLoading(false);
+        })();
+        return () => { active = false; };
+    }, [companyId]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (partialFailure) return;
+        if (technicianCompanyId !== companyId || !technicians.some(t => t.id === executorId)) {
+            setErr("Pilih teknisi aktif untuk penugasan.");
+            return;
+        }
         if (!projectName.trim() || !address.trim()) {
             setErr("Nama proyek dan alamat wajib diisi.");
             return;
@@ -1038,12 +1079,14 @@ function ScheduleToTechnicianModal({
                 contractType: "ONE_TIME",
                 warrantyMonths: defaultWarrantyMonths,
                 scheduledStartTime: startTime || "09:00",
+                executorId,
                 notes: notes.trim() || undefined,
             });
             alert(`Jadwal tugas untuk "${customer.name}" berhasil dikirim ke Daftar Tugas Teknisi (${workDate}).`);
             onScheduled();
             onClose();
         } catch (error) {
+            if (error instanceof PartialProjectCreationError) setPartialFailure(true);
             setErr(error instanceof Error ? error.message : "Gagal menjadwalkan ke teknisi.");
         } finally {
             setSaving(false);
@@ -1084,6 +1127,18 @@ function ScheduleToTechnicianModal({
                             className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                             required
                         />
+                    </div>
+
+                    <div>
+                        <label htmlFor="assigned-technician" className="block text-xs font-bold text-slate-700 mb-1">Teknisi Bertugas *</label>
+                        <select id="assigned-technician" value={executorId} onChange={e => setExecutorId(e.target.value)}
+                            disabled={techniciansLoading || partialFailure} required
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                            <option value="">{techniciansLoading ? "Memuat teknisi..." : "Pilih teknisi aktif"}</option>
+                            {technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                        </select>
+                        {techniciansError && <p role="alert" className="mt-1 text-xs text-red-700">{techniciansError}</p>}
+                        {!techniciansLoading && !techniciansError && technicians.length === 0 && <p className="mt-1 text-xs text-amber-700">Tidak ada teknisi aktif untuk perusahaan ini.</p>}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1200,7 +1255,7 @@ function ScheduleToTechnicianModal({
                         </button>
                         <button
                             type="submit"
-                            disabled={saving}
+                            disabled={saving || partialFailure || techniciansLoading || Boolean(techniciansError) || technicians.length === 0}
                             className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                         >
                             {saving ? <><Loader2 size={14} className="animate-spin" /> Menjadwalkan...</> : <><Send size={14} /> Kirim ke Teknisi</>}

@@ -1,6 +1,8 @@
 import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { ContractType, Project, ServiceType } from '@/entities/types';
+import { requireCreatedWorkReport } from './projectCreationOutcome';
+export { PartialProjectCreationError } from './projectCreationOutcome';
 
 export interface CreateProjectInput {
   projectName: string;
@@ -240,13 +242,10 @@ export async function createProject(input: CreateProjectInput): Promise<{ projec
     .select('id')
     .single();
 
-  if (wrErr) {
-    console.warn('[createProject] gagal membuat work_report otomatis:', wrErr.message);
-  }
-
+  const workReportId = requireCreatedWorkReport(projRow.id, wrRow, wrErr);
   return {
     project: mapDbProject(projRow),
-    workReportId: wrRow?.id || projRow.id,
+    workReportId,
   };
 }
 

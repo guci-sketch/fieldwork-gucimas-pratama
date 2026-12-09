@@ -1,12 +1,37 @@
-
 # Fieldwork Skripsi — Checklist Penyelesaian dan Bukti QA
 
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan:** BELUM SELESAI. Perbaikan terbaru masih lokal; belum di-deploy dan belum diuji end-to-end.
+**Status keseluruhan:** BELUM SELESAI. Pengguna menyatakan patch GPS sebelumnya sudah di-deploy. Patch penugasan dan beranda terbaru masih lokal; check-in, check-out, dan tinjauan end-to-end belum teruji. Lihat pembaruan retest di bagian teratas; bagian terdahulu adalah catatan saat dibuat.
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
+
+## Pembaruan retest deployment — 9 Desember 2026
+
+Pengguna menyatakan patch GPS sebelumnya sudah di-deploy; identitas commit deployment belum diverifikasi secara independen. Pengujian menggunakan akun demo pada website dan database dummy yang digunakan bersama Guci-App. **Belum ada klaim seluruh alur lulus.**
+
+### Hasil pengujian website
+
+- [x] **Admin membuat jadwal:** tugas sintetis `QA_FIELDWORK_E2E_20261209_CHECKIN_01`, WO-3001, untuk pelanggan QA yang sudah ada. Tanggal 9 Desember 2026 pukul 09.00, radius 100 m; website memberi konfirmasi berhasil. Data uji masih ada di database bersama, tidak dihapus otomatis.
+- [x] **Teknisi melihat tugas:** Budi melihat WO-3001 pada tab Hari Ini dengan tanggal dan radius yang sesuai.
+- [x] **GPS/kamera tidak tersedia:** saat membuka check-in, browser pengujian menampilkan kamera WebRTC tidak tersedia dan izin lokasi ditolak; tombol pengambilan foto tidak dapat dipakai, tidak terlihat fallback lokasi palsu. Setelah batal, tugas tetap `Siap`.
+- [x] **BUG-ASSIGN-01 — GAGAL pada deployment:** daftar Admin menampilkan Nadya Admin sebagai pelaksana WO-3001 walaupun formulir menyatakan tugas dikirim ke teknisi. Source menunjukkan pembuat dipakai sebagai default karena formulir belum memilih teknisi. Teknisi dapat melihat tugas tersebut; otorisasi tulis dan RLS belum dibuktikan.
+- [x] **BUG-HOME-01 — GAGAL pada deployment:** tugas lama WO-7117 tampil sebagai Tugas Utama, sedangkan WO-3001 yang dijadwalkan hari ini tampil pada Jadwal Berikutnya. Tab Hari Ini sendiri memuat WO-3001.
+- [ ] **Check-in sukses, check-out dan laporan FLAGGED:** BELUM DIUJI. Browser pengujian tidak menyediakan GPS/kamera. Belum ada bukti laporan masuk antrean tinjauan atau hasil review Admin.
+- [ ] **GPS fisik:** BELUM DIUJI untuk dalam, tepat pada batas, atau luar radius; izin ditolak pada browser hanya mencakup skenario negatif. Fake GPS tidak bisa dibuktikan atau diblokir sepenuhnya melalui browser web.
+
+### Perubahan source baru — belum di-deploy
+
+- [x] **BUG-ASSIGN-01:** formulir Jadwalkan ke Teknisi meminta pilihan teknisi aktif dari perusahaan terkait dan meneruskan identitas yang dipilih. Daftar aktif dan akses database aktual masih perlu retest pascadeploy; pemeriksaan frontend bukan pengganti RLS.
+- [x] **BUG-HOME-01:** beranda memprioritaskan pekerjaan berlangsung atau tugas hari ini dan menghindari tugas lama berstatus siap sebagai tugas utama; tugas mendatang tetap dapat ditampilkan. Detail jadwal memprioritaskan tanggal kerja.
+- [x] **BUG-PARTIAL-01 — temuan pembacaan source:** jika proyek berhasil dibuat tetapi laporan tugas gagal disimpan, sebelumnya aplikasi bisa mengembalikan hasil seolah sukses. Perubahan menampilkan kegagalan dan mencegah pengiriman ulang selama modal tetap terbuka. Penyimpanan belum atomik; proyek parsial dapat tetap ada dan perlu diperiksa sebelum retry.
+- [x] **Verifikasi lokal:** TypeScript (`npm run lint`) dan build lulus; build menghasilkan tiga warning bundler. Sebanyak 21 tes terarah lulus. Suite keseluruhan: 206 lulus dan 7 file gagal dimuat karena impor/modul lama (`database`, `full-menu`, `offline-camera`, `quotation`, `rbac`, `review-cms`, `risk-chemical`).
+- [ ] **Retest setelah deploy baru:** buat tugas sintetis baru, pilih Budi, periksa identitas pelaksana pada Admin dan Teknisi, serta urutan beranda dan tanggal. WO-3001 dibuat sebelum perbaikan dan tidak membuktikan assignment yang baru.
+- [ ] **Retest perangkat nyata:** jalankan check-in dan check-out dalam/luar radius dengan GPS dan kamera, lengkapi laporan dan tanda tangan, kemudian verifikasi status `FLAGGED`, antrean tinjauan Admin, review, serta persistensi setelah reload.
+- [ ] Uji kegagalan simpan dan retry dengan data terkontrol; audit RLS/ownership direct Supabase serta keselarasan dampaknya terhadap Guci-App. Jangan menganggap pengguna lain tidak dapat menulis hanya karena filter UI.
+
+---
 
 ## Keputusan yang diberikan pengguna
 

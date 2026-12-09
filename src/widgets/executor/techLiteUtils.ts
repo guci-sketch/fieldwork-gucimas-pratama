@@ -164,3 +164,17 @@ export function getTechSigStorageKey(reportId: string): string {
 export function getTechSigTimeStorageKey(reportId: string): string {
   return `fw_tech_sig_at_${reportId}`;
 }
+
+/** Show today's ready work first; keep older unfinished work in its date bucket. */
+export function selectHomeSchedule<T extends { id: string; status: string; scheduledStartTime?: string | null }>(
+  reports: T[], getDate: (report: T) => string | null | undefined, referenceDate: Date = new Date(),
+): { primary?: T; upcoming: T[] } {
+  const active = reports.filter(r => ['WORKING', 'READY', 'DRAFT'].includes(r.status));
+  const eligible = active.filter(r => ['today', 'tomorrow'].includes(getDayBucket(getDate(r), referenceDate)));
+  eligible.sort((a, b) => {
+    const dateOrder = (taskDateKey(getDate(a)) || '').localeCompare(taskDateKey(getDate(b)) || '');
+    return dateOrder || (a.scheduledStartTime || '').localeCompare(b.scheduledStartTime || '') || a.id.localeCompare(b.id);
+  });
+  const primary = active.find(r => r.status === 'WORKING') || eligible.find(r => getDayBucket(getDate(r), referenceDate) === 'today');
+  return { primary, upcoming: eligible.filter(r => r.id !== primary?.id) };
+}

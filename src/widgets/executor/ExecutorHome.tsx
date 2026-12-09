@@ -112,6 +112,7 @@ import {
   formatWoCode,
   getDayBucket,
   selectDayItems,
+  selectHomeSchedule,
   getInitials,
   getServiceLabel,
   isSampleCompleteReport,
@@ -709,9 +710,10 @@ export const ExecutorHome: React.FC = () => {
     activeQueueJobs[0] ||
     completedJobs[0];
 
-  // Primary card for Beranda (prefers active WORKING/READY job)
-  const homePrimaryTask: WorkReport | undefined = ongoingJob || readyJob || activeQueueJobs[0];
-  const upcomingHomeJobs = activeQueueJobs.filter(job => job.id !== homePrimaryTask?.id);
+  // Prioritise an ongoing job, then today's scheduled tasks. Archived work remains in the task list.
+  const projectDates = new Map(projects.map(project => [project.id, project.workDate || project.nextServiceDate]));
+  const homeDate = (job: WorkReport) => projectDates.get(job.projectId) || job.workDate || job.createdAt;
+  const { primary: homePrimaryTask, upcoming: upcomingHomeJobs } = selectHomeSchedule(activeQueueJobs, homeDate);
 
   // Classify projects into Kemarin / Hari Ini / Besok / Lainnya for Menu Tugas
   const categorizedProjects = useMemo(() => {
@@ -811,7 +813,7 @@ export const ExecutorHome: React.FC = () => {
         id: `notif-task-${job.id}`,
         category: 'task',
         title: job.status === 'WORKING' ? `Lanjutkan: ${job.projectName}` : `Tugas baru: ${job.projectName}`,
-        subtitle: `${job.clientName || 'Pelanggan'} · ${formatTimeWib(job.scheduledStartTime)}`,
+        subtitle: `${job.clientName || 'Pelanggan'} · ${formatShortDateId(homeDate(job))} · {formatTimeWib(job.scheduledStartTime)}`,
         timeLabel: job.status === 'WORKING' ? 'Aktif' : 'Hari ini',
         unread: true,
         onPress: () => {
@@ -1764,7 +1766,7 @@ export const ExecutorHome: React.FC = () => {
                     <CheckCircle2 size={22} />
                   </div>
                   <div>
-                    <h2 className="text-[14.5px] font-bold text-[var(--tl-text)]">Semua Tugas Hari Ini Selesai</h2>
+                    <h2 className="text-[14.5px] font-bold text-[var(--tl-text)]">Tidak Ada Tugas Aktif Hari Ini</h2>
                     <p className="text-[12px] text-[var(--tl-text-variant)] mt-1 leading-relaxed">
                       Buka menu Tugas untuk memeriksa jadwal lain atau tambahkan lokasi lapangan baru.
                     </p>
@@ -2260,7 +2262,7 @@ export const ExecutorHome: React.FC = () => {
             const serviceType = repObj?.serviceType || projObj?.serviceType || 'GENERAL_PEST_CONTROL';
             const lat = repObj?.projectLatitude ?? projObj?.latitude;
             const lng = repObj?.projectLongitude ?? projObj?.longitude;
-            const schedStr = `${formatShortDateId(repObj?.createdAt || projObj?.workDate || projObj?.createdAt)} · ${formatTimeWib(
+            const schedStr = `${formatShortDateId(projObj?.workDate || repObj?.workDate || projObj?.createdAt || repObj?.createdAt)} · ${formatTimeWib(
               repObj?.scheduledStartTime || projObj?.scheduledStartTime
             )}`;
 
