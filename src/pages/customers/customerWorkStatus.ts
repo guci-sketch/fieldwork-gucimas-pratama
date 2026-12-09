@@ -21,3 +21,13 @@ export function parseScheduleCoordinates(lat: string, lng: string): { latitude: 
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) return null;
   return { latitude, longitude };
 }
+
+/** Quotation status describes the sale; it is not proof that work was completed. */
+export function customerQuotationStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    draft: 'Draf Penawaran', pending: 'Menunggu Penawaran', approved: 'Penawaran Disetujui',
+    rejected: 'Penawaran Ditolak', sent_to_client: 'Penawaran Dikirim', deal: 'Penawaran Disepakati',
+    cancelled: 'Penawaran Dibatalkan',
+  };
+  return labels[status] || 'Status Penawaran Belum Diketahui';
+}

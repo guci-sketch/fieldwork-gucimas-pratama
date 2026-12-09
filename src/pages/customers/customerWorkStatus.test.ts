@@ -18,3 +18,10 @@ test('schedule coordinates are explicit or unanchored, never an invented locatio
     assert.equal(parseScheduleCoordinates(lat, lng), null);
   }
 });
+
+test('a quotation deal is not labelled as a completed field visit', async () => {
+  const { customerQuotationStatusLabel } = await import('./customerWorkStatus');
+  assert.equal(customerQuotationStatusLabel('deal'), 'Penawaran Disepakati');
+  assert.equal(customerQuotationStatusLabel('sent_to_client'), 'Penawaran Dikirim');
+  assert.equal(customerQuotationStatusLabel('unknown'), 'Status Penawaran Belum Diketahui');
+});

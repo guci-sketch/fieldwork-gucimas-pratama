@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { customerWorkStatus, parseScheduleCoordinates } from './customerWorkStatus';
+import { customerWorkStatus, customerQuotationStatusLabel, parseScheduleCoordinates } from './customerWorkStatus';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { Pagination } from '@/shared/ui/Pagination';
 import {
@@ -19,6 +19,7 @@ import * as XLSX from "xlsx";
 import { UploadCloud, Download, Plus, Send } from "lucide-react";
 import { getCustomerRecapPermission, setCustomerRecapPermission } from '@/shared/lib/permenkesRecapEngine';
 import { formatDate } from '@/shared/lib/utils';
+import { addCalendarMonths, readControlHistory } from "./monitoringData";
 import { warrantyToTotalMonths } from '@/shared/lib/warrantyPricingEngine';
 import { LAYANAN_CONFIG } from '@/shared/lib/quotationConfig';
 import type { Quotation, ServiceType } from '@/entities/types';
@@ -30,12 +31,14 @@ import { fetchMyProjects, createProject } from '@/shared/api/projects';
 interface ControlChecklist {
     id: string; tanggal: Date; teknisi: string; catatan: string;
     hasilKontrol: "baik" | "perlu_tindak_lanjut" | "darurat";
+    actionOnly?: boolean;
 }
 interface WarrantyInfo {
     quotationId: string; noSurat: string; garansiTahun: number; garansiBulan: number; jenisGaransi?: string;
     dealAt: Date; expiredAt: Date; isActive: boolean; daysRemaining: number;
 }
 interface ServiceRecord {
+    source: "quotation" | "project";
     noSurat: string; kategori: "AR" | "PCO"; jenisLayanan: string;
     tanggal: Date; status: string; marketingNama: string;
     garansiTahun?: number; jenisGaransi?: string;
@@ -886,7 +889,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                                                 ? <span className="font-bold text-emerald-600">{w.daysRemaining} hari lagi</span>
                                                 : <span className="text-slate-400">Kadaluarsa</span>}
                                         </div>
-                                        <p className="text-slate-600">{w.jenisGaransi ?? "Anti Rayap"} · {w.garansiBulan % 12 === 0 ? `${w.garansiBulan / 12} tahun` : `${w.garansiBulan} bulan`}</p>
+                                        <p className="text-slate-600">{w.jenisGaransi ?? "Garansi Layanan"} · {w.garansiBulan % 12 === 0 ? `${w.garansiBulan / 12} tahun` : `${w.garansiBulan} bulan`}</p>
                                         <p className="text-slate-400 mt-0.5">{formatDate(w.dealAt)} — {formatDate(w.expiredAt)}</p>
                                     </div>
                                 ))}
@@ -924,6 +927,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                                                 <span className="font-semibold text-slate-700">{formatDate(c.tanggal)}</span>
                                                 <span className="text-slate-400 text-[10px] shrink-0">{c.teknisi}</span>
                                             </div>
+                                            {c.actionOnly && <p className="text-amber-700 mt-0.5">Tindak lanjut tercatat — hasil kontrol belum ditetapkan</p>}
                                             {c.catatan && <p className="text-slate-500 mt-0.5">{c.catatan}</p>}
                                         </div>
                                     </div>
@@ -935,7 +939,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                     {/* Riwayat Kunjungan & Pelaporan Kerja */}
                     <div className="px-5 py-4">
                         <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-1">
-                            <FileText size={10} /> Riwayat Kunjungan &amp; Laporan Kerja
+                            <FileText size={10} /> Riwayat Penawaran &amp; Pekerjaan
                         </p>
                         <div className="space-y-2">
                             {customer.services.sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime()).map(s => (
@@ -945,13 +949,13 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                                             {s.noSurat}
                                         </code>
                                         <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${STATUS_COLOR[s.status] ?? "bg-slate-100 text-slate-500"}`}>
-                                            {STATUS_LABEL[s.status] ?? "Terdata"}
+                                            {s.source === "quotation" ? customerQuotationStatusLabel(s.status) : (STATUS_LABEL[s.status] ?? "Terdata")}
                                         </span>
                                     </div>
                                     <p className="text-xs text-slate-700 font-medium">{s.jenisLayanan}</p>
                                     <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                                         <span className="text-[10px] text-slate-400">{formatDate(s.tanggal)}</span>
-                                        <span className="text-[10px] text-slate-400">· Pelaksana: {s.marketingNama}</span>
+                                        <span className="text-[10px] text-slate-400">· {s.source === "quotation" ? "Marketing" : "Pelaksana"}: {s.marketingNama}</span>
                                         {s.garansiTahun && s.garansiTahun > 0 && (
                                             <span className="text-[10px] text-purple-600 font-semibold">
                                                 · Garansi {s.garansiTahun}thn ({s.jenisGaransi ?? "Anti Rayap"})
@@ -1933,14 +1937,11 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                 if (clErr || !clData || clData.length === 0) break;
                 for (const row of clData as any[]) {
                     const x = row.payload || {};
-                    const parsedDate = x.tanggal ? new Date(x.tanggal) : new Date(row.created_at || Date.now());
+                    const history = readControlHistory(x, row.created_at);
+                    if (!history.tanggal) continue;
                     allCl.push({
-                        id: String(row.id),
-                        customerId: String(x.customerId || ""),
-                        tanggal: Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate,
-                        teknisi: String(x.teknisi || "Tim Lapangan"),
-                        catatan: String(x.catatan || ""),
-                        hasilKontrol: (x.hasilKontrol as ControlChecklist["hasilKontrol"]) || "baik",
+                        id: String(row.id), customerId: String(x.customerId || ""),
+                        ...history, tanggal: history.tanggal,
                     });
                 }
                 if (clData.length < CL_PAGE_SIZE) break;
@@ -1983,7 +1984,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
 
             const jasa = LAYANAN_CONFIG[q.jenisLayanan]?.label.split("—")[1]?.trim() ?? q.jenisLayanan;
             c.services.push({
-                noSurat: q.noSurat, kategori: q.kategori,
+                source: "quotation", noSurat: q.noSurat, kategori: q.kategori,
                 jenisLayanan: jasa, tanggal: q.tanggal,
                 status: q.status, marketingNama: q.marketingNama,
                 garansiTahun: q.garansiTahun, jenisGaransi: q.jenisGaransi,
@@ -1997,12 +1998,11 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                 }
                 const warrantyMonths = warrantyToTotalMonths(q.garansiNilai ?? q.garansiTahun ?? 0, q.garansiUnit ?? "tahun");
                 if (warrantyMonths > 0 && dealDate && !Number.isNaN(dealDate.getTime())) {
-                    const expiredAt = new Date(dealDate);
-                    expiredAt.setMonth(expiredAt.getMonth() + warrantyMonths);
+                    const expiredAt = addCalendarMonths(dealDate, warrantyMonths);
                     const daysRemaining = Math.ceil((expiredAt.getTime() - now.getTime()) / 86400000);
                     const w: WarrantyInfo = {
                         quotationId: q.id, noSurat: q.noSurat,
-                        garansiTahun: warrantyMonths / 12, garansiBulan: warrantyMonths, jenisGaransi: q.jenisGaransi,
+                        garansiTahun: warrantyMonths / 12, garansiBulan: warrantyMonths, jenisGaransi: q.jenisGaransi || (q.kategori === "AR" ? "Anti Rayap" : "Garansi Layanan"),
                         dealAt: dealDate, expiredAt,
                         isActive: daysRemaining > 0, daysRemaining: Math.max(0, daysRemaining),
                     };
@@ -2044,8 +2044,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
 
             let warrantyObj: WarrantyInfo | null = null;
             if (warrantyYears > 0 && matchingReports.some((r: any) => ["COMPLETED", "REVIEWED"].includes(r.status))) {
-                const expiredAt = new Date(visitDate);
-                expiredAt.setMonth(expiredAt.getMonth() + warrantyMonths);
+                const expiredAt = addCalendarMonths(visitDate, warrantyMonths);
                 const daysRemaining = Math.ceil((expiredAt.getTime() - now.getTime()) / 86400000);
                 warrantyObj = {
                     quotationId: String(p.id),
@@ -2064,7 +2063,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                 const addr = String(p.address || "").trim();
                 const serviceEntries: ServiceRecord[] = matchingReports.length > 0
                     ? matchingReports.map((rep, idx) => ({
-                        noSurat: `LKP-${String(rep.id || p.id).slice(0, 6).toUpperCase()}-${idx + 1}`,
+                        source: "project", noSurat: `LKP-${String(rep.id || p.id).slice(0, 6).toUpperCase()}-${idx + 1}`,
                         kategori: rep.serviceType === "TERMITE_CONTROL" ? "AR" : "PCO",
                         jenisLayanan: rep.serviceType === "TERMITE_CONTROL" ? "Anti Rayap" : "Pest Control",
                         tanggal: rep.checkInAt ? new Date(rep.checkInAt) : visitDate,
@@ -2074,7 +2073,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                         jenisGaransi: isTermite ? "Anti Rayap" : undefined,
                     }))
                     : [{
-                        noSurat: `LKP-${String(p.id).slice(0, 6).toUpperCase()}`,
+                        source: "project", noSurat: `LKP-${String(p.id).slice(0, 6).toUpperCase()}`,
                         kategori: isTermite ? "AR" : "PCO",
                         jenisLayanan: svcLabel,
                         tanggal: visitDate,
@@ -2112,7 +2111,7 @@ export function CustomersPage({ initialSubTab = "master" }: { initialSubTab?: Cu
                 if (!existing.wa && customerPhone) existing.wa = customerPhone;
                 if (!existing.jasaDigunakan.includes(svcLabel)) existing.jasaDigunakan.push(svcLabel);
                 existing.services.push({
-                    noSurat: `LKP-${String(p.id).slice(0, 6).toUpperCase()}`,
+                    source: "project", noSurat: `LKP-${String(p.id).slice(0, 6).toUpperCase()}`,
                     kategori: isTermite ? "AR" : "PCO",
                     jenisLayanan: svcLabel,
                     tanggal: visitDate,

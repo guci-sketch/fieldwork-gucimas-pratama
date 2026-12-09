@@ -23,14 +23,16 @@ export interface WatermarkPayload {
 }
 
 export function formatWIBDate(date: Date): { dateStr: string; timeStr: string } {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value || '';
   const months = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'];
-  const day = String(date.getDate()).padStart(2, '0');
-  const month = months[date.getMonth()];
-  const year = date.getFullYear();
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  const seconds = String(date.getSeconds()).padStart(2, '0');
-  return { dateStr: `${day} ${month} ${year}`, timeStr: `${hours}:${minutes}:${seconds} WIB` };
+  return {
+    dateStr: `${value('day')} ${months[Number(value('month')) - 1]} ${value('year')}`,
+    timeStr: `${value('hour')}:${value('minute')}:${value('second')} WIB`,
+  };
 }
 
 /** Draws the base frame + tamper-evident overlay onto a fresh canvas sized to the source. */

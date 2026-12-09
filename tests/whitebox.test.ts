@@ -202,11 +202,11 @@ test('WB-06 [Mobile Virtual Keyboard & Viewport Invariants]', async (t) => {
 });
 
 test('WB-07 [Director Authorization & Chemical Profit Masking]', async (t) => {
-    await t.test('Direktur (SUPERADMIN / MASTER_SUPER_ADMIN / Tim Izumi & Ayling) diizinkan melihat keuntungan chemical', () => {
+    await t.test('Role direktur diizinkan melihat keuntungan, nama email tidak memberikan akses', () => {
         assert.equal(isDirectorUser({ role: 'SUPERADMIN', email: 'direktur@gucimaspratama.co.id' }), true);
         assert.equal(isDirectorUser({ role: 'MASTER_SUPER_ADMIN', email: 'lieziragroup@gmail.com' }), true);
-        assert.equal(isDirectorUser({ role: 'ADMIN', email: 'ayling.director@fieldwork.id' }), true);
-        assert.equal(isDirectorUser({ role: 'ADMIN', email: 'izumi.board@fieldwork.id' }), true);
+        assert.equal(isDirectorUser({ role: 'ADMIN', email: 'ayling.director@fieldwork.id' }), false);
+        assert.equal(isDirectorUser({ role: 'ADMIN', email: 'izumi.board@fieldwork.id' }), false);
     });
 
     await t.test('Staf Gudang (INVENTORY), Teknisi, dan Marketing DILARANG melihat estimasi keuntungan chemical', () => {

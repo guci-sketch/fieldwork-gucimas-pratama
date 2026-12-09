@@ -29,12 +29,9 @@ export function isAdminOrAbove(role?: UserRole | string | null): boolean {
     return role === 'SUPERADMIN' || role === 'ADMIN';
 }
 
-/** Khusus Direktur Perusahaan (SUPERADMIN / MASTER_SUPER_ADMIN / Tim Direksi Izumi & Ayling). */
+/** Tampilan direktur mengikuti role, bukan teks pada alamat email. */
 export function isDirectorUser(user?: { role?: string; email?: string } | null): boolean {
-    if (!user) return false;
-    if (user.role === 'SUPERADMIN' || user.role === 'MASTER_SUPER_ADMIN') return true;
-    if (user.email && /direktur|izumi|ayling|lieziragroup/i.test(user.email)) return true;
-    return false;
+    return user?.role === 'SUPERADMIN' || user?.role === 'MASTER_SUPER_ADMIN';
 }
 
 export function mapDbRole(role: unknown): UserRole {
