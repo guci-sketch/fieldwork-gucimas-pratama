@@ -9,10 +9,9 @@ export interface LatLng {
 export type Coordinates = LatLng;
 export const calculateHaversineDistance = calculateDistanceMeters;
 export function validateGeofence(userLocation: LatLng, projectLocation: LatLng, radiusMeters: number, accuracyMeters = 0) {
-  const distanceMeters = calculateDistanceMeters(userLocation, projectLocation);
-  const tolerance = Math.min(Math.max(0, accuracyMeters || 0), 35);
-  const effectiveRadius = radiusMeters + tolerance;
-  const isInside = distanceMeters <= effectiveRadius;
+  const exactDistance = calculatePreciseDistanceMeters(userLocation, projectLocation);
+  const distanceMeters = Math.round(exactDistance * 100) / 100;
+  const isInside = exactDistance <= radiusMeters;
   return {
     isInside,
     distanceMeters,
@@ -30,6 +29,13 @@ export function calculateDistanceMeters(
   c?: number,
   d?: number
 ): number {
+  return Math.round(calculatePreciseDistanceMeters(a, b, c, d));
+}
+
+/** Full precision for geofence classification, before rounding for display. */
+export function calculatePreciseDistanceMeters(
+  a: LatLng | number, b: LatLng | number, c?: number, d?: number
+): number {
   const lat1 = typeof a === "number" ? a : a.latitude;
   const lon1 = typeof a === "number" ? (b as number) : a.longitude;
   const lat2 = typeof a === "number" ? (c ?? 0) : (b as LatLng).latitude;
@@ -46,7 +52,7 @@ export function calculateDistanceMeters(
     Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
   const y = 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
 
-  return Math.round(R * y);
+  return R * y;
 }
 
 export function isLocationWithinRadius(
@@ -55,12 +61,8 @@ export function isLocationWithinRadius(
   radiusMeters: number,
   accuracyMeters = 0
 ): { isWithin: boolean; distance: number } {
-  const distance = calculateDistanceMeters(userLocation, projectLocation);
-  const tolerance = Math.min(Math.max(0, accuracyMeters || 0), 35);
-  return {
-    isWithin: distance <= (radiusMeters + tolerance),
-    distance,
-  };
+  const exact = calculatePreciseDistanceMeters(userLocation, projectLocation);
+  return { isWithin: exact <= radiusMeters, distance: Math.round(exact * 100) / 100 };
 }
 
 /**
@@ -77,13 +79,11 @@ export function isWithinRadius(
   accuracyMeters = 0
 ): boolean {
   if (typeof a === "number") {
-    const dist = calculateDistanceMeters(a, b as number, c, d ?? 0);
-    const tolerance = Math.min(Math.max(0, accuracyMeters || 0), 35);
-    return dist <= ((radiusMeters ?? 100) + tolerance);
+    const dist = calculatePreciseDistanceMeters(a, b as number, c, d ?? 0);
+    return dist <= (radiusMeters ?? 100);
   }
-  const dist = calculateDistanceMeters(a, b as LatLng);
-  const tolerance = Math.min(Math.max(0, accuracyMeters || (typeof d === "number" ? d : 0)), 35);
-  return dist <= (c + tolerance);
+  const dist = calculatePreciseDistanceMeters(a, b as LatLng);
+  return dist <= c;
 }
 
 /**

@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Camera, RefreshCw, X, Check, MapPin, ShieldCheck, AlertTriangle, Crosshair, Loader2 } from 'lucide-react';
 import { applyWatermarkToCanvas, canvasToJpegBlob } from '@/shared/utils/watermark';
-import { calculateDistanceMeters, formatDistance } from '@/shared/utils/geo';
+import { calculatePreciseDistanceMeters, formatDistance } from '@/shared/utils/geo';
 import { PhotoType } from '@/entities/types';
-import { MapPicker } from '../common/MapPicker';
+import { isUsableLocation } from '@/shared/utils/locationEvidence';
 
 interface CameraCaptureModalProps {
   photoType: PhotoType;
@@ -74,15 +74,15 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       if (watchId !== null) {
         navigator.geolocation.clearWatch(watchId);
       }
-      if (pos.coords.accuracy === 0) {
-        setGps({ status: 'denied', message: 'Sistem mendeteksi penggunaan Fake GPS / Lokasi Palsu. Mohon matikan aplikasi Fake GPS dan coba lagi.' });
+      if (!isUsableLocation(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy)) {
+        setGps({ status: 'denied', message: 'Perangkat tidak memberikan lokasi atau akurasi yang valid. Aktifkan GPS dan coba lagi.' });
         return;
       }
       setGps({
         status: 'ready',
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
-        accuracy: pos.coords.accuracy || 15,
+        accuracy: pos.coords.accuracy,
       });
     };
 
@@ -122,11 +122,11 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         console.warn('High accuracy GPS failed, falling back to low accuracy...', err);
         navigator.geolocation.getCurrentPosition(
           pos2 => {
-            if (pos2.coords.accuracy === 0) {
-              setGps({ status: 'denied', message: 'Sistem mendeteksi penggunaan Fake GPS / Lokasi Palsu. Mohon matikan aplikasi Fake GPS dan coba lagi.' });
+            if (!isUsableLocation(pos2.coords.latitude, pos2.coords.longitude, pos2.coords.accuracy)) {
+              setGps({ status: 'denied', message: 'Perangkat tidak memberikan lokasi atau akurasi yang valid. Aktifkan GPS dan coba lagi.' });
               return;
             }
-            setGps({ status: 'ready', latitude: pos2.coords.latitude, longitude: pos2.coords.longitude, accuracy: pos2.coords.accuracy || 50 });
+            setGps({ status: 'ready', latitude: pos2.coords.latitude, longitude: pos2.coords.longitude, accuracy: pos2.coords.accuracy });
           },
           err2 => setGps({ status: 'denied', message: err2.code === err2.PERMISSION_DENIED ? 'Izin lokasi ditolak. Aktifkan GPS peramban.' : 'Sinyal GPS lemah atau tidak tersedia. Pastikan fitur Lokasi HP menyala.' }),
           { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 }
@@ -146,9 +146,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         streamRef.current = null;
       }
       // Jeda singkat agar driver kamera mobile Android/iOS melepaskan hardware lock
-      const { promise: delayPromise, resolve: resolveDelay } = Promise.withResolvers<void>();
-      setTimeout(resolveDelay, 60);
-      await delayPromise;
+      await new Promise<void>(resolve => setTimeout(resolve, 60));
       if (cancelled) return;
 
       try {
@@ -218,13 +216,12 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   };
 
   const hasProjectAnchor = Boolean(projectLat && projectLng && !(projectLat === 0 && projectLng === 0));
-  const gpsTolerance = gps.status === 'ready' ? Math.min(Math.max(0, gps.accuracy), 35) : 0;
   const distance = gps.status === 'ready'
     ? (hasProjectAnchor
-        ? calculateDistanceMeters({ latitude: gps.latitude, longitude: gps.longitude }, { latitude: projectLat, longitude: projectLng })
+        ? calculatePreciseDistanceMeters({ latitude: gps.latitude, longitude: gps.longitude }, { latitude: projectLat, longitude: projectLng })
         : 0)
     : null;
-  const isWithinRadius = !hasProjectAnchor || (distance !== null && distance <= (projectRadius + gpsTolerance));
+  const isWithinRadius = !hasProjectAnchor || (distance !== null && distance <= projectRadius);
 
   const canCapture = camera.status === 'ready' && gps.status === 'ready';
 
@@ -232,26 +229,29 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (gps.status !== 'ready') {
+      setSubmitError('Lokasi perangkat belum tersedia. Aktifkan GPS dan coba lagi.');
+      return;
+    }
 
     setIsProcessing(true);
     setSubmitError(null);
     try {
       const img = new Image();
       const objectUrl = URL.createObjectURL(file);
-      const { promise: imgPromise, resolve: resolveImg, reject: rejectImg } = Promise.withResolvers<void>();
-      img.onload = () => resolveImg();
-      img.onerror = () => rejectImg(new Error('Gagal memuat file gambar dari kamera HP.'));
-      img.src = objectUrl;
-      await imgPromise;
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Gagal memuat file gambar dari kamera HP.'));
+        img.src = objectUrl;
+      });
 
-      const effectiveLat = gps.status === 'ready' ? gps.latitude : (hasProjectAnchor ? projectLat : -6.200000);
-      const effectiveLng = gps.status === 'ready' ? gps.longitude : (hasProjectAnchor ? projectLng : 106.816666);
-      const effectiveAccuracy = gps.status === 'ready' ? gps.accuracy : 15;
-      const effectiveDistance = gps.status === 'ready' && hasProjectAnchor
-        ? calculateDistanceMeters({ latitude: effectiveLat, longitude: effectiveLng }, { latitude: projectLat, longitude: projectLng })
+      const effectiveLat = gps.latitude;
+      const effectiveLng = gps.longitude;
+      const effectiveAccuracy = gps.accuracy;
+      const effectiveDistance = hasProjectAnchor
+        ? calculatePreciseDistanceMeters({ latitude: effectiveLat, longitude: effectiveLng }, { latitude: projectLat, longitude: projectLng })
         : 0;
-      const effectiveTolerance = Math.min(Math.max(0, effectiveAccuracy), 35);
-      const withinRad = !hasProjectAnchor || effectiveDistance <= (projectRadius + effectiveTolerance);
+      const withinRad = !hasProjectAnchor || effectiveDistance <= projectRadius;
 
       const canvas = applyWatermarkToCanvas(img, {
         projectName,
@@ -270,14 +270,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       setCapturedBlob(blob);
       setCapturedPreviewUrl(URL.createObjectURL(blob));
 
-      if (gps.status !== 'ready') {
-        setGps({
-          status: 'ready',
-          latitude: effectiveLat,
-          longitude: effectiveLng,
-          accuracy: effectiveAccuracy,
-        });
-      }
+
     } catch (err) {
       console.error('Gagal memproses foto kamera native:', err);
       setSubmitError('Gagal memproses foto dari kamera HP. Silakan coba lagi.');
@@ -452,11 +445,11 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                       </span>
                     ) : isWithinRadius ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-500/40 shrink-0">
-                        <ShieldCheck size={12} /> Valid ({formatDistance(distance!)})
+                        <ShieldCheck size={12} /> Valid ({distance! < 1000 ? `${distance!.toFixed(2)} m` : formatDistance(distance!)})
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-red-400 bg-red-950/80 px-2 py-0.5 rounded border border-red-500/40 shrink-0">
-                        <AlertTriangle size={12} /> Di Luar Radius ({formatDistance(distance!)})
+                        <AlertTriangle size={12} /> Di Luar Radius ({distance! < 1000 ? `${distance!.toFixed(2)} m` : formatDistance(distance!)})
                       </span>
                     ))}
                 </div>
@@ -465,7 +458,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                     <span>
                       {!hasProjectAnchor
                         ? 'Jangkar Lokasi Proyek Baru (Otomatis Dikunci saat Check-In)'
-                        : `Radius Proyek: ${projectRadius}m (Toleransi: +${Math.round(gpsTolerance)}m)`}
+                        : `Radius Proyek: ${projectRadius}m`}
                     </span>
                     <span className="flex items-center gap-1">
                       <span>Akurasi GPS: ±{Math.round(gps.accuracy)}m</span>
@@ -501,32 +494,15 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             )}
 
             {gps.status === 'denied' && (
-              <div className="absolute inset-0 z-50 flex flex-col bg-slate-950 p-4">
-                <div className="flex-1 rounded-xl overflow-hidden relative border border-slate-700">
-                  <MapPicker 
-                    latitude={hasProjectAnchor ? projectLat : -6.200000} 
-                    longitude={hasProjectAnchor ? projectLng : 106.816666} 
-                    onChange={(lat, lng) => {
-                      setGps({ status: 'ready', latitude: lat, longitude: lng, accuracy: 50 });
-                    }}
-                  />
-                  <div className="absolute top-0 inset-x-0 bg-gradient-to-b from-black/80 to-transparent p-4 z-[400] pointer-events-none">
-                    <h3 className="text-white font-bold text-sm flex items-center gap-2"><MapPin size={16} className="text-rose-400" /> Sinyal GPS Lemah</h3>
-                    <p className="text-slate-300 text-[10px] mt-1">Geser peta untuk menentukan posisi akurat Anda saat ini secara manual.</p>
+              <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 px-6 backdrop-blur-sm">
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-sm text-center shadow-2xl">
+                  <MapPin size={32} className="text-rose-400 mx-auto mb-4" />
+                  <h3 className="text-base font-bold text-white mb-2">Lokasi Tidak Tersedia</h3>
+                  <p className="text-xs text-slate-300 mb-6">{gps.message}</p>
+                  <div className="flex gap-3">
+                    <button type="button" onClick={onClose} className="flex-1 py-3 px-4 rounded-xl bg-slate-800 text-white font-semibold text-sm">Batal</button>
+                    <button type="button" onClick={requestGps} className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 text-white font-bold text-sm">Coba GPS Lagi</button>
                   </div>
-                </div>
-                <div className="pt-4 flex gap-3">
-                  <button onClick={onClose} className="py-3 px-4 rounded-xl bg-slate-800 text-white font-semibold text-sm transition-colors hover:bg-slate-700">
-                    Batal
-                  </button>
-                  <button 
-                    onClick={() => {
-                      setGps(prev => prev.status === 'ready' ? prev : { status: 'ready', latitude: projectLat, longitude: projectLng, accuracy: 50 });
-                    }} 
-                    className="flex-1 py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm transition-colors hover:bg-emerald-500 shadow-lg shadow-emerald-900/50 flex items-center justify-center gap-2"
-                  >
-                    <Check size={18} /> Konfirmasi Posisi
-                  </button>
                 </div>
               </div>
             )}

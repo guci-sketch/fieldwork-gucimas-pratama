@@ -1,6 +1,8 @@
 import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
-import { calculateDistanceMeters, isWithinRadius } from '@/shared/utils/geo';
+import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/geo';
+import { requireUsableLocation } from '@/shared/utils/locationEvidence';
+import { locationNeedsReview, reviewRequired } from '@/shared/utils/locationReview';
 import { syncCompanyProjectsAndReports } from './projects';
 import {
   ApplicationMethod,
@@ -332,6 +334,7 @@ export async function ensureWorkReportForProject(projectId: string): Promise<Wor
 }
 
 export async function checkIn(reportId: string, evidence: EvidencePayload): Promise<WorkReport> {
+  requireUsableLocation(evidence);
   const current = await fetchWorkReport(reportId);
   const st = useAuthStore.getState();
   const activeExecutorId = st.user?.role === 'TEKNISI_LAPANGAN' ? st.user.uid : (current.executorId || st.user?.uid);
@@ -348,8 +351,8 @@ export async function checkIn(reportId: string, evidence: EvidencePayload): Prom
 
   if (hasProjectAnchor) {
     dist = Math.round(
-      calculateDistanceMeters(evidence.latitude, evidence.longitude, current.projectLatitude, current.projectLongitude)
-    );
+      calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, current.projectLatitude, current.projectLongitude) * 100
+    ) / 100;
     valid = isWithinRadius(
       evidence.latitude,
       evidence.longitude,
@@ -364,7 +367,7 @@ export async function checkIn(reportId: string, evidence: EvidencePayload): Prom
     dist = 0;
     valid = true;
     if (current.projectId) {
-      await supabase
+      const { error: anchorError } = await supabase
         .from('projects')
         .update({
           latitude: evidence.latitude,
@@ -372,6 +375,7 @@ export async function checkIn(reportId: string, evidence: EvidencePayload): Prom
           updated_at: new Date().toISOString(),
         })
         .eq('id', current.projectId);
+      if (anchorError) throw new Error(`Gagal menyimpan titik lokasi proyek: ${anchorError.message}`);
     }
   }
 
@@ -439,6 +443,7 @@ export async function checkIn(reportId: string, evidence: EvidencePayload): Prom
 }
 
 export async function addProgressPhoto(reportId: string, evidence: EvidencePayload): Promise<WorkReport> {
+  requireUsableLocation(evidence);
   const current = await fetchWorkReport(reportId);
   const hasAnchor = Boolean(
     current.projectLatitude &&
@@ -449,8 +454,8 @@ export async function addProgressPhoto(reportId: string, evidence: EvidencePaylo
   const targetLng = hasAnchor ? current.projectLongitude : (current.checkInLongitude ?? evidence.longitude);
 
   const dist = Math.round(
-    calculateDistanceMeters(evidence.latitude, evidence.longitude, targetLat, targetLng)
-  );
+    calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, targetLat, targetLng) * 100
+  ) / 100;
   const valid = isWithinRadius(
     evidence.latitude,
     evidence.longitude,
@@ -481,6 +486,7 @@ export async function addProgressPhoto(reportId: string, evidence: EvidencePaylo
 }
 
 export async function checkOut(reportId: string, evidence: EvidencePayload): Promise<WorkReport> {
+  requireUsableLocation(evidence);
   const current = await fetchWorkReport(reportId);
   const hasAnchor = Boolean(
     current.projectLatitude &&
@@ -491,8 +497,8 @@ export async function checkOut(reportId: string, evidence: EvidencePayload): Pro
   const targetLng = hasAnchor ? current.projectLongitude : (current.checkInLongitude ?? evidence.longitude);
 
   const dist = Math.round(
-    calculateDistanceMeters(evidence.latitude, evidence.longitude, targetLat, targetLng)
-  );
+    calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, targetLat, targetLng) * 100
+  ) / 100;
   const valid = isWithinRadius(
     evidence.latitude,
     evidence.longitude,
@@ -510,11 +516,12 @@ export async function checkOut(reportId: string, evidence: EvidencePayload): Pro
   if (!current.checkInValid) riskScore += 30;
   if (!valid) riskScore += 30;
   if (!current.treatmentRecord) riskScore += 20;
+  const requiresLocationReview = locationNeedsReview(current.checkInValid, valid);
   const riskLevel: RiskLevel =
-    riskScore >= 60 ? 'HIGH_RISK' : riskScore >= 40 ? 'REVIEW' : riskScore >= 20 ? 'LOW_RISK' : 'NORMAL';
-  const nextStatus: WorkReportStatus = riskScore >= 40 ? 'FLAGGED' : 'COMPLETED';
+    riskScore >= 60 ? 'HIGH_RISK' : riskScore >= 40 || requiresLocationReview ? 'REVIEW' : riskScore >= 20 ? 'LOW_RISK' : 'NORMAL';
+  const nextStatus: WorkReportStatus = reviewRequired(riskScore >= 40, current.checkInValid, valid) ? 'FLAGGED' : 'COMPLETED';
 
-  await supabase.from('documentation_photos').insert({
+  const { error: checkOutPhotoError } = await supabase.from('documentation_photos').insert({
     work_report_id: reportId,
     photo_type: 'CHECK_OUT',
     photo_tag: evidence.photoTag ?? 'AFTER',
@@ -527,6 +534,7 @@ export async function checkOut(reportId: string, evidence: EvidencePayload): Pro
     captured_at: nowIso,
     metadata: { projectName: current.projectName, executorName: current.executorName },
   });
+  if (checkOutPhotoError) throw new Error(`Gagal menyimpan foto check-out: ${checkOutPhotoError.message}`);
 
   const updatePayload: Record<string, any> = {
     status: nextStatus,

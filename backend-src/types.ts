@@ -94,6 +94,8 @@ export interface RiskEvaluationInput {
   checkOutLongitude?: number | null;
   checkInDistance?: number | null;
   checkOutDistance?: number | null;
+  checkInValid?: boolean | null;
+  checkOutValid?: boolean | null;
   projectRadius: number;
   photos: { photoType: PhotoType }[];
   serviceType: ServiceType;

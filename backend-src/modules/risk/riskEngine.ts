@@ -77,8 +77,8 @@ export function evaluateWorkReportRisk(
   }
 
   // 2. Outside project radius
-  const checkInOutside = (report.checkInDistance ?? 0) > report.projectRadius;
-  const checkOutOutside = (report.checkOutDistance ?? 0) > report.projectRadius;
+  const checkInOutside = report.checkInValid === false || (report.checkInDistance ?? 0) > report.projectRadius;
+  const checkOutOutside = report.checkOutValid === false || (report.checkOutDistance ?? 0) > report.projectRadius;
   if (checkInOutside || checkOutOutside) {
     score += config.outsideRadiusPoints;
     const maxDist = Math.max(report.checkInDistance ?? 0, report.checkOutDistance ?? 0);

@@ -1,3 +1,4 @@
+import { reviewRequired } from '../../../src/shared/utils/locationReview.js';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -421,6 +422,8 @@ workReportRouter.post(
             checkOutLongitude: parsed.data.longitude,
             checkInDistance: report.check_in_distance,
             checkOutDistance: geo.distance,
+            checkInValid: report.check_in_valid,
+            checkOutValid: geo.isWithin,
             projectRadius: report.project_radius,
             photos: photos.rows.map((p: { photo_type: string }) => ({ photoType: p.photo_type as any })),
             serviceType: report.service_type,
@@ -428,7 +431,7 @@ workReportRouter.post(
           },
           config
         );
-        const status: 'FLAGGED' | 'COMPLETED' = ev.isFlagged ? 'FLAGGED' : 'COMPLETED';
+        const status: 'FLAGGED' | 'COMPLETED' = reviewRequired(ev.isFlagged, report.check_in_valid, geo.isWithin) ? 'FLAGGED' : 'COMPLETED';
 
         await client.query('update work_reports set status = $1, risk_score = $2, risk_level = $3 where id = $4', [
           status, ev.score, ev.level, report.id,
@@ -457,7 +460,7 @@ workReportRouter.post(
       `Check-out selesai. Durasi ${Math.round(durationSeconds / 60)} menit. Status: ${finalStatus} (risk ${evaluation.score}).` +
         (offline ? ` Aksi offline disinkronkan (waktu perangkat ${eventAt.toISOString()}, diterima server ${serverNow.toISOString()}).` : '')
     );
-    if (evaluation.isFlagged) {
+    if (finalStatus === 'FLAGGED') {
       await logAction(req.user!, 'FLAG_REPORT', 'work_report', report.id, `Anomali terdeteksi: ${evaluation.events.map(e => e.title).join(', ')}.`);
     }
 

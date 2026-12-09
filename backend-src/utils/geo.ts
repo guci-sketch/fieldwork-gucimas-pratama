@@ -5,6 +5,10 @@ export interface LatLng {
 
 /** Great-circle distance in meters between two coordinates (Haversine formula). */
 export function calculateDistanceMeters(a: LatLng, b: LatLng): number {
+  return Math.round(calculatePreciseDistanceMeters(a, b));
+}
+
+export function calculatePreciseDistanceMeters(a: LatLng, b: LatLng): number {
   const R = 6371e3;
   const φ1 = (a.latitude * Math.PI) / 180;
   const φ2 = (b.latitude * Math.PI) / 180;
@@ -14,13 +18,12 @@ export function calculateDistanceMeters(a: LatLng, b: LatLng): number {
   const s =
     Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
   const c = 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
-  return Math.round(R * c);
+  return R * c;
 }
 
 export function isWithinRadius(user: LatLng, project: LatLng, radiusMeters: number, accuracyMeters = 0) {
-  const distance = calculateDistanceMeters(user, project);
-  const tolerance = Math.min(Math.max(0, accuracyMeters || 0), 35);
-  return { isWithin: distance <= (radiusMeters + tolerance), distance };
+  const exact = calculatePreciseDistanceMeters(user, project);
+  return { isWithin: exact <= radiusMeters, distance: Math.round(exact * 100) / 100 };
 }
 
 /**

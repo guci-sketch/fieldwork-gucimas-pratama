@@ -413,22 +413,22 @@ test('WB-13 [Invite Token Server-Side Registration & OTP Expired Protection]', a
     });
 });
 
-test('WB-14 [Mobile Camera Fallback, Visual Viewport & Geofence Accuracy Compensation]', async (t) => {
+test('WB-14 [Mobile Camera Fallback, Visual Viewport & Strict Geofence]', async (t) => {
     const CENTER = { latitude: -6.314643, longitude: 106.716157 };
 
-    await t.test('Kompensasi akurasi GPS: Jarak 115m dengan akurasi device ±25m dalam batas radius 100m -> Valid', () => {
-        // Jarak ~115m (di luar 100m nominal, tapi masuk dalam toleransi GPS 100m + 25m = 125m)
+    await t.test('Jarak 115m tetap di luar radius 100m meskipun akurasi GPS ±25m', () => {
+        // Akurasi GPS tidak memperlebar radius klasifikasi.
         const pointNear = { latitude: -6.315680, longitude: 106.716157 };
         const resWithAccuracy = validateGeofence(pointNear, CENTER, 100, 25);
-        assert.equal(resWithAccuracy.isInside, true);
+        assert.equal(resWithAccuracy.isInside, false);
 
         // Tanpa akurasi (0m), jarak 115m tetap di luar radius 100m
         const resNoAccuracy = validateGeofence(pointNear, CENTER, 100, 0);
         assert.equal(resNoAccuracy.isInside, false);
     });
 
-    await t.test('Batas atas toleransi GPS dibatasi maksimal 35m untuk mencegah bypass geofence', () => {
-        // Jarak ~145m dengan klaim akurasi buruk ±100m tetap ditolak karena batas maksimal toleransi 35m (100m + 35m = 135m < 145m)
+    await t.test('Akurasi GPS yang buruk tidak memperbesar radius', () => {
+        // Jarak ~145m tetap di luar radius walaupun akurasi GPS ±100m.
         const pointFar = { latitude: -6.315950, longitude: 106.716157 };
         const resCapped = validateGeofence(pointFar, CENTER, 100, 100);
         assert.equal(resCapped.isInside, false);
