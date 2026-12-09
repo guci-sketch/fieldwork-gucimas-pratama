@@ -367,22 +367,23 @@ export async function checkIn(reportId: string, evidence: EvidencePayload): Prom
     dist = 0;
     valid = true;
     if (current.projectId) {
-      const { error: anchorError } = await supabase
+      const { data: anchorRow, error: anchorError } = await supabase
         .from('projects')
         .update({
           latitude: evidence.latitude,
           longitude: evidence.longitude,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', current.projectId);
+        .eq('id', current.projectId).select('id').maybeSingle();
       if (anchorError) throw new Error(`Gagal menyimpan titik lokasi proyek: ${anchorError.message}`);
+      if (!anchorRow) throw new Error('Titik lokasi proyek tidak tersimpan. Periksa akses proyek dan coba lagi.');
     }
   }
 
   const nowIso = evidence.capturedAt || new Date().toISOString();
   const dataUrl = await compressBlobToDataUrl(evidence.photoBlob);
 
-  const { error: upErr } = await supabase
+  const { data: checkedInRow, error: upErr } = await supabase
     .from('work_reports')
     .update({
       executor_id: activeExecutorId,
@@ -396,15 +397,16 @@ export async function checkIn(reportId: string, evidence: EvidencePayload): Prom
       notes: evidence.notes || current.notes,
       updated_at: new Date().toISOString(),
     })
-    .eq('id', reportId);
+    .eq('id', reportId).select('id').maybeSingle();
 
   if (upErr) throw new Error(upErr.message);
+  if (!checkedInRow) throw new Error('Check-in tidak tersimpan. Periksa akses tugas dan coba lagi.');
 
   // Cegah duplikasi foto CHECK_IN (CIN) beruntun pada laporan kerja yang sama
   const existingCheckInPhotos = current.photos.filter(p => p.photoType === 'CHECK_IN');
   if (existingCheckInPhotos.length > 0) {
     const primaryCinId = existingCheckInPhotos[0].id;
-    await supabase
+    const { error: photoUpdateError } = await supabase
       .from('documentation_photos')
       .update({
         storage_path: dataUrl,
@@ -417,6 +419,7 @@ export async function checkIn(reportId: string, evidence: EvidencePayload): Prom
         metadata: { projectName: current.projectName, executorName: st.user?.name || current.executorName },
       })
       .eq('id', primaryCinId);
+    if (photoUpdateError) throw new Error(`Gagal menyimpan foto check-in: ${photoUpdateError.message}`);
 
     if (existingCheckInPhotos.length > 1) {
       const duplicateIds = existingCheckInPhotos.slice(1).map(p => p.id);
@@ -562,20 +565,22 @@ export async function checkOut(reportId: string, evidence: EvidencePayload): Pro
       : current.technicianSignedAt;
   }
 
-  let { error: upErr } = await supabase
+  let { data: checkedOutRow, error: upErr } = await supabase
     .from('work_reports')
     .update(updatePayload)
-    .eq('id', reportId);
+    .eq('id', reportId).select('id').maybeSingle();
 
   // Fallback aman apabila kolom migrasi 07 (technician_signature) belum dijalankan pada instance lama
   if (upErr && String(upErr.message || '').includes('technician_sign')) {
     delete updatePayload.technician_signature;
     delete updatePayload.technician_signed_at;
-    const retry = await supabase.from('work_reports').update(updatePayload).eq('id', reportId);
+    const retry = await supabase.from('work_reports').update(updatePayload).eq('id', reportId).select('id').maybeSingle();
     upErr = retry.error;
+    checkedOutRow = retry.data;
   }
 
   if (upErr) throw new Error(upErr.message);
+  if (!checkedOutRow) throw new Error('Check-out tidak tersimpan. Periksa akses tugas dan coba lagi.');
   return fetchWorkReport(reportId);
 }
 
@@ -614,11 +619,12 @@ export async function submitTreatment(reportId: string, input: TreatmentInput): 
 }
 
 export async function updateWorkReportTeam(reportId: string, teamMembers: TeamMemberEntry[]): Promise<WorkReport> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('work_reports')
     .update({ team_members: teamMembers, updated_at: new Date().toISOString() })
-    .eq('id', reportId);
+    .eq('id', reportId).select('id').maybeSingle();
   if (error) throw new Error(error.message);
+  if (!data) throw new Error('Tim belum tersimpan. Periksa akses tugas.');
   return fetchWorkReport(reportId);
 }
 

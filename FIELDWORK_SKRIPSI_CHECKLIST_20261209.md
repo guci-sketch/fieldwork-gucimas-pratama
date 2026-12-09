@@ -7,6 +7,49 @@
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
+## Audit akses dan simulasi jaringan — 9 Desember 2026
+
+Cakupan: pembacaan source paket yang dinyatakan sudah di-deploy, pengujian fungsi lokal dengan input dan kegagalan tersimulasi, serta inspeksi skrip setup di repo. **Bukan** pengujian jaringan perangkat nyata atau verifikasi RLS project live. Project Supabase Fieldwork berada pada akun lain dan tidak tersedia pada koneksi yang ditemukan.
+
+### Temuan dan perbaikan source baru (belum di-deploy)
+
+- [x] **OFFLINE-GPS-01:** sebelumnya preview lokal check-in/out selalu menandai lokasi valid dan check-out COMPLETED meskipun di luar radius. Source diperbaiki agar menghitung Haversine, menyimpan jarak dan klasifikasi, serta menandai FLAGGED jika salah satu lokasi di luar radius. Tes lokal check-in luar/check-out dalam dan sebaliknya PASS; keputusan lokal masih perlu dicocokkan setelah replay server.
+- [x] **SIGNATURE-01:** tanda tangan teknisi dari worksheet tidak diteruskan ke payload check-out dan antrean offline sebelumnya tidak menyimpan tanda tangan teknisi. Source sekarang meneruskan dan menyimpan keduanya; tes serialisasi/replay lokal lulus. IndexedDB browser nyata dan persisten di database belum diuji. Fallback kompatibilitas tanpa kolom migrasi tanda tangan masih dapat menyelesaikan laporan tanpa kolom tersebut; perlu audit deployment aktual.
+- [x] **SYNC-RETRY-01:** timestamp sinkronisasi sebelumnya diset sebelum hasil diketahui dan beberapa error query dianggap data kosong. Source kini menghentikan sinkronisasi saat query/insert melaporkan error, hanya memberi throttle setelah sukses, memisahkan perusahaan/akun, dan menunggu sinkronisasi paralel yang sama. Tes lokal gagal-jaringan/retry dan concurrent PASS; belum diuji terhadap jaringan/Supabase live.
+- [x] **WRITE-ZERO-01:** operasi check-in/check-out, penentuan anchor dan update tim sekarang memeriksa apakah ada row terupdate; kegagalan update foto check-in tidak lagi diabaikan. Perubahan UI tim baru ditampilkan setelah update berhasil, dengan pesan gagal. Ini bukan kontrol keamanan di server.
+- [ ] **ATOMIC-01:** check-in status dan foto, dan check-out foto dan status, masih ditulis terpisah. Respons hilang atau update selanjutnya gagal dapat meninggalkan data parsial atau foto duplikat saat retry. Idempotensi dan transaksi database belum diperbaiki.
+- [ ] **OFFLINE-E2E-01:** uji ponsel + GPS/kamera pada koneksi mati, antrean tersimpan setelah reload, kedua tanda tangan, reconnect/replay, status server dan tinjauan Admin; termasuk kegagalan IndexedDB, auth kedaluwarsa, dan respons yang hilang setelah server menyimpan. Tes unit tidak membuktikan alur ini.
+
+### Audit tugas dan RLS
+
+- [x] Source `fetchMyWorkReports` membaca laporan satu perusahaan dan memprioritaskan executor sendiri tanpa menyembunyikan yang lain; `checkIn` menyetel `executor_id` ke teknisi yang melakukan aksi. Pada uji sebelumnya Budi melihat WO-3001 yang pada Admin tertera milik Nadya. Ini bukti visibilitas UI, bukan bukti bahwa update lintas pengguna diizinkan pada RLS live.
+- [x] Skrip `supabase/guci_emas_full_database_setup.sql` di repo memiliki policy SELECT/INSERT/UPDATE project dan work report berbasis perusahaan/superadmin, dan policy turunan foto/treatment berbasis perusahaan. Jika policy yang sama benar-benar aktif dan grants memungkinkan, cakupannya tidak membatasi executor per tugas; keberadaan skrip bukan bukti policy live. Lihat seluruh policy: permissive dapat digabung OR. [Dokumentasi RLS Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security).
+- [ ] **RLS-LIVE-01:** jalankan `FIELDWORK_RLS_DIAGNOSTIC_READONLY_20261209.sql` pada project yang benar dan kirim seluruh output lima query. Tidak meminta token, password, atau informasi pelanggan. Script hanya membaca metadata dan belum diverifikasi pada project live.
+- [ ] **ASSIGN-MODEL-01:** tentukan dan uji aturan executor utama, anggota tim, tugas SPK lama/admin, hak Admin/divisi lain Guci-App, serta ownership foto/treatment sebelum menerapkan RLS baru. Filter frontend tidak mengamankan akses langsung. Periksa juga hak kolom sensitif users dan fungsi SECURITY DEFINER.
+- [ ] Uji akun dummy A/B: SELECT/UPDATE laporan dan foto milik sendiri/lain, lintas perusahaan, perubahan executor/role, dan status terdampak. Lakukan pada database uji yang memang dipakai bersama setelah memastikan data dummy dan tanpa perubahan policy destruktif.
+
+### Verifikasi lokal
+
+- [x] `npm run lint` PASS; `npm run build` PASS dengan tiga warning bundler.
+- [x] Suite luas: **210 tes PASS, 7 file lama FAIL dimuat**: `database`, `full-menu`, `offline-camera`, `quotation`, `rbac`, `review-cms`, `risk-chemical`. Ada tes lokal baru untuk sinkronisasi dan signature; tujuh kegagalan belum diperbaiki.
+- [ ] Deploy paket source baru, lalu uji langsung; tidak ada perubahan database dilakukan dan tidak ada bukti perangkat fisik pada revisi ini.
+
+---
+
+## Retest dashboard setelah deployment — 9 Desember 2026
+
+Pengguna menyatakan `FIELDWORK_FIX_DASHBOARD_RETEST_20261209.zip` telah di-deploy; commit atau identitas build tidak diverifikasi secara independen.
+
+- [x] **DASH-REFRESH-RETEST — PASS sampel:** pada sesi Admin, sebelum membuat tugas kartu Siap Dikerjakan menunjukkan 9. Melalui Pelanggan sintetis `QA_KEI_FIELDWORK_RUN20261208_001`, dibuat tugas `QA_DASHBOARD_REFRESH_20261209_03` untuk Budi pada 9 Desember 2026. Aplikasi mengonfirmasi penjadwalan berhasil. Setelah kembali ke Dashboard **tanpa menekan tombol Muat ulang data**, kartu menunjukkan 10 dan tabel memuat tugas baru atas nama Budi dengan status Siap Dikerjakan.
+- [ ] **DASH-REFRESH-ERROR:** perilaku saat jaringan atau permintaan ringkasan/laporan gagal belum diuji. Pengujian ini tidak membuktikan sinkronisasi real-time untuk perubahan dari sesi atau aplikasi lain.
+- [ ] **GPS/CHECKIN/CHECKOUT/REVIEW:** uji perangkat fisik dan alur laporan FLAGGED sampai tinjauan Admin tetap belum dilakukan pada retest ini.
+- [ ] **ASSIGN-OWNERSHIP-01:** visibilitas WO-3001 pada akun Teknisi ketika ditampilkan atas nama Admin tetap perlu audit assignment dan RLS; belum dibuktikan adanya akses tulis tidak sah.
+- [ ] Tujuh file tes lama yang gagal dimuat masih perlu diperbaiki dan diulang secara bermakna; tidak dijalankan ulang pada retest browser ini.
+
+Tugas sintetis `QA_DASHBOARD_REFRESH_20261209_03` masih berada dalam database dummy bersama Guci-App. Tidak ada pembersihan otomatis.
+
+---
+
 ## Retest akun Teknisi dan patch dashboard — 9 Desember 2026
 
 Pengguna membuka sesi akun demo; identitas yang terlihat adalah Budi. Pemeriksaan berikut memakai data dummy yang sudah ada dan tidak membuat atau mengubah laporan.

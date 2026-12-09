@@ -7,6 +7,7 @@
 import { checkIn, addProgressPhoto, checkOut, submitTreatment, EvidencePayload, TreatmentInput } from '@/shared/api/workReports';
 import { ApiError } from '@/shared/api/client';
 import { postLocation } from '@/shared/api/location';
+import { replayEvidence, storeEvidence } from './offlineEvidence';
 
 export type QueuedAction = 'CHECK_IN' | 'PROGRESS' | 'CHECK_OUT' | 'TREATMENT' | 'GPS';
 
@@ -25,6 +26,7 @@ interface QueuedItem {
   customerPhone?: string;
   customerFeedback?: string;
   customerSignature?: string;
+  technicianSignature?: string;
   // Treatment-specific
   treatmentInput?: TreatmentInput;
   queuedAt: string;
@@ -104,16 +106,7 @@ export async function enqueue(action: QueuedAction, reportId: string, evidence: 
     id: crypto.randomUUID(),
     action,
     reportId,
-    photoBlob: evidence.photoBlob,
-    latitude: evidence.latitude,
-    longitude: evidence.longitude,
-    accuracy: evidence.accuracy,
-    photoTag: evidence.photoTag,
-    notes: evidence.notes,
-    customerName: evidence.customerName,
-    customerPhone: evidence.customerPhone,
-    customerFeedback: evidence.customerFeedback,
-    customerSignature: evidence.customerSignature,
+    ...storeEvidence(evidence),
     queuedAt: new Date().toISOString(),
   };
   await idbPut(db, item);
@@ -156,7 +149,7 @@ async function runOne(item: QueuedItem): Promise<void> {
     await postLocation({ latitude: item.latitude!, longitude: item.longitude!, accuracy: item.accuracy });
     return;
   }
-  const evidence: EvidencePayload = {
+  const evidence: EvidencePayload = replayEvidence({
     photoBlob: item.photoBlob!,
     latitude: item.latitude!,
     longitude: item.longitude!,
@@ -167,10 +160,8 @@ async function runOne(item: QueuedItem): Promise<void> {
     customerPhone: item.customerPhone,
     customerFeedback: item.customerFeedback,
     customerSignature: item.customerSignature,
-    // Waktu aksi ASLI (saat tombol ditekan di lapangan), bukan waktu sinkron — lihat resolveEventTime di server.
-    capturedAt: item.queuedAt,
-    offlineReplay: true,
-  };
+    technicianSignature: item.technicianSignature,
+  }, item.queuedAt);
   if (item.action === 'CHECK_IN') { await checkIn(item.reportId, evidence); return; }
   if (item.action === 'PROGRESS') { await addProgressPhoto(item.reportId, evidence); return; }
   await checkOut(item.reportId, evidence);

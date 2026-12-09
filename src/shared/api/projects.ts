@@ -2,6 +2,7 @@ import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { ContractType, Project, ServiceType } from '@/entities/types';
 import { requireCreatedWorkReport } from './projectCreationOutcome';
+import { createSyncCoordinator } from './syncCoordinator';
 export { PartialProjectCreationError } from './projectCreationOutcome';
 
 export interface CreateProjectInput {
@@ -89,26 +90,26 @@ export function mapDbProject(row: any): Project {
  * 1. Memastikan setiap baris `public.spk` yang belum memiliki entri `public.projects` otomatis terjembatani ke `public.projects`.
  * 2. Memastikan setiap baris `public.projects` memiliki pasangan baris di `public.work_reports` sehingga langsung muncul di Daftar Tugas Teknisi & Verifikasi Admin.
  */
-let lastSyncTimestamp = 0;
+const runCompanySync = createSyncCoordinator(300000);
 export async function syncCompanyProjectsAndReports(force = false): Promise<void> {
-  const now = Date.now();
-  if (!force && now - lastSyncTimestamp < 300000) return;
-  lastSyncTimestamp = now;
-
   const st = useAuthStore.getState();
   const companyId = resolveActiveCompanyId();
   if (!companyId || !st.user) return;
 
   try {
-    const [{ data: existingProjects }, { data: existingReports }, { data: spkRows }] = await Promise.all([
+    await runCompanySync(`${companyId}:${st.user.uid}`, force, async () => {
+    const [projectsResult, reportsResult, spkResult] = await Promise.all([
       supabase.from('projects').select('id, project_name, client_name, work_date, quotation_id, notes, created_by').eq('company_id', companyId),
       supabase.from('work_reports').select('id, project_id, executor_id').eq('company_id', companyId),
       supabase.from('spk').select('*').eq('company_id', companyId),
     ]);
 
-    const projList = existingProjects || [];
-    const repList = existingReports || [];
-    const spkList = spkRows || [];
+    for (const result of [projectsResult, reportsResult, spkResult]) {
+      if (result.error) throw new Error(result.error.message);
+    }
+    const projList = projectsResult.data || [];
+    const repList = reportsResult.data || [];
+    const spkList = spkResult.data || [];
 
     // 1. Jembatani baris SPK dari sistem 6-Role yang belum masuk ke public.projects
     for (const spk of spkList) {
@@ -138,7 +139,7 @@ export async function syncCompanyProjectsAndReports(force = false): Promise<void
         const lng = Number(payload.longitude ?? payload.lng ?? 0);
         const workDesc = String(spk.Work_Description || spk.work_description || `Layanan ${custName}`).trim();
 
-        const { data: insertedProj } = await supabase
+        const { data: insertedProj, error: insertProjectError } = await supabase
           .from('projects')
           .insert({
             company_id: companyId,
@@ -160,6 +161,8 @@ export async function syncCompanyProjectsAndReports(force = false): Promise<void
           })
           .select('id, project_name, client_name, work_date, quotation_id, notes, created_by')
           .single();
+        if (insertProjectError) throw new Error(insertProjectError.message);
+        if (!insertedProj) throw new Error('Proyek SPK tidak tersimpan.');
 
         if (insertedProj) {
           projList.push(insertedProj);
@@ -172,7 +175,7 @@ export async function syncCompanyProjectsAndReports(force = false): Promise<void
     const missingReportProjects = projList.filter((p: any) => p.id && !reportedProjectIds.has(p.id));
 
     for (const p of missingReportProjects) {
-      await supabase
+      const { error: insertReportError } = await supabase
         .from('work_reports')
         .insert({
           company_id: companyId,
@@ -182,7 +185,9 @@ export async function syncCompanyProjectsAndReports(force = false): Promise<void
           customer_name: p.client_name || p.project_name || 'Pelanggan Operasional',
           notes: p.notes ?? null,
         });
+      if (insertReportError) throw new Error(insertReportError.message);
     }
+    });
   } catch (err) {
     console.warn('[syncCompanyProjectsAndReports] sinkronisasi otomatis dilewati:', err);
   }

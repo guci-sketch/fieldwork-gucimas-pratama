@@ -1,5 +1,7 @@
 import { AppUser, DocumentationPhoto, PhotoTag, Project, WorkReport } from '@/entities/types';
 import type { EvidencePayload, TreatmentInput } from '@/shared/api/workReports';
+import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/geo';
+import { locationNeedsReview, reviewRequired } from '@/shared/utils/locationReview';
 
 export type SyncConnectivityState = 'online' | 'unstable' | 'offline' | 'syncing';
 
@@ -371,7 +373,8 @@ function buildLocalOfflinePhoto(
   evidence: EvidencePayload,
   nowIso: string,
   photoTag?: PhotoTag | null,
-  previewUrl = ''
+  previewUrl = '',
+  location?: { distance: number; valid: boolean }
 ): DocumentationPhoto {
   return {
     id: `offline-photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -380,12 +383,22 @@ function buildLocalOfflinePhoto(
     latitude: evidence.latitude,
     longitude: evidence.longitude,
     accuracy: evidence.accuracy,
-    distanceToProject: 0,
-    isWithinRadius: true,
+    distanceToProject: location?.distance ?? null,
+    isWithinRadius: location?.valid ?? null,
     capturedAt: evidence.capturedAt || nowIso,
     metadata: { caption: 'Tersimpan sementara di cache browser' },
     purgedAt: null,
     url: previewUrl,
+  };
+}
+
+function localEvidenceLocation(rep: WorkReport, evidence: EvidencePayload, useCheckInFallback = false) {
+  const hasAnchor = Boolean(rep.projectLatitude && rep.projectLongitude);
+  const lat = hasAnchor ? rep.projectLatitude : (useCheckInFallback ? rep.checkInLatitude ?? evidence.latitude : evidence.latitude);
+  const lng = hasAnchor ? rep.projectLongitude : (useCheckInFallback ? rep.checkInLongitude ?? evidence.longitude : evidence.longitude);
+  return {
+    distance: Math.round(calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, lat, lng) * 100) / 100,
+    valid: isWithinRadius(evidence.latitude, evidence.longitude, lat, lng, rep.projectRadius, evidence.accuracy),
   };
 }
 
@@ -398,7 +411,8 @@ export function applyOptimisticOfflineCheckIn(
 ): WorkReport[] {
   return reports.map(rep => {
     if (rep.id !== reportId) return rep;
-    const photo = buildLocalOfflinePhoto('CHECK_IN', evidence, nowIso, evidence.photoTag ?? null, previewUrl);
+    const location = localEvidenceLocation(rep, evidence);
+    const photo = buildLocalOfflinePhoto('CHECK_IN', evidence, nowIso, evidence.photoTag ?? null, previewUrl, location);
     const nonCheckIn = (rep.photos || []).filter(p => p.photoType !== 'CHECK_IN');
     return {
       ...rep,
@@ -407,7 +421,8 @@ export function applyOptimisticOfflineCheckIn(
       checkInLatitude: evidence.latitude,
       checkInLongitude: evidence.longitude,
       checkInAccuracy: evidence.accuracy,
-      checkInValid: true,
+      checkInDistance: location.distance,
+      checkInValid: location.valid,
       photos: [photo, ...nonCheckIn],
       updatedAt: nowIso,
     };
@@ -423,7 +438,7 @@ export function applyOptimisticOfflineProgress(
 ): WorkReport[] {
   return reports.map(rep => {
     if (rep.id !== reportId) return rep;
-    const photo = buildLocalOfflinePhoto('PROGRESS', evidence, nowIso, evidence.photoTag ?? 'BEFORE', previewUrl);
+    const photo = buildLocalOfflinePhoto('PROGRESS', evidence, nowIso, evidence.photoTag ?? 'BEFORE', previewUrl, localEvidenceLocation(rep, evidence, true));
     return {
       ...rep,
       photos: [...(rep.photos || []), photo],
@@ -472,17 +487,23 @@ export function applyOptimisticOfflineCheckOut(
 ): WorkReport[] {
   return reports.map(rep => {
     if (rep.id !== reportId) return rep;
-    const photo = buildLocalOfflinePhoto('CHECK_OUT', evidence, nowIso, evidence.photoTag ?? 'AFTER', previewUrl);
+    const location = localEvidenceLocation(rep, evidence, true);
+    const photo = buildLocalOfflinePhoto('CHECK_OUT', evidence, nowIso, evidence.photoTag ?? 'AFTER', previewUrl, location);
     const checkInMs = rep.checkInAt ? new Date(rep.checkInAt).getTime() : new Date(nowIso).getTime() - 3600_000;
     const durationSeconds = Math.max(60, Math.round((new Date(nowIso).getTime() - checkInMs) / 1000));
+    const riskScore = (rep.checkInValid ? 0 : 30) + (location.valid ? 0 : 30) + (rep.treatmentRecord ? 0 : 20);
+    const needsReview = locationNeedsReview(rep.checkInValid, location.valid);
     return {
       ...rep,
-      status: 'COMPLETED',
+      status: reviewRequired(riskScore >= 40, rep.checkInValid, location.valid) ? 'FLAGGED' : 'COMPLETED',
       checkOutAt: nowIso,
       checkOutLatitude: evidence.latitude,
       checkOutLongitude: evidence.longitude,
       checkOutAccuracy: evidence.accuracy,
-      checkOutValid: true,
+      checkOutDistance: location.distance,
+      checkOutValid: location.valid,
+      riskScore,
+      riskLevel: riskScore >= 60 ? 'HIGH_RISK' : riskScore >= 40 || needsReview ? 'REVIEW' : riskScore >= 20 ? 'LOW_RISK' : 'NORMAL',
       durationSeconds,
       customerName: evidence.customerName ?? rep.customerName,
       customerPhone: evidence.customerPhone ?? rep.customerPhone,

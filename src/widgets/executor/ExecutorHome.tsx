@@ -846,11 +846,11 @@ export const ExecutorHome: React.FC = () => {
 
   // Handlers
   const applyTeamMembersUpdate = async (repId: string, next: TeamMemberEntry[]) => {
-    setReports(prev => prev.map(r => (r.id === repId ? { ...r, teamMembers: next } : r)));
     try {
       await updateWorkReportTeam(repId, next);
+      setReports(prev => prev.map(r => (r.id === repId ? { ...r, teamMembers: next } : r)));
     } catch {
-      // ignore if offline
+      showToast('Tim belum tersimpan. Periksa koneksi atau akses, lalu coba lagi.');
     }
   };
 
@@ -1027,7 +1027,7 @@ export const ExecutorHome: React.FC = () => {
     setClientPrefill(null);
     setActionError(null);
 
-    const fullEvidence = { ...evidence, ...reviewData };
+    const fullEvidence = { ...evidence, ...reviewData, technicianSignature: clientPrefill?.technicianSignature };
 
     const saveCheckOutToBrowserCache = async () => {
       await enqueue('CHECK_OUT', report.id, fullEvidence);

@@ -293,6 +293,25 @@ test('optimistic offline updates transition a report smoothly through check-in, 
   assert.equal(checkOutList[0].durationSeconds, 3600);
 });
 
+test('offline outside-radius check-in and check-out remain reviewable', () => {
+  const photoBlob = new Blob(['test'], { type: 'image/jpeg' });
+  const inside = { photoBlob, latitude: -6.28, longitude: 107.15, accuracy: 5 };
+  const outside = { ...inside, latitude: -6.29 };
+  const checkIn = applyOptimisticOfflineCheckIn([sampleReport], 'rep-1', outside)[0];
+  assert.equal(checkIn.checkInValid, false);
+  assert.ok((checkIn.checkInDistance ?? 0) > sampleReport.projectRadius);
+  assert.equal(checkIn.photos[0].isWithinRadius, false);
+  const completed = applyOptimisticOfflineCheckOut([checkIn], 'rep-1', inside)[0];
+  assert.equal(completed.checkOutValid, true);
+  assert.equal(completed.status, 'FLAGGED');
+
+  const validCheckIn = applyOptimisticOfflineCheckIn([sampleReport], 'rep-1', inside)[0];
+  const outsideCheckOut = applyOptimisticOfflineCheckOut([validCheckIn], 'rep-1', outside)[0];
+  assert.equal(outsideCheckOut.checkOutValid, false);
+  assert.equal(outsideCheckOut.status, 'FLAGGED');
+  assert.equal(outsideCheckOut.photos.at(-1)?.isWithinRadius, false);
+});
+
 test('withNetworkTimeout resolves fast responses and rejects stalled connections as network errors', async () => {
   const fast = await withNetworkTimeout(Promise.resolve('ok'), 100);
   assert.equal(fast, 'ok');
