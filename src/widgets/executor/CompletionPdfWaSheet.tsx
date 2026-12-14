@@ -1,3 +1,4 @@
+import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -91,7 +92,7 @@ function buildFormalWaMessage(report: WorkReport): string {
     `• Teknisi: ${report.executorName || 'Tim Lapangan'}`,
     `• Dokumentasi: ${report.photos.length} foto bukti tersimpan${summaryNote}`,
     ``,
-    `Dokumen PDF Berita Acara resmi telah kami siapkan dan siap dilampirkan. Apabila ada pertanyaan, silakan balas pesan ini.`,
+    `Dokumen PDF dapat dilampirkan setelah diunduh. Apabila ada pertanyaan, silakan balas pesan ini.`,
     ``,
     `Salam hangat,`,
     `*PT Guci Emas Pratama*`,
@@ -190,8 +191,8 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
       });
       setPdfNotice(`Salinan PDF tersimpan (${formatFileSizeKb(result.sizeBytes)}): ${result.filename}`);
       setTimeout(() => setPdfNotice(null), 5000);
-    } catch {
-      setPdfNotice('Gagal membuat file PDF. Ketuk tombol unduh untuk mencoba kembali.');
+    } catch (err) {
+      setPdfNotice(reportFailure('TECH_VISIT_PDF',err,'Gagal membuat file PDF. Periksa koneksi dan coba kembali.').message);
     } finally {
       setDownloadingPdf(false);
     }
@@ -202,16 +203,14 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
       await navigator.clipboard.writeText(waText);
       setCopiedWa(true);
       setTimeout(() => setCopiedWa(false), 2500);
-    } catch {
-      // ignore clipboard errors
+    } catch (err) {
+      setPdfNotice(reportFailure('WA_COPY',err,'Teks WhatsApp belum tersalin. Salin manual atau coba lagi.').message);
     }
   };
 
   const primaryMethodDisplay = report.treatmentRecord?.applicationMethod
     ? METHOD_LABELS[report.treatmentRecord.applicationMethod] || report.treatmentRecord.applicationMethod
-    : isTermite
-    ? 'Injeksi Termitisida & Barrier'
-    : 'Spraying Residual & Monitoring';
+    : 'Metode belum tercatat';
 
   const pestTags =
     parsed.findings.length > 0
@@ -220,7 +219,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
       ? report.targetFocus
       : report.focusTarget
       ? [report.focusTarget]
-      : [isTermite ? 'Rayap Tanah / Kayu Kering' : 'Hama Umum (Preventif)'];
+      : ['Target belum tercatat'];
 
   return (
     <div className="flex flex-col min-h-full bg-[var(--tl-surface)]">
@@ -648,13 +647,13 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                 <div>
                   <span className="block text-[10.5px] text-[var(--tl-text-variant)]">Bahan / Obat Terpakai</span>
                   <strong className="text-[var(--tl-text)] font-semibold">
-                    {report.treatmentRecord?.chemicalName || (isTermite ? 'Termitisida Standar SOP' : 'Insektisida Standar SOP')}
+                    {report.treatmentRecord?.chemicalName || 'Belum tercatat'}
                   </strong>
                 </div>
                 <div>
                   <span className="block text-[10.5px] text-[var(--tl-text-variant)]">Dosis &amp; Luas Area</span>
                   <strong className="text-[var(--tl-text)] font-semibold">
-                    {report.treatmentRecord?.dosage || 'Sesuai SOP'}
+                    {report.treatmentRecord?.dosage || 'Belum tercatat'}
                     {report.treatmentRecord?.treatmentAreaSqm
                       ? ` · ${report.treatmentRecord.treatmentAreaSqm} m²`
                       : ''}
@@ -668,7 +667,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               <span className="block text-[10.5px] text-[var(--tl-text-variant)]">Hasil &amp; Rekomendasi Kerja</span>
               <p className="text-[var(--tl-text)] leading-relaxed font-medium">
                 {parsed.cleanNotes ||
-                  'Seluruh area target telah selesai ditangani sesuai prosedur operasional standar PT Guci Emas Pratama.'}
+                  'Belum ada catatan hasil yang tersimpan.'}
               </p>
             </div>
           </div>

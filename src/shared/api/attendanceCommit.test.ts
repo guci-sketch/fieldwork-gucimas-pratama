@@ -61,7 +61,7 @@ test('checkout requires dual signatures and confirms only matching receipt and p
     assert.equal(writes.length, 0);
   }
   const { deps, writes } = harness(working, completed);
-  const result = await commitAttendance('task', 'CHECK_OUT', { ...evidence, customerSignature: photo, technicianSignature: photo }, deps);
+  const result = await commitAttendance('task', 'CHECK_OUT', { ...evidence, customerSignature: photo, technicianSignature: photo, customerName: "PIC Uji", customerFeedback: "[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]" }, deps);
   assert.equal(result.status, 'FLAGGED');
   assert.equal(writes[0].p_evidence.technicianSignature, photo);
 });
@@ -93,4 +93,15 @@ test('data URLs exclude active content and malformed/oversized encoding', () => 
   assert.equal(isEvidenceImage('data:image/svg+xml;base64,YQ=='), false);
   assert.equal(isEvidenceImage('data:image/png;base64,'), false);
   assert.equal(isEvidenceImage(photo, photo.length - 1), false);
+});
+
+test('checkout without actual PIC name/rating cannot send attendance RPC',async()=>{
+ for(const feedback of ['', 'ordinary note', '[STRICT_BLIND_PIC_REVIEW] [Rating: 6/5]']){
+  const {deps,writes}=harness(working,completed);
+  await assert.rejects(commitAttendance('task','CHECK_OUT',{...evidence, customerSignature:photo,technicianSignature:photo,customerName:'PIC QA',customerFeedback:feedback},deps),/penilaian/);
+  assert.equal(writes.length,0);
+ }
+ const {deps,writes}=harness(working,completed);
+ await assert.rejects(commitAttendance('task','CHECK_OUT',{...evidence,customerSignature:photo,technicianSignature:photo,customerName:' ',customerFeedback:'[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]'},deps),/Nama PIC/);
+ assert.equal(writes.length,0);
 });

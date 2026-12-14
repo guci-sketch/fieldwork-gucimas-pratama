@@ -1,3 +1,5 @@
+import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
+import { hasValidPicFeedback } from '@/widgets/executor/picReviewIntegrity';
 import type { WorkReport } from '@/entities/types';
 import type { EvidencePayload } from './workReports';
 import { requireUsableLocation } from '@/shared/utils/locationEvidence';
@@ -83,6 +85,7 @@ export async function commitAttendance(
   if (action === 'CHECK_OUT') {
     if (!isEvidenceImage(customerSignature, MAX_SIGNATURE_DATA_URL)) throw new Error('Tanda tangan PIC yang valid wajib tersedia.');
     if (!isEvidenceImage(technicianSignature, MAX_SIGNATURE_DATA_URL)) throw new Error('Tanda tangan teknisi yang valid wajib tersedia.');
+    if (!evidence.customerName?.trim() || !hasValidPicFeedback(evidence.customerFeedback)) throw new Error('Nama PIC dan penilaian 1–5 bintang wajib diisi setelah tanda tangan.');
   }
   const photoDataUrl = await deps.compress(evidence.photoBlob);
   if (!isEvidenceImage(photoDataUrl)) throw new Error('Foto tidak valid atau terlalu besar.');
@@ -98,14 +101,17 @@ export async function commitAttendance(
     } : {}),
   };
 
+  debugStep('ATTENDANCE_' + action, 'start');
   let receipt: Receipt | undefined;
   let failed = false;
   try {
     receipt = await deps.rpc({ p_report_id: id, p_action: action, p_evidence: payload });
-  } catch {
+  } catch (error) {
+    reportFailure('ATTENDANCE_' + action + '_RPC', error, 'Presensi belum terkonfirmasi.');
     failed = true; // Response lost: reconcile safely instead of blindly repeating mutation.
   }
   deps.ensureActor();
+  const receiptFailure = receipt?.error ? reportFailure('ATTENDANCE_' + action + '_RPC', receipt.error, 'Presensi belum terkonfirmasi. Muat ulang laporan sebelum mencoba lagi.') : null;
   const acknowledged = !failed && !receipt?.error && receipt?.data === id;
   let refreshed: WorkReport | undefined;
   try {
@@ -113,10 +119,10 @@ export async function commitAttendance(
     if (row.id === id) refreshed = row;
   } catch { /* report unavailable; never infer a new successful commit */ }
   deps.ensureActor();
-  if (acknowledged && refreshed && confirmed(refreshed, action)) return refreshed;
+  if (acknowledged && refreshed && confirmed(refreshed, action)) { debugStep('ATTENDANCE_' + action,'success'); return refreshed; }
   if (refreshed && committed(refreshed, action)) throw new AttendanceStateUnknownError(recordedMessage(action));
   if (acknowledged) throw new AttendanceStateUnknownError('Server menerima presensi, tetapi laporan belum dapat dikonfirmasi. Muat ulang; jangan kirim ulang bukti dahulu.');
   throw new AttendanceStateUnknownError(receipt?.error
-    ? `Presensi belum terkonfirmasi: ${receipt.error.message}. Muat ulang laporan sebelum mencoba lagi.`
+    ? `Presensi belum terkonfirmasi. Muat ulang laporan sebelum mencoba lagi. (Kode: ${receiptFailure?.code})`
     : 'Hasil presensi belum terkonfirmasi. Periksa jaringan dan muat ulang laporan sebelum mencoba lagi.');
 }

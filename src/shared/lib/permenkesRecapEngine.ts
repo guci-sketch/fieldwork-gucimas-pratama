@@ -292,15 +292,15 @@ export function extractEntriesFromWorkReports(
     const parsed = parsePestFindingsFromNotes(r.treatmentRecord?.technicianNotes || r.notes);
     if (parsed.findings.length > 0) {
       parsed.findings.forEach((f, idx) => {
-        if (Number(f.quantity) > 0) {
-          const locParts = (f.location || 'GEDUNG UTAMA - Lantai 1 - Area Layanan')
+        if (Number.isFinite(Number(f.quantity)) && Number(f.quantity) > 0) {
+          const locParts = (f.location || 'Lokasi belum tercatat')
             .split(/[-/>,]/)
             .map(s => s.trim())
             .filter(Boolean);
           entries.push({
             id: `pull-${r.id}-${idx}`,
-            buildingName: locParts[0] || 'GEDUNG UTAMA',
-            floorOrZone: locParts[1] || 'Lantai 1',
+            buildingName: locParts[0] || 'Lokasi belum tercatat',
+            floorOrZone: locParts[1] || '',
             roomName: locParts.slice(2).join(' ') || locParts[0] || r.projectName,
             pestName: f.pestName,
             quantity: Number(f.quantity),
@@ -314,8 +314,8 @@ export function extractEntriesFromWorkReports(
     } else if (reportMode === 'AR' && r.treatmentRecord?.drillingPointsCount && r.treatmentRecord.drillingPointsCount > 0) {
       entries.push({
         id: `pull-ar-${r.id}`,
-        buildingName: 'GEDUNG UTAMA',
-        floorOrZone: 'Pondasi & Lantai Dasar',
+        buildingName: r.projectName || 'Lokasi belum tercatat',
+        floorOrZone: '',
         roomName: r.projectName || 'Jalur Pondasi',
         pestName: 'Titik Drilling & Injeksi Pondasi',
         quantity: Number(r.treatmentRecord.drillingPointsCount),
@@ -335,7 +335,7 @@ export function extractEntriesFromWorkReports(
  */
 export function buildFilteredRecapMatrix(entries: RoomPestEntry[]): FilteredRecapMatrix {
   const validEntries = entries.filter(
-    item => item && item.pestName && Number(item.quantity) > 0
+    item => item && item.pestName && Number.isFinite(Number(item.quantity)) && Number(item.quantity) > 0
   );
 
   const pestTotalsMap = new Map<string, number>();
@@ -645,7 +645,7 @@ export function calculateTermiteMetrics(
       ? Number(input.completedDrillingPoints)
       : matrix.totalsByPest['Titik Drilling & Injeksi Pondasi'] || plannedPts;
   const realizationPct = Number(((completedPts / plannedPts) * 100).toFixed(2));
-  const liters = Number(input.termiticideLitersUsed) || Number((completedPts * 2.5).toFixed(1));
+  const liters = input.termiticideLitersUsed == null ? Number((completedPts * 2.5).toFixed(1)) : Number(input.termiticideLitersUsed);
 
   results.push({
     key: 'termite_drilling_realization',

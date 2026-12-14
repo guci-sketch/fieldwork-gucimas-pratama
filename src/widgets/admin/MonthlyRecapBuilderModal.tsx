@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import { X, Plus, Trash2, Download, RefreshCw } from 'lucide-react';
-import type { WorkReport } from '@/entities/types';
+import { fetchRecapVisits } from '@/shared/api/admin';
+import { debugStep, reportFailure } from '@/shared/utils/fieldworkDiagnostics';
+import { EMPTY_CALC_INPUT, EMPTY_RECAP_TOGGLES, EMPTY_NARRATIVES, currentWibMonth, formatRecapMonth, isRecapMonth, replacePulledRows, evidenceNarratives, verifiedMetricToggles } from '@/shared/lib/recapIntegrity';
 import {
   PEST_CATALOG_26,
   TERMITE_CATALOG_AR,
@@ -11,7 +13,6 @@ import {
   ReportCategoryMode,
   buildFilteredRecapMatrix,
   calculatePermenkesMetrics,
-  generateEditableRecapNarrative,
   canGenerateMonthlyRecap,
   extractEntriesFromWorkReports,
 } from '@/shared/lib/permenkesRecapEngine';
@@ -24,105 +25,9 @@ interface MonthlyRecapBuilderModalProps {
   companyId?: string | null;
   defaultCompilerName?: string;
   availableCustomers: string[];
-  reports: WorkReport[];
   initialCategoryMode?: ReportCategoryMode;
+  isCurrent?: () => boolean;
 }
-
-const DEFAULT_PCO_ENTRIES: RoomPestEntry[] = [
-  {
-    id: 'pco-1',
-    buildingName: 'GEDUNG A',
-    floorOrZone: 'Lantai 1',
-    roomName: 'Instalasi Gizi / Dapur',
-    pestName: 'Kecoa',
-    quantity: 4,
-    source: 'manual',
-    categoryMode: 'PCO',
-  },
-  {
-    id: 'pco-2',
-    buildingName: 'GEDUNG A',
-    floorOrZone: 'Lantai 11',
-    roomName: 'Ruang Rapat VVIP',
-    pestName: 'Semut',
-    quantity: 12,
-    source: 'manual',
-    categoryMode: 'PCO',
-  },
-  {
-    id: 'pco-3',
-    buildingName: 'GEDUNG B',
-    floorOrZone: 'Lantai 12',
-    roomName: 'Pantry & Koridor',
-    pestName: 'Semut',
-    quantity: 35,
-    source: 'manual',
-    categoryMode: 'PCO',
-  },
-  {
-    id: 'pco-4',
-    buildingName: 'AREA LUAR',
-    floorOrZone: 'Perimeter',
-    roomName: 'TPS & Saluran',
-    pestName: 'Lalat',
-    quantity: 35,
-    source: 'manual',
-    categoryMode: 'PCO',
-  },
-  {
-    id: 'pco-5',
-    buildingName: 'GEDUNG A',
-    floorOrZone: 'Lantai Dasar',
-    roomName: 'Lobby & Koridor IGD',
-    pestName: 'Nyamuk',
-    quantity: 18,
-    source: 'manual',
-    categoryMode: 'PCO',
-  },
-  {
-    id: 'pco-6',
-    buildingName: 'GEDUNG B',
-    floorOrZone: 'Basement 1',
-    roomName: 'Gudang & Jalur Pipa',
-    pestName: 'Tikus',
-    quantity: 5,
-    source: 'manual',
-    categoryMode: 'PCO',
-  },
-];
-
-const DEFAULT_AR_ENTRIES: RoomPestEntry[] = [
-  {
-    id: 'ar-1',
-    buildingName: 'GEDUNG A',
-    floorOrZone: 'Lantai Dasar',
-    roomName: 'Jalur Pondasi Keliling',
-    pestName: 'Titik Drilling & Injeksi Pondasi',
-    quantity: 85,
-    source: 'manual',
-    categoryMode: 'AR',
-  },
-  {
-    id: 'ar-2',
-    buildingName: 'GEDUNG B',
-    floorOrZone: 'Basement 1',
-    roomName: 'Gudang Arsip & Panel Kayu',
-    pestName: 'Jalur Kembara / Mud Tubes Aktif',
-    quantity: 2,
-    source: 'manual',
-    categoryMode: 'AR',
-  },
-  {
-    id: 'ar-3',
-    buildingName: 'AREA LUAR',
-    floorOrZone: 'Perimeter Taman',
-    roomName: 'Jalur Stasiun Umpan IG',
-    pestName: 'Bait Station In-Ground (IG) Positif',
-    quantity: 1,
-    source: 'manual',
-    categoryMode: 'AR',
-  },
-];
 
 export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> = ({
   isOpen,
@@ -131,71 +36,56 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
   companyId,
   defaultCompilerName = 'Admin Operasional',
   availableCustomers,
-  reports,
   initialCategoryMode = 'PCO',
+  isCurrent = () => true,
 }) => {
   const [categoryMode, setCategoryMode] = useState<ReportCategoryMode>(initialCategoryMode);
   const isTermite = categoryMode === 'AR';
   const activeCatalog = isTermite ? TERMITE_CATALOG_AR : PEST_CATALOG_26;
 
   const [customerName, setCustomerName] = useState<string>(
-    availableCustomers[0] || 'RS PON Prof. Dr. dr. Mahar Mardjono'
+    ''
   );
-  const [periodLabel, setPeriodLabel] = useState<string>('Oktober 2026');
+  const [periodMonth, setPeriodMonth] = useState(currentWibMonth);
+  const periodLabel = formatRecapMonth(periodMonth);
   const [compilerName, setCompilerName] = useState<string>(defaultCompilerName);
-  const [supervisorName, setSupervisorName] = useState<string>('Rafi Musyaffa Ahmad');
+  const [supervisorName, setSupervisorName] = useState<string>('');
 
   // Rule #1: Hybrid Data Source (bisa tarik dari kunjungan + tambah/edit manual)
-  const [entries, setEntries] = useState<RoomPestEntry[]>(() =>
-    initialCategoryMode === 'AR' ? DEFAULT_AR_ENTRIES : DEFAULT_PCO_ENTRIES
-  );
+  const [entries, setEntries] = useState<RoomPestEntry[]>([]);
 
   // Input baris manual dengan Dropdown (Rule #3)
-  const [buildingName, setBuildingName] = useState('GEDUNG A');
-  const [floorOrZone, setFloorOrZone] = useState('Lantai 1');
+  const [buildingName, setBuildingName] = useState('');
+  const [floorOrZone, setFloorOrZone] = useState('');
   const [roomName, setRoomName] = useState('');
   const [selectedPest, setSelectedPest] = useState<string>(activeCatalog[0]);
   const [quantity, setQuantity] = useState<number>(1);
   const [exporting, setExporting] = useState(false);
 
   // Toggle Kalkulasi Permenkes No. 2 Tahun 2023 (PCO) & Evaluasi Struktur/Baiting (AR)
-  const [toggles, setToggles] = useState<PermenkesToggleConfig>({
-    enableRatSuccessTrap: true,
-    enableCockroachIndex: true,
-    enableMosquitoMbr: true,
-    enableFlyIndex: false,
-    enableLarvaFreeIndex: false,
-    enableTermiteBaitInfestation: true,
-    enableTermiteStructureProtection: true,
-    enableTermiteDrillingRealization: true,
-    showSbmklComplianceBadge: true,
+  const [toggles, setToggles] = useState<PermenkesToggleConfig>({...EMPTY_RECAP_TOGGLES});
+  const [calcInput, setCalcInput] = useState<PermenkesCalculationInput>({...EMPTY_CALC_INPUT});
+  const [pulling, setPulling] = useState(false);
+  const [notice, setNotice] = useState<{tone: 'info' | 'error'; text: string} | null>(null);
+  const scopeVersion = useRef(0);
+  const [verified, setVerified] = useState(false);
+  const [zeroVerified, setZeroVerified] = useState(false);
+  const [metricFields, setMetricFields] = useState(false);
+  const availableMetricToggles = verifiedMetricToggles(calcInput, {
+    enableRatSuccessTrap: true, enableCockroachIndex: true, enableMosquitoMbr: true,
+    enableFlyIndex: true, enableLarvaFreeIndex: true, enableTermiteBaitInfestation: true,
+    enableTermiteStructureProtection: true, enableTermiteDrillingRealization: true, showSbmklComplianceBadge: true
   });
-
-  const [calcInput, setCalcInput] = useState<PermenkesCalculationInput>({
-    workDaysInMonth: 26,
-    ratTrapsPerDay: 7,
-    cockroachTrapsPerDay: 2,
-    mosquitoCatchersCount: 4,
-    mosquitoCatchDurationHours: 1.5,
-    mosquitoMonthlyMultiplier: 8,
-    flygrillTop5Readings: [1, 1, 1, 0, 0],
-    totalInspectedRoomsForLarva: 40,
-    positiveLarvaRoomsCount: 0,
-    totalBaitStationsInstalled: 24,
-    totalStructureZonesInspected: 30,
-    plannedDrillingPoints: 85,
-    termiticideLitersUsed: 212.5,
-  });
-
+  const actualToggles = verifiedMetricToggles(calcInput, toggles);
   const filteredMatrix = useMemo(() => buildFilteredRecapMatrix(entries), [entries]);
 
   const metrics = useMemo(
-    () => calculatePermenkesMetrics(filteredMatrix, calcInput, toggles, categoryMode),
+    () => calculatePermenkesMetrics(filteredMatrix, calcInput, actualToggles, categoryMode),
     [filteredMatrix, calcInput, toggles, categoryMode]
   );
 
   const [narratives, setNarratives] = useState<EditableRecapNarratives>(() =>
-    generateEditableRecapNarrative(filteredMatrix, metrics, periodLabel, initialCategoryMode)
+    ({...EMPTY_NARRATIVES})
   );
 
   if (!isOpen) return null;
@@ -215,7 +105,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
           <div className="mt-4 flex justify-end">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => { if (!exporting) onClose(); }}
               className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-bold text-white cursor-pointer"
             >
               Tutup
@@ -226,41 +116,53 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
     );
   }
 
+  const clearScope = () => {
+    scopeVersion.current++;
+    setEntries([]); setCalcInput({...EMPTY_CALC_INPUT}); setToggles({...EMPTY_RECAP_TOGGLES});
+    setNarratives({...EMPTY_NARRATIVES}); setVerified(false); setZeroVerified(false); setNotice(null);
+    setBuildingName(''); setFloorOrZone(''); setRoomName('');
+  };
   const handleSwitchCategoryMode = (nextMode: ReportCategoryMode) => {
+    if (nextMode === categoryMode || pulling || exporting) return;
+    clearScope();
     setCategoryMode(nextMode);
-    const nextCatalog = nextMode === 'AR' ? TERMITE_CATALOG_AR : PEST_CATALOG_26;
-    setSelectedPest(nextCatalog[0]);
-    const defaultRows = nextMode === 'AR' ? DEFAULT_AR_ENTRIES : DEFAULT_PCO_ENTRIES;
-    setEntries(defaultRows);
-    const nextMatrix = buildFilteredRecapMatrix(defaultRows);
-    const nextMetrics = calculatePermenkesMetrics(nextMatrix, calcInput, toggles, nextMode);
-    setNarratives(generateEditableRecapNarrative(nextMatrix, nextMetrics, periodLabel, nextMode));
+    setSelectedPest((nextMode === 'AR' ? TERMITE_CATALOG_AR : PEST_CATALOG_26)[0]);
   };
 
-  const handlePullFromVisits = () => {
-    const pulled = extractEntriesFromWorkReports(reports, customerName, categoryMode);
-    if (pulled.length === 0) {
-      alert(
-        `Belum ditemukan data kunjungan kategori ${categoryMode === 'AR' ? 'Anti Rayap' : 'Pest Control'} (> 0) untuk "${customerName}". Anda tetap dapat mengisi atau mengedit baris secara manual di bawah.`
-      );
-      return;
+  const handlePullFromVisits = async () => {
+    if (pulling || exporting) return;
+    if (!customerName.trim() || !isRecapMonth(periodMonth)) {
+      setNotice({ tone: 'error', text: 'Pilih klien dan bulan laporan terlebih dahulu.' }); return;
     }
-    setEntries(prev => {
-      const manualOnly = prev.filter(item => item.source === 'manual');
-      const next = [...pulled, ...manualOnly];
-      const nextMatrix = buildFilteredRecapMatrix(next);
-      const nextMetrics = calculatePermenkesMetrics(nextMatrix, calcInput, toggles, categoryMode);
-      setNarratives(generateEditableRecapNarrative(nextMatrix, nextMetrics, periodLabel, categoryMode));
-      return next;
-    });
+    const version = scopeVersion.current;
+    setPulling(true); setNotice(null); setVerified(false); setZeroVerified(false);
+    debugStep('RECAP_PULL', 'start');
+    try {
+      const visits = await fetchRecapVisits(customerName, periodMonth, categoryMode);
+      if (!isCurrent() || scopeVersion.current !== version) return;
+      const pulled = extractEntriesFromWorkReports(visits, undefined, categoryMode);
+      const next = replacePulledRows(entries, pulled);
+      setEntries(next);
+      setNarratives(evidenceNarratives(buildFilteredRecapMatrix(next), [], periodLabel, categoryMode));
+      setNotice({ tone: 'info', text: pulled.length ? `${pulled.length} baris dari ${visits.length} kunjungan sesuai klien dan bulan; baris manual dipertahankan.` : 'Tidak ada temuan positif yang dapat ditarik. Data tarikan lama dikosongkan. Verifikasi catatan pemeriksaan sebelum membuat rekap.' });
+      debugStep('RECAP_PULL', pulled.length ? 'success' : 'empty', pulled.length);
+    } catch (err) {
+      if (scopeVersion.current === version) {
+        setEntries(prev => prev.filter(r => r.source === 'manual'));
+        setNarratives({...EMPTY_NARRATIVES});
+        setNotice({tone:'error', text:reportFailure('RECAP_PULL', err, 'Data kunjungan belum dapat ditarik lengkap. Coba lagi.').message});
+      }
+    } finally { setPulling(false); }
   };
 
   const handleAddManualRow = () => {
-    if (!roomName.trim() || quantity <= 0) return;
+    if (pulling || exporting) return;
+    if (!customerName.trim() || !isRecapMonth(periodMonth) || !buildingName.trim() || !floorOrZone.trim() || !roomName.trim() || !Number.isFinite(quantity) || quantity <= 0) { setNotice({tone:'error',text:'Isi klien, periode, gedung, zona, ruangan dan jumlah positif.'}); return; }
+    setVerified(false); setZeroVerified(false); setNotice(null);
     const newEntry: RoomPestEntry = {
       id: `manual-${Date.now()}`,
-      buildingName: buildingName.trim() || 'GEDUNG UTAMA',
-      floorOrZone: floorOrZone.trim() || (isTermite ? 'Pondasi / Lantai 1' : 'Lantai 1'),
+      buildingName: buildingName.trim(),
+      floorOrZone: floorOrZone.trim(),
       roomName: roomName.trim(),
       pestName: selectedPest,
       quantity: Number(quantity),
@@ -272,36 +174,44 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
     setRoomName('');
     setQuantity(1);
     const nextMatrix = buildFilteredRecapMatrix(next);
-    const nextMetrics = calculatePermenkesMetrics(nextMatrix, calcInput, toggles, categoryMode);
-    setNarratives(generateEditableRecapNarrative(nextMatrix, nextMetrics, periodLabel, categoryMode));
+    const nextMetrics = calculatePermenkesMetrics(nextMatrix, calcInput, actualToggles, categoryMode);
+    setNarratives(evidenceNarratives(nextMatrix, nextMetrics, periodLabel, categoryMode));
   };
 
   const handleRemoveEntry = (id: string) => {
-    setEntries(prev => prev.filter(e => e.id !== id));
+    if (pulling || exporting) return;
+    const next = entries.filter(e => e.id !== id); setEntries(next); setVerified(false); setZeroVerified(false); setNarratives(evidenceNarratives(buildFilteredRecapMatrix(next), [], periodLabel, categoryMode));
   };
 
   const handleRegenerateNarratives = () => {
-    setNarratives(generateEditableRecapNarrative(filteredMatrix, metrics, periodLabel, categoryMode));
+    setVerified(false);
+    setNarratives(evidenceNarratives(filteredMatrix, metrics, periodLabel, categoryMode));
   };
 
   const handleDownloadPdf = async () => {
-    if (exporting) return;
+    if (exporting || pulling || !isCurrent()) return;
+    if (!customerName.trim() || !isRecapMonth(periodMonth) || !compilerName.trim() || !supervisorName.trim() || !verified || (!entries.length && !zeroVerified)) { setNotice({tone:'error',text:'Lengkapi identitas dan konfirmasi data pemeriksaan aktual. Tidak ada data bukan berarti nol temuan.'}); return; }
     setExporting(true);
+    debugStep('RECAP_PDF', 'start');
     try {
       await exportMonthlyRecapToPdf({
         userRole,
         categoryMode,
         companyId,
-        customerName: customerName.trim() || 'Pelanggan',
-        periodLabel: periodLabel.trim() || 'Oktober 2026',
-        compilerName: compilerName.trim() || 'Admin Operasional',
-        supervisorName: supervisorName.trim() || 'Supervisor Operasional',
+        isCurrent,
+        customerName: customerName.trim(),
+        periodLabel,
+        compilerName: compilerName.trim(),
+        supervisorName: supervisorName.trim(),
         entries,
-        toggles,
+        noPositiveFindingsVerified: zeroVerified,
+        toggles: actualToggles,
         calcInput,
         narratives,
       });
-    } finally {
+      debugStep('RECAP_PDF','success',entries.length);
+      setNotice({tone:'info',text:'PDF dibuat. Periksa daftar unduhan.'});
+    } catch(err) { setNotice({tone:'error', text:reportFailure('RECAP_PDF',err,'PDF rekap belum dapat dibuat. Coba lagi.').message}); } finally {
       setExporting(false);
     }
   };
@@ -309,11 +219,12 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto"
-      onClick={onClose}
+      onClick={() => { if (!exporting) onClose(); }}
     >
       <div
         className="w-full max-w-5xl rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto text-[var(--text-primary)] space-y-5"
         onClick={e => e.stopPropagation()}
+        onChangeCapture={e => { if ((e.target as HTMLElement).closest("[data-recap-attestation]")) return; setVerified(false); }}
       >
         {/* Header & Pemilih Mode: Pest Control (PCO) vs Anti Rayap (AR) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
@@ -354,7 +265,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => { if (!exporting) onClose(); }}
               className="p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
             >
               <X size={16} />
@@ -370,7 +281,8 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
               type="text"
               list="recap-customer-list"
               value={customerName}
-              onChange={e => setCustomerName(e.target.value)}
+              disabled={pulling || exporting}
+              onChange={e => { clearScope(); setCustomerName(e.target.value); }}
               placeholder="Ketik atau pilih nama klien..."
               className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]"
             />
@@ -383,10 +295,10 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
           <div>
             <label className="block font-bold text-[var(--text-secondary)] mb-1">Periode Bulan</label>
             <input
-              type="text"
-              value={periodLabel}
-              onChange={e => setPeriodLabel(e.target.value)}
-              placeholder="Oktober 2026"
+              type="month"
+              value={periodMonth}
+              disabled={pulling || exporting}
+              onChange={e => { clearScope(); setPeriodMonth(e.target.value); }}
               className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]"
             />
           </div>
@@ -421,6 +333,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                disabled={pulling || exporting}
                 onClick={handlePullFromVisits}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold cursor-pointer ${
                   isTermite
@@ -433,7 +346,8 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
               {entries.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setEntries([])}
+                  disabled={pulling || exporting}
+                  onClick={() => { setEntries([]); setNarratives({...EMPTY_NARRATIVES}); setVerified(false); setZeroVerified(false); }}
                   className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
                 >
                   Kosongkan Tabel
@@ -486,6 +400,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
             />
             <button
               type="button"
+              disabled={pulling || exporting}
               onClick={handleAddManualRow}
               className={`inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1.5 font-bold text-white cursor-pointer ${
                 isTermite ? 'bg-purple-700 hover:bg-purple-800' : 'bg-[var(--accent)] hover:bg-[var(--accent-hover)]'
@@ -612,7 +527,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                   min={1}
                   value={calcInput.workDaysInMonth}
                   onChange={e =>
-                    setCalcInput(prev => ({ ...prev, workDaysInMonth: Math.max(1, Number(e.target.value) || 26) }))
+                    setCalcInput(prev => ({ ...prev, workDaysInMonth: Math.max(0, Number(e.target.value) || 0) }))
                   }
                   className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono"
                 />
@@ -626,7 +541,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                   min={1}
                   value={calcInput.ratTrapsPerDay}
                   onChange={e =>
-                    setCalcInput(prev => ({ ...prev, ratTrapsPerDay: Math.max(1, Number(e.target.value) || 7) }))
+                    setCalcInput(prev => ({ ...prev, ratTrapsPerDay: Math.max(0, Number(e.target.value) || 0) }))
                   }
                   className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono"
                 />
@@ -642,7 +557,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                   onChange={e =>
                     setCalcInput(prev => ({
                       ...prev,
-                      cockroachTrapsPerDay: Math.max(1, Number(e.target.value) || 2),
+                      cockroachTrapsPerDay: Math.max(0, Number(e.target.value) || 0),
                     }))
                   }
                   className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono"
@@ -659,7 +574,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                   onChange={e =>
                     setCalcInput(prev => ({
                       ...prev,
-                      mosquitoCatchersCount: Math.max(1, Number(e.target.value) || 4),
+                      mosquitoCatchersCount: Math.max(0, Number(e.target.value) || 0),
                     }))
                   }
                   className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono"
@@ -677,7 +592,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                   onChange={e =>
                     setCalcInput(prev => ({
                       ...prev,
-                      mosquitoCatchDurationHours: Math.max(0.5, Number(e.target.value) || 1.5),
+                      mosquitoCatchDurationHours: Math.max(0, Number(e.target.value) || 0),
                     }))
                   }
                   className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono"
@@ -693,11 +608,11 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                 <input
                   type="number"
                   min={1}
-                  value={calcInput.totalBaitStationsInstalled ?? 24}
+                  value={calcInput.totalBaitStationsInstalled ?? ""}
                   onChange={e =>
                     setCalcInput(prev => ({
                       ...prev,
-                      totalBaitStationsInstalled: Math.max(1, Number(e.target.value) || 24),
+                      totalBaitStationsInstalled: Math.max(0, Number(e.target.value) || 0),
                     }))
                   }
                   className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono"
@@ -710,11 +625,11 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                 <input
                   type="number"
                   min={1}
-                  value={calcInput.totalStructureZonesInspected ?? 30}
+                  value={calcInput.totalStructureZonesInspected ?? ""}
                   onChange={e =>
                     setCalcInput(prev => ({
                       ...prev,
-                      totalStructureZonesInspected: Math.max(1, Number(e.target.value) || 30),
+                      totalStructureZonesInspected: Math.max(0, Number(e.target.value) || 0),
                     }))
                   }
                   className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono"
@@ -727,11 +642,11 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                 <input
                   type="number"
                   min={1}
-                  value={calcInput.plannedDrillingPoints ?? 85}
+                  value={calcInput.plannedDrillingPoints ?? ""}
                   onChange={e =>
                     setCalcInput(prev => ({
                       ...prev,
-                      plannedDrillingPoints: Math.max(1, Number(e.target.value) || 85),
+                      plannedDrillingPoints: Math.max(0, Number(e.target.value) || 0),
                     }))
                   }
                   className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono"
@@ -745,11 +660,11 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                   type="number"
                   step="0.5"
                   min={1}
-                  value={calcInput.termiticideLitersUsed ?? 212.5}
+                  value={calcInput.termiticideLitersUsed ?? ""}
                   onChange={e =>
                     setCalcInput(prev => ({
                       ...prev,
-                      termiticideLitersUsed: Math.max(1, Number(e.target.value) || 212.5),
+                      termiticideLitersUsed: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value) || 0),
                     }))
                   }
                   className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono"
@@ -758,8 +673,35 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
             </div>
           )}
 
+          <details open={metricFields} onToggle={e => setMetricFields(e.currentTarget.open)}>
+            <summary className="text-xs font-semibold cursor-pointer">Isi hasil pengukuran aktual untuk mengaktifkan kalkulator (opsional)</summary>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2 text-xs">
+              {(isTermite ? [
+                ['positiveBaitStationsCount','Stasiun umpan positif'], ['activeTermiteStructureZonesCount','Zona rayap aktif'],
+                ['completedDrillingPoints','Titik bor terealisasi']
+              ] : [
+                ['ratCaughtCount','Perangkap positif tikus'], ['cockroachCaughtCount','Kecoa tertangkap'],
+                ['mosquitoCaughtCount','Nyamuk tertangkap'], ['mosquitoMonthlyMultiplier','Faktor pengamatan bulanan'],
+                ['totalInspectedRoomsForLarva','Ruang diperiksa jentik'], ['positiveLarvaRoomsCount','Ruang positif jentik']
+              ]).map(([key,label]) => <label key={key}>{label}<input type="number" min="0" step="any"
+                value={(calcInput[key as keyof PermenkesCalculationInput] as number | undefined) ?? ''}
+                onChange={e => { setVerified(false); setCalcInput(prev => ({...prev, [key]:e.target.value === '' ? undefined : Number(e.target.value)})); }}
+                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1"/></label>)}
+              {!isTermite && <label>5 nilai tertinggi Flygrill (pisahkan koma)<input type="text"
+                value={calcInput.flygrillTop5Readings?.join(',') ?? ''}
+                onChange={e => {setVerified(false); setCalcInput(prev => ({...prev, flygrillTop5Readings:e.target.value.split(',').map(x => x.trim() === '' ? NaN : Number(x))}));}}
+                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1"/></label>}
+            </div>
+          </details>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-            {metrics.map(metric => (
+            {metrics.map(metric => {
+              const ready = ({
+                rat_success_trap:availableMetricToggles.enableRatSuccessTrap, cockroach_index:availableMetricToggles.enableCockroachIndex,
+                mosquito_mbr:availableMetricToggles.enableMosquitoMbr, fly_index:availableMetricToggles.enableFlyIndex,
+                larva_abj:availableMetricToggles.enableLarvaFreeIndex, termite_bait_rate:availableMetricToggles.enableTermiteBaitInfestation,
+                termite_protection_index:availableMetricToggles.enableTermiteStructureProtection, termite_drilling_realization:availableMetricToggles.enableTermiteDrillingRealization
+              })[metric.key];
+              return (
               <label
                 key={metric.key}
                 className={`rounded-xl border p-3 text-xs cursor-pointer transition-all ${
@@ -775,6 +717,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                   <input
                     type="checkbox"
                     checked={metric.enabled}
+                    disabled={!ready}
                     onChange={e => {
                       const checked = e.target.checked;
                       setToggles(prev => ({
@@ -805,8 +748,8 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                     }}
                   />
                 </div>
-                <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{metric.calculationBreakdown}</p>
-                {toggles.showSbmklComplianceBadge && (
+                <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{ready ? metric.calculationBreakdown : "Data pengukuran belum lengkap."}</p>
+                {ready && metric.enabled && toggles.showSbmklComplianceBadge && (
                   <p
                     className={`mt-1.5 text-[11px] font-bold ${
                       metric.isCompliant ? 'text-emerald-600' : 'text-amber-600'
@@ -816,7 +759,7 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
                   </p>
                 )}
               </label>
-            ))}
+            ); })}
           </div>
         </div>
 
@@ -919,18 +862,21 @@ export const MonthlyRecapBuilderModal: React.FC<MonthlyRecapBuilderModalProps> =
           </div>
         </div>
 
+        {notice && <p role={notice.tone === 'error' ? 'alert' : 'status'} className="rounded-lg border border-[var(--border-subtle)] p-3 text-sm">{notice.text}</p>}
+        {!entries.length && <label className="flex gap-2 items-start text-xs"><input type="checkbox" data-recap-attestation checked={zeroVerified} onChange={e=>{setZeroVerified(e.target.checked);setVerified(false);}}/>Saya telah memeriksa catatan sumber; tidak ada temuan positif untuk periode ini (bukan sekadar data kosong).</label>}
+        <label className="flex gap-2 items-start text-xs"><input type="checkbox" data-recap-attestation checked={verified} onChange={e=>setVerified(e.target.checked)}/>Saya telah memverifikasi identitas, temuan, pengukuran dan narasi berdasarkan catatan aktual.</label>
         {/* Footer Actions */}
         <div className="flex items-center justify-end gap-2.5 border-t border-[var(--border-subtle)] pt-4">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => { if (!exporting) onClose(); }}
             className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
           >
             Batal
           </button>
           <button
             type="button"
-            disabled={exporting}
+            disabled={exporting || pulling || !verified || (!entries.length && !zeroVerified)}
             onClick={handleDownloadPdf}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer ${
               isTermite ? 'bg-purple-700 hover:bg-purple-800' : 'bg-[var(--accent)] hover:bg-[var(--accent-hover)]'

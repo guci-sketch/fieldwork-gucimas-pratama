@@ -1,3 +1,7 @@
+import { reportExportRows, reportRowsToCsv } from '@/shared/utils/reportExportRows';
+import { matchesRecapVisit, isRecapMonth } from '@/shared/lib/recapIntegrity';
+import type { ReportCategoryMode } from '@/shared/lib/permenkesRecapEngine';
+import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { sendPasswordResetEmail } from './auth';
 import { TRACKING_TECHNICIAN_ROLE } from './trackingEvidence';
 import { FIELDWORK_ACCOUNT_ROLES, scopeFieldworkAccounts, canManageFieldworkAccount } from './fieldworkAccountScope';
@@ -136,8 +140,9 @@ export async function fetchAdminReports(filters: Partial<ReportFilters>): Promis
   const { rows: data, totalCount: exactCount } = await fetchReportPageRows(async (from, to) => {
     const { data: rows, error, count } = await makeQuery().range(from, to);
     if (error) {
-      throw toHumanReadableApiError(error,
-        'Daftar laporan lapangan belum dapat dimuat. Periksa koneksi Anda lalu coba lagi.');
+      const friendly = toHumanReadableApiError(error, 'Daftar laporan lapangan belum dapat dimuat. Periksa koneksi Anda lalu coba lagi.');
+      const failure = reportFailure('REPORT_LIST_QUERY', error, friendly.message);
+      throw new ApiError(friendly.status, failure.message);
     }
     if (count == null) throw new ApiError(500, 'Jumlah laporan belum dapat dipastikan.');
     if (getTargetCompanyId() !== companyId || useAuthStore.getState().user?.uid !== userId)
@@ -440,22 +445,46 @@ export async function reviewReport(id: string, notes: string): Promise<WorkRepor
   return fetchAdminReportDetail(id);
 }
 
+/** All filtered rows, preserving the same scoped query and detecting changing/partial results. */
+export async function fetchAllAdminReports(filters: Partial<ReportFilters>): Promise<WorkReportListItem[]> {
+  const companyId = getTargetCompanyId(), uid = useAuthStore.getState().user?.uid;
+  const current = () => companyId && uid && getTargetCompanyId() === companyId && useAuthStore.getState().user?.uid === uid;
+  if (!current()) throw new ApiError(403, 'Sesi tidak tersedia.');
+  const result: WorkReportListItem[] = [];
+  const ids = new Set<string>();
+  let expected: number | undefined;
+  for (let page = 1; ; page++) {
+    if (!current()) throw new ApiError(403, 'Sesi berubah. Ulangi ekspor.');
+    const data = await fetchAdminReports({ ...filters, page, limit: 1000 });
+    if (!current()) throw new ApiError(403, 'Sesi berubah. Ulangi ekspor.');
+    expected ??= data.totalCount;
+    if (expected !== data.totalCount || data.reports.some(r => ids.has(r.id))) throw new Error('Daftar berubah saat dimuat. Muat ulang lalu coba lagi.');
+    for (const r of data.reports) { ids.add(r.id); result.push(r); }
+    if (result.length === expected) return result;
+    if (!data.reports.length || result.length > expected) throw new Error('Daftar laporan belum lengkap. Muat ulang lalu coba lagi.');
+  }
+}
+
+export async function fetchRecapVisits(customer: string, month: string, mode: ReportCategoryMode): Promise<WorkReport[]> {
+  if (!customer.trim() || !isRecapMonth(month)) throw new Error('Pilih klien dan periode yang benar.');
+  const company = getTargetCompanyId(), uid = useAuthStore.getState().user?.uid;
+  const current = () => company && uid && getTargetCompanyId() === company && useAuthStore.getState().user?.uid === uid;
+  if (!current()) throw new ApiError(403, 'Sesi tidak tersedia.');
+  const list = (await fetchAllAdminReports({ status: 'FINISHED', search: customer })).filter(r => matchesRecapVisit(r, customer, month, mode));
+  const results: WorkReport[] = [];
+  for (const r of list) {
+    if (!current()) throw new ApiError(403, 'Sesi berubah.');
+    const detail = await fetchAdminReportDetail(r.id);
+    if (!current() || detail.id !== r.id || !matchesRecapVisit(detail, customer, month, mode)) throw new Error('Data kunjungan berubah; ulangi penarikan data.');
+    results.push(detail);
+  }
+  return results;
+}
+
 export async function downloadReportsCsv(filters: Partial<ReportFilters>): Promise<void> {
-  const { reports } = await fetchAdminReports({ ...filters, page: 1, limit: 1000 });
-  const header = ['ID', 'Proyek', 'Klien', 'Teknisi', 'Layanan', 'Status', 'Skor Risiko', 'Level Risiko', 'Tanggal'];
-  const rows = reports.map(r => [
-    r.id,
-    `"${(r.project.name || '').replace(/"/g, '""')}"`,
-    `"${(r.project.clientName || '').replace(/"/g, '""')}"`,
-    `"${(r.executor.name || '').replace(/"/g, '""')}"`,
-    r.project.serviceType,
-    r.status,
-    String(r.riskScore),
-    r.riskLevel,
-    r.createdAt,
-  ]);
-  const csv = [header.join(','), ...rows.map(r => r.join(','))].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const reports = await fetchAllAdminReports(filters);
+  const csv = reportRowsToCsv(reportExportRows(reports));
+  const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -463,7 +492,7 @@ export async function downloadReportsCsv(filters: Partial<ReportFilters>): Promi
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 export interface AdminUser {

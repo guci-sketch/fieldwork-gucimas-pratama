@@ -1,3 +1,4 @@
+import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -570,7 +571,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
       });
     } catch (err) {
       if (sessionCurrent()) setValidationMsg(
-        err instanceof Error ? err.message : 'Treatment belum berhasil dikirim. Periksa koneksi dan coba lagi.'
+        reportFailure('WORKSHEET_SUBMIT',err,'Laporan belum dapat dipastikan tersimpan. Periksa status tugas sebelum mencoba kembali.').message
       );
       return;
     } finally {

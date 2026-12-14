@@ -8,7 +8,8 @@
  * - Hanya menampilkan dan memvisualisasikan hama/indikasi yang memiliki total > 0 (`activePests`).
  * - Menampilkan kalkulator Permenkes 2023 (untuk PCO) atau Kalkulator Proteksi Struktur & Baiting (untuk Anti Rayap) yang di-toggle ON.
  */
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
+import { verifiedMetricToggles } from './recapIntegrity';
 import type { Letterhead } from './quotationLetterPdf';
 import { GUCI_LETTERHEAD } from './quotationLetterPdf';
 import {
@@ -32,6 +33,7 @@ export interface MonthlyRecapReportData {
   compilerName: string;
   supervisorName: string;
   entries: RoomPestEntry[];
+  noPositiveFindingsVerified?: boolean;
   toggles: PermenkesToggleConfig;
   calcInput: PermenkesCalculationInput;
   narratives: EditableRecapNarratives;
@@ -50,6 +52,8 @@ export function generateMonthlyRecapPDF(data: MonthlyRecapReportData): Blob {
     throw new Error('FORBIDDEN: Hanya Admin yang dapat men-generate Laporan Rekapitulasi Bulanan.');
   }
 
+  if (!data.customerName.trim() || !data.periodLabel.trim() || !data.compilerName.trim() || !data.supervisorName.trim()) throw new Error('Identitas rekap tidak lengkap.');
+  if (!data.entries.length && !data.noPositiveFindingsVerified) throw new Error('Konfirmasi pemeriksaan aktual diperlukan untuk rekap tanpa temuan.');
   const mode: ReportCategoryMode = data.categoryMode ?? 'PCO';
   const isTermite = mode === 'AR';
   const primaryColor = isTermite ? '#5b21b6' : '#0f766e'; // Ungu tua untuk Anti Rayap, Hijau Teal untuk Pest Control
@@ -57,7 +61,8 @@ export function generateMonthlyRecapPDF(data: MonthlyRecapReportData): Blob {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   const lh = data.letterhead ?? GUCI_LETTERHEAD;
   const matrix = buildFilteredRecapMatrix(data.entries);
-  const metrics = calculatePermenkesMetrics(matrix, data.calcInput, data.toggles, mode);
+  if (!matrix.summaryRows.length && !data.noPositiveFindingsVerified) throw new Error('Konfirmasi pemeriksaan aktual diperlukan untuk rekap tanpa temuan.');
+  const metrics = calculatePermenkesMetrics(matrix, data.calcInput, verifiedMetricToggles(data.calcInput, data.toggles), mode);
   const enabledMetrics = metrics.filter(m => m.enabled);
 
   let y = 20;

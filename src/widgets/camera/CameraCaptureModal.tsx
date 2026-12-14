@@ -1,3 +1,4 @@
+import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Camera, RefreshCw, X, Check, MapPin, ShieldCheck, AlertTriangle, Crosshair, Loader2 } from 'lucide-react';
 import { applyWatermarkToCanvas, canvasToJpegBlob } from '@/shared/utils/watermark';
@@ -203,7 +204,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         const message = err instanceof Error && err.name === 'NotAllowedError'
           ? 'Izin kamera ditolak. Aktifkan akses kamera pada pengaturan peramban untuk melanjutkan.'
           : 'Kamera tidak dapat diakses. Pastikan tidak digunakan aplikasi lain, atau gunakan opsi Kamera HP di bawah.';
-        if (!cancelled) setCamera({ status: 'blocked', message });
+        if (!cancelled) setCamera({ status: 'blocked', message: reportFailure('CAMERA_PERMISSION',err,message).message });
       }
     };
 
@@ -335,8 +336,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
 
     } catch (err) {
-      console.error('Gagal memproses foto kamera native:', err);
-      setSubmitError('Gagal memproses foto dari kamera HP. Silakan coba lagi.');
+      setSubmitError(reportFailure('CAMERA_NATIVE_PROCESS',err,'Gagal memproses foto dari kamera HP. Silakan coba lagi.').message);
     } finally {
       URL.revokeObjectURL(objectUrl);
       setIsProcessing(false);
@@ -371,8 +371,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         setCapturedBlob(blob);
         setCapturedPreviewUrl(URL.createObjectURL(blob));
       } catch (e) {
-        console.error('Gagal memproses foto:', e);
-        setSubmitError('Gagal memproses hasil foto. Silakan ambil ulang.');
+        setSubmitError(reportFailure('CAMERA_CAPTURE_PROCESS',e,'Gagal memproses hasil foto. Silakan ambil ulang.').message);
       } finally {
         setIsProcessing(false);
       }

@@ -1,3 +1,4 @@
+import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
 import { isUsableLocation, requireUsableLocation } from '@/shared/utils/locationEvidence';
 import { attendanceSavedMessage, resolveAttendanceAnchor, resolveFieldSyncStatus } from './fieldAttendanceUi';
 import { fieldTaskDate, groupAssignedReportTasks } from './fieldTaskList';
@@ -322,7 +323,7 @@ const ExecutorHomeSession: React.FC = () => {
           setReports(prev => prev.map(r => (r.id === full.id ? full : r)));
         }
       })
-      .catch(() => { /* abaikan saat offline */ });
+      .catch(err => { if (!cancelled && identityRef.current === identity) reportFailure('TECH_DETAIL_REFRESH',err,'Detail laporan belum dapat dimuat.'); });
     return () => { cancelled = true; };
   }, [selectedReportId, identity]);
 
@@ -525,6 +526,7 @@ const ExecutorHomeSession: React.FC = () => {
     } catch (err) {
       if (!current()) return false;
       const failure = taskSyncError('sync', err);
+      reportFailure('TASK_SYNC',err,'Sinkronisasi tugas gagal.');
       if (isNetworkOfflineError(failure)) {
         if (!navigator.onLine) setIsOnline(false);
         else setIsNetworkUnstable(true);
@@ -795,6 +797,7 @@ const ExecutorHomeSession: React.FC = () => {
     } catch (err) {
       if (err instanceof AttendanceStateUnknownError || isNetworkOfflineError(err)) {
         if (identityRef.current !== identity) return;
+        reportFailure('ATTENDANCE_RECONCILE',err,'Presensi belum dapat dipastikan.');
         attendanceNeedsRefresh.current = true;
         setFreshness('stale');
         setActiveCameraAction(null);
@@ -805,7 +808,7 @@ const ExecutorHomeSession: React.FC = () => {
         await loadData();
         return;
       }
-      throw new Error(err instanceof Error ? err.message : 'Gagal menyimpan foto. Coba lagi.');
+      throw new Error(reportFailure('FIELD_CAPTURE_' + type,err,'Foto belum dapat disimpan. Periksa koneksi dan coba lagi.').message);
     }
   };
 
@@ -869,6 +872,7 @@ const ExecutorHomeSession: React.FC = () => {
     } catch (err) {
       if (err instanceof AttendanceStateUnknownError || isNetworkOfflineError(err)) {
         if (identityRef.current !== identity) return;
+        reportFailure('ATTENDANCE_RECONCILE',err,'Presensi belum dapat dipastikan.');
         attendanceNeedsRefresh.current = true;
         setFreshness('stale');
         setCheckoutEvidence(null);
@@ -877,9 +881,9 @@ const ExecutorHomeSession: React.FC = () => {
         setActionError(err instanceof AttendanceStateUnknownError ? err.message
           : 'Koneksi terputus. Penilaian belum dapat dipastikan terkirim; muat ulang tugas sebelum mengambil bukti baru.');
         await loadData();
-        return;
+        throw new Error('Penilaian belum dapat dipastikan tersimpan. Periksa status tugas.');
       }
-      throw new Error(err instanceof Error ? err.message : 'Gagal menyelesaikan pekerjaan. Coba lagi.');
+      throw new Error(reportFailure('CHECKOUT_SUBMIT',err,'Penyelesaian pekerjaan belum dapat dikonfirmasi. Periksa status tugas.').message);
     }
     if (identityRef.current !== identity) return;
     setCheckoutEvidence(null);

@@ -1,3 +1,4 @@
+import { debugStep } from '@/shared/utils/fieldworkDiagnostics';
 import type { WorkReport, Project } from '@/entities/types';
 import { generateVisitReportPDF, visitReportFromWorkReport } from '@/shared/lib/visitReportPdf';
 import type { VisitFinding } from '@/shared/lib/visitReportPdf';
@@ -25,6 +26,7 @@ export interface ExportReportOptions {
   findings?: VisitFinding[];
   saran?: string;
   idCustomer?: string;
+  isCurrent?: () => boolean;
 }
 
 export interface ExportPdfResult {
@@ -67,6 +69,7 @@ export async function exportReportToPdf(
   _project?: Project,
   opts: ExportReportOptions = {}
 ): Promise<ExportPdfResult> {
+  debugStep('VISIT_PDF_PREPARE','start',report.photos?.length ?? 0);
   const order = { CHECK_IN: 0, PROGRESS: 1, CHECK_OUT: 2 } as const;
   const sorted = [...(report.photos ?? [])].sort(
     (a, b) => order[a.photoType] - order[b.photoType] || +new Date(a.capturedAt) - +new Date(b.capturedAt),
@@ -89,20 +92,15 @@ export async function exportReportToPdf(
   );
 
   // Prepare both technician and customer signatures (rasterizing SVG data URLs so jsPDF embeds them)
-  let rawTechSig = opts.petugasSignature || report.technicianSignature || undefined;
-  if (!rawTechSig && typeof localStorage !== 'undefined') {
-    try {
-      rawTechSig = localStorage.getItem(`gep_tech_sig_${report.id}`) || undefined;
-    } catch {
-      // ignore storage access issues
-    }
-  }
+  const rawTechSig = report.technicianSignature || undefined;
   const [petugasSignature, customerSignature, cfg] = await Promise.all([
     prepareSignatureForPdf(rawTechSig),
     prepareSignatureForPdf(report.customerSignature),
     resolveConfigOfflineSafe(opts.companyId),
   ]);
 
+  if (photos.some((p,i) => !p.dataUrl && !sorted[i].purgedAt)) throw new Error('Foto bukti belum dapat dibaca lengkap.');
+  if ((rawTechSig && !petugasSignature) || (report.customerSignature && !customerSignature)) throw new Error('Tanda tangan tersimpan belum dapat dibaca.');
   const ro = reportOptionsFromTemplates(cfg.templates);
   const data = visitReportFromWorkReport(report, {
     letterhead: opts.letterhead ?? cfg.letterhead,
@@ -120,6 +118,7 @@ export async function exportReportToPdf(
 
   const filename = buildReportPdfFilename(report);
   const blob = generateVisitReportPDF(data);
+  if (opts.isCurrent && !opts.isCurrent()) throw new Error("Sesi atau pilihan laporan berubah. Ulangi ekspor.");
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -130,6 +129,7 @@ export async function exportReportToPdf(
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 
+  debugStep('VISIT_PDF_PREPARE','success',photos.length);
   return { filename, sizeBytes: blob.size };
 }
 
@@ -138,9 +138,10 @@ export async function exportReportToPdf(
  * Khusus Admin (`userRole === 'ADMIN'`).
  */
 export async function exportMonthlyRecapToPdf(
-  payload: Omit<MonthlyRecapReportData, 'letterhead'> & { companyId?: string | null }
+  payload: Omit<MonthlyRecapReportData, 'letterhead'> & { companyId?: string | null; isCurrent?: () => boolean }
 ) {
   const cfg = await resolveDocumentConfig(payload.companyId);
+  if (payload.isCurrent && !payload.isCurrent()) throw new Error('Sesi atau perusahaan aktif berubah.');
   const blob = generateMonthlyRecapPDF({
     ...payload,
     letterhead: cfg.letterhead,

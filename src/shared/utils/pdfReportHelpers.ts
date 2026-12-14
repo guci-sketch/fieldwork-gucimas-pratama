@@ -32,7 +32,7 @@ export function buildReportPdfFilename(
   const parsed = rawDate ? new Date(rawDate) : new Date();
   const dateSegment = Number.isNaN(parsed.getTime())
     ? new Date().toISOString().slice(0, 10)
-    : parsed.toISOString().slice(0, 10);
+    : new Date(parsed.getTime() + 7*3600000).toISOString().slice(0, 10);
 
   return `${prefix}_${clientSegment}_${woTag}_${dateSegment}.pdf`;
 }
@@ -59,8 +59,9 @@ export function buildPdfPhotoCaption(
   if (photo.capturedAt) {
     const d = new Date(photo.capturedAt);
     if (!Number.isNaN(d.getTime())) {
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mm = String(d.getMinutes()).padStart(2, '0');
+      const wib = new Date(d.getTime() + 7*3600000);
+      const hh = String(wib.getUTCHours()).padStart(2, '0');
+      const mm = String(wib.getUTCMinutes()).padStart(2, '0');
       timeSuffix = ` (${hh}.${mm} WIB)`;
     }
   }

@@ -1,3 +1,4 @@
+import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
 import { supabase, createActorSupabaseClient } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/geo';
@@ -273,7 +274,7 @@ async function loadReport(id: string, actor: Actor): Promise<WorkReport> {
     .eq('id', id).eq('company_id', actor.companyId).single();
   actor.ensureActor();
   if (error || !data || (data as any).id !== id || (data as any).projects?.company_id !== actor.companyId) {
-    throw new Error(error?.message || 'Laporan kerja atau proyek tidak ditemukan di perusahaan ini.');
+    throw new Error(reportFailure('WORK_REPORT_DETAIL', error ?? new Error('Invalid scoped report'), 'Laporan kerja tidak dapat dimuat. Periksa tugas dan perusahaan aktif.').message);
   }
   const report = mapDbWorkReportFull(data);
   const executor = (data as any).users;
@@ -469,7 +470,8 @@ export async function submitTreatment(reportId: string, input: TreatmentInput): 
     .from('treatment_records')
     .upsert(payload, { onConflict: 'work_report_id' }).select('work_report_id').maybeSingle();
   actor.ensureActor();
-  if (error || data?.work_report_id !== reportId) throw new Error(error?.message || 'Treatment belum terkonfirmasi. Muat ulang laporan.');
+  if (error || data?.work_report_id !== reportId) throw new Error(reportFailure('TREATMENT_SAVE',error ?? new Error('Missing receipt'),'Treatment belum terkonfirmasi. Muat ulang laporan.').message);
+  debugStep('TREATMENT_SAVE','success');
   return loadReport(reportId, actor);
 }
 

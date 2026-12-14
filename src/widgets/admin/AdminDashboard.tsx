@@ -22,6 +22,7 @@ import {
 } from '@/entities/types';
 import {
   fetchAdminReports,
+  fetchAllAdminReports,
   fetchAdminReportDetail,
   fetchAdminSummary,
   fetchExecutors,
@@ -30,7 +31,7 @@ import {
   updateRiskConfig,
   resetRiskConfig,
   reviewReport,
-  downloadReportsCsv,
+
   fetchUsers,
   suspendUser,
   activateUser,
@@ -63,6 +64,8 @@ import { AllProjectsMap } from '../maps/AllProjectsMap';
 import { PhotoViewerModal } from '../common/PhotoViewerModal';
 import { AuthedImage } from '../common/AuthedImage';
 import { RISK_LEVEL_OPTIONS, STATUS_OPTIONS, getWorkReportStatusMeta } from '@/shared/utils/riskMeta';
+import { reportExportRows, reportRowsToCsv } from '@/shared/utils/reportExportRows';
+import { debugStep, reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { exportTableToExcel, exportTableToPDF } from '@/shared/utils/exportUtils';
 import { exportReportToPdf } from '@/shared/utils/pdfExport';
 import {
@@ -335,7 +338,7 @@ export const AdminDashboard: React.FC = () => {
   const [archivePreviewEntries, setArchivePreviewEntries] = useState<ArchivePhotoEntry[]>([]);
   const [archivePreparing, setArchivePreparing] = useState(false);
   const [archiveDownloading, setArchiveDownloading] = useState(false);
-  const [archiveOffloadDb, setArchiveOffloadDb] = useState(true);
+  
   const [archiveScopeTitle, setArchiveScopeTitle] = useState('Semua Laporan pada Filter');
 
   // Feedback banner & reversible undo state
@@ -384,12 +387,12 @@ export const AdminDashboard: React.FC = () => {
       await exportReportToPdf(selectedReport, undefined, {
         companyId,
         createdBy: user?.name ?? selectedReport.executorName,
+        isCurrent: () => isDetailCurrent(detailSelection, selectedReport.id),
       });
     } catch (err) {
-      console.error('[pdf] gagal membuat laporan kunjungan', err);
       setActionBanner({
         tone: 'error',
-        message: 'Gagal membuat PDF laporan kunjungan. Periksa data laporan lalu coba lagi.',
+        message: reportFailure('VISIT_PDF', err, 'PDF kunjungan belum dapat dibuat. Periksa data laporan lalu coba lagi.').message,
       });
     } finally {
       setPdfBusy(false);
@@ -429,9 +432,7 @@ export const AdminDashboard: React.FC = () => {
     } catch (err) {
       if (!current()) return;
       setReportsError({ key: reportListKey, message:
-        err instanceof ApiError
-          ? err.message
-          : 'Daftar laporan belum dapat dimuat. Periksa koneksi internet Anda lalu coba lagi.' });
+        reportFailure('REPORT_LIST', err, 'Daftar laporan belum dapat dimuat. Muat ulang lalu coba lagi.').message });
     } finally {
       if (current()) setReportsLoading(false);
     }
@@ -632,7 +633,7 @@ export const AdminDashboard: React.FC = () => {
       })
       .catch(err => {
         if (!canceled && isDetailCurrent(ticket)) setDetailError(
-          err instanceof ApiError ? err.message : 'Detail laporan belum dapat dimuat. Periksa koneksi dan akses Anda.'
+          reportFailure('REPORT_DETAIL', err, 'Detail laporan belum dapat dimuat. Muat ulang lalu coba lagi.').message
         );
       })
       .finally(() => {
@@ -843,39 +844,54 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  const handleExportExcel = () => {
-    exportTableToExcel(reports, 'Laporan_FieldWork');
-  };
-
-  const handleExportPDF = () => {
-    const cols = ['projectName', 'clientName', 'executorName', 'status', 'riskScore'];
-    exportTableToPDF(reports, cols, 'Laporan Lapangan', 'Laporan_FieldWork');
-  };
-
-  const handleExportCsv = async () => {
-    if (isExporting) return;
+  const exportBusyRef = useRef(false);
+  const exportTabRef = useRef(activeTab);
+  exportTabRef.current = activeTab;
+  const handleExport = async (format: 'PDF' | 'EXCEL' | 'CSV') => {
+    if (exportBusyRef.current || reportsLoading || reportsError) return;
+    exportBusyRef.current = true;
     setIsExporting(true);
+    const scope = dashboardScopeRef.current, filterKey = reportListKeyRef.current;
+    const current = () => dashboardScopeRef.current === scope && reportListKeyRef.current === filterKey && exportTabRef.current === activeTab;
+    debugStep('REPORT_EXPORT_' + format, 'start');
     try {
-      await downloadReportsCsv(effectiveFilters);
-    } catch {
-      setActionBanner({
-        tone: 'error',
-        message: 'Gagal mengekspor CSV. Periksa koneksi internet Anda lalu coba lagi.',
-      });
+      const fetched = await fetchAllAdminReports(effectiveFilters);
+      if (!current()) return;
+      const selected = activeTab === 'anomalies' ? fetched.filter(r => r.status === 'FLAGGED' || r.riskScore >= 40) : fetched;
+      const rows = reportExportRows(selected);
+      if (!rows.length) {
+        setActionBanner({ tone: 'info', message: 'Tidak ada laporan sesuai filter untuk diekspor.' });
+        return;
+      }
+      if (format === 'PDF') {
+        const cols = ['Tanggal', 'Proyek', 'Klien', 'Teknisi', 'Layanan', 'Status', 'Skor Risiko', 'Level Risiko'];
+        exportTableToPDF(rows, cols, 'Laporan Lapangan', 'Laporan_FieldWork');
+      } else if (format === 'EXCEL') exportTableToExcel(rows, 'Laporan_FieldWork');
+      else {
+        const url = URL.createObjectURL(new Blob(['\uFEFF', reportRowsToCsv(rows)], { type: 'text/csv;charset=utf-8;' }));
+        const a = document.createElement('a');
+        a.href = url; a.download = 'Laporan_FieldWork.csv'; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+      debugStep('REPORT_EXPORT_' + format, 'success', rows.length);
+      setActionBanner({ tone: 'success', message: `File ${format} berisi ${rows.length} laporan sesuai filter telah dibuat. Periksa daftar unduhan.` });
+    } catch (err) {
+      if (current()) setActionBanner({ tone: 'error', message: reportFailure('REPORT_EXPORT_' + format, err, 'Ekspor belum berhasil. Muat ulang laporan lalu coba lagi.').message });
     } finally {
-      setIsExporting(false);
+      exportBusyRef.current = false; setIsExporting(false);
     }
   };
 
   /**
    * Membuka modal Unduh Arsip Foto Raw (.ZIP kompatibel WinRAR) untuk 1 laporan yang sedang dibuka.
    */
+  const archiveScopeRef = useRef(dashboardScope);
   const handleOpenArchiveForSingleReport = (report: WorkReport) => {
+    archiveScopeRef.current = dashboardScopeRef.current;
     const entries = buildArchivePhotoEntries([report]);
     setArchiveScopeTitle(`${report.clientName || report.projectName} — ${report.executorName}`);
     setArchiveTargetReports([report]);
     setArchivePreviewEntries(entries);
-    setArchiveOffloadDb(true);
     setArchiveModalOpen(true);
   };
 
@@ -884,18 +900,24 @@ export const AdminDashboard: React.FC = () => {
    */
   const handleOpenArchiveForFilteredReports = async () => {
     if (archivePreparing) return;
+    archiveScopeRef.current = dashboardScopeRef.current;
+    const scope = archiveScopeRef.current;
     setArchivePreparing(true);
     setArchiveModalOpen(true);
-    setArchiveScopeTitle(`Filter Laporan Aktif (${visibleReports.length} Laporan)`);
+    setArchiveScopeTitle(`Halaman Laporan Aktif (${visibleReports.length} laporan)`);
+    setArchivePreviewEntries([]); setArchiveTargetReports([]);
     try {
       const fullReports = await Promise.all(
-        visibleReports.map(r => fetchAdminReportDetail(r.id).catch(() => null))
+        visibleReports.map(r => fetchAdminReportDetail(r.id))
       );
-      const validReports = fullReports.filter((r): r is WorkReport => r !== null);
+      if (scope !== dashboardScopeRef.current) throw new Error('Sesi atau perusahaan aktif berubah.');
+      const validReports = fullReports;
       const entries = buildArchivePhotoEntries(validReports);
       setArchiveTargetReports(validReports);
       setArchivePreviewEntries(entries);
-      setArchiveOffloadDb(true);
+    } catch (err) {
+      setArchiveModalOpen(false); setArchivePreviewEntries([]); setArchiveTargetReports([]);
+      setActionBanner({ tone: 'error', message: reportFailure('PHOTO_ARCHIVE_PREPARE', err, 'Foto belum dapat dimuat lengkap. Coba lagi.').message });
     } finally {
       setArchivePreparing(false);
     }
@@ -903,8 +925,7 @@ export const AdminDashboard: React.FC = () => {
 
   /**
    * Mengeksekusi pengunduhan arsip foto raw (.ZIP / WinRAR) dengan nama file sesuai
-   * Tanggal + Laporan/Pelanggan + Teknisi + Tahap, serta menghapus foto raw dari DB
-   * sementara salinan foto di dalam PDF tetap tersimpan aman.
+   * Tanggal + Laporan/Pelanggan + Teknisi + Tahap. Unduhan bersifat baca-saja.
    */
   const handleExecuteArchiveDownload = async () => {
     if (archiveDownloading || archivePreviewEntries.length === 0) return;
@@ -912,7 +933,8 @@ export const AdminDashboard: React.FC = () => {
     const ticket = detailSelection;
     try {
       const result = await downloadRawPhotosArchiveAndOffload(archiveTargetReports, {
-        offloadRawFromDb: archiveOffloadDb,
+        offloadRawFromDb: false,
+        isCurrent: () => archiveScopeRef.current === dashboardScopeRef.current,
       });
 
       if (ticket && isDetailCurrent(ticket) && archiveTargetReports.some(r => r.id === ticket.id)) {
@@ -921,18 +943,15 @@ export const AdminDashboard: React.FC = () => {
       }
       await loadReports();
 
-      const freedKb = Math.max(1, Math.round(result.freedBytesEstimate / 1024));
       setArchiveModalOpen(false);
       setActionBanner({
         tone: 'success',
-        message: result.offloadedFromDb
-          ? `Arsip ${result.archiveFilename} (${result.totalPhotosArchived} foto raw) berhasil diunduh. Kuota database dihemat ±${freedKb} KB & foto di dalam PDF Laporan Kunjungan tetap tersimpan utuh.`
-          : `Arsip ${result.archiveFilename} (${result.totalPhotosArchived} foto raw) berhasil diunduh.`,
+        message: `Arsip ${result.archiveFilename} (${result.totalPhotosArchived} foto) dibuat. Foto asli tetap tersimpan. Periksa unduhan.`,
       });
     } catch (err) {
       setActionBanner({
         tone: 'error',
-        message: err instanceof Error ? err.message : 'Gagal membuat arsip foto raw.',
+        message: reportFailure('PHOTO_ARCHIVE', err, 'Arsip belum dapat dibuat lengkap. Coba lagi; foto asli tidak dihapus.').message,
       });
     } finally {
       setArchiveDownloading(false);
@@ -957,7 +976,7 @@ export const AdminDashboard: React.FC = () => {
     } catch (err) {
       if (isDetailCurrent(ticket)) setActionBanner({
         tone: 'error',
-        message: err instanceof Error ? err.message : 'Gagal menyimpan verifikasi laporan. Coba lagi.',
+        message: reportFailure('ADMIN_REVIEW', err, 'Verifikasi belum dapat dipastikan tersimpan. Muat ulang laporan sebelum mencoba lagi.').message,
       });
     } finally {
       reviewPendingRef.current.delete(reviewKey(ticket));
@@ -1503,7 +1522,7 @@ export const AdminDashboard: React.FC = () => {
                           onClick={() => void handleOpenArchiveForFilteredReports()}
                           disabled={archivePreparing || visibleReports.length === 0}
                           className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
-                          title="Unduh Arsip Foto Raw (.ZIP kompatibel WinRAR) dengan nama file sesuai Laporan, Teknisi & Tanggal, sekaligus optimasi kuota Database"
+                          title="Unduh Arsip Foto Raw (.ZIP kompatibel WinRAR), foto asli tetap tersimpan"
                         >
                           <Download size={13} />
                           <span>{archivePreparing ? 'Menyiapkan Foto...' : 'Arsip Foto Raw (RAR/ZIP)'}</span>
@@ -1512,7 +1531,8 @@ export const AdminDashboard: React.FC = () => {
                         <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden divide-x divide-[var(--border-subtle)]">
                           <button
                             type="button"
-                            onClick={handleExportPDF}
+                            onClick={() => void handleExport('PDF')}
+                            disabled={isExporting || reportsLoading || !!reportsError}
                             className="inline-flex items-center gap-1.5 h-9 px-3 hover:bg-[var(--bg-tertiary)] text-[var(--text-primary)] text-xs font-semibold transition-colors cursor-pointer"
                             title="Unduh Laporan (PDF)"
                           >
@@ -1521,7 +1541,8 @@ export const AdminDashboard: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={handleExportExcel}
+                            onClick={() => void handleExport('EXCEL')}
+                            disabled={isExporting || reportsLoading || !!reportsError}
                             className="inline-flex items-center gap-1.5 h-9 px-3 hover:bg-[var(--bg-tertiary)] text-[var(--text-primary)] text-xs font-semibold transition-colors cursor-pointer"
                             title="Unduh Laporan (Excel)"
                           >
@@ -1529,8 +1550,8 @@ export const AdminDashboard: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={handleExportCsv}
-                            disabled={isExporting}
+                            onClick={() => void handleExport('CSV')}
+                            disabled={isExporting || reportsLoading || !!reportsError}
                             className="inline-flex items-center gap-1.5 h-9 px-3 hover:bg-[var(--bg-tertiary)] text-[var(--text-primary)] text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
                             title="Unduh Laporan (CSV)"
                           >
@@ -3427,7 +3448,7 @@ export const AdminDashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleOpenArchiveForSingleReport(selectedReport)}
-                        title="Unduh Foto Raw (.ZIP kompatibel WinRAR) & hapus foto raw dari database (foto di PDF tetap aman)"
+                        title="Unduh Foto Raw (.ZIP kompatibel WinRAR), tanpa menghapus foto asli"
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 transition-colors cursor-pointer"
                       >
                         <Download size={14} aria-hidden="true" /> Foto Raw (RAR/ZIP)
@@ -3786,7 +3807,7 @@ export const AdminDashboard: React.FC = () => {
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                       <h4 className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">
-                        Bukti Foto Pekerjaan ({selectedReport.photos.length} / Maks 4 Foto)
+                        Bukti Foto Pekerjaan ({selectedReport.photos.length} foto)
                       </h4>
                       {selectedReport.photos.some(p => !p.purgedAt && Boolean(p.url)) ? (
                         <button
@@ -3795,7 +3816,7 @@ export const AdminDashboard: React.FC = () => {
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition-colors cursor-pointer"
                         >
                           <Download size={12} />
-                          <span>Unduh Foto Raw (RAR/ZIP) &amp; Hapus dari DB</span>
+                          <span>Unduh Foto Raw (ZIP)</span>
                         </button>
                       ) : selectedReport.photos.length > 0 ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
@@ -4117,11 +4138,13 @@ export const AdminDashboard: React.FC = () => {
       </AnimatePresence>
       {showMonthlyRecapModal && (
         <MonthlyRecapBuilderModal
+          key={dashboardScope}
+          isCurrent={() => dashboardScope === dashboardScopeRef.current}
           isOpen={showMonthlyRecapModal}
           initialCategoryMode={recapModalMode}
           onClose={() => setShowMonthlyRecapModal(false)}
           userRole={user?.role}
-          companyId={activeCompanyId}
+          companyId={isSuper ? activeCompanyId : user?.companyId}
           defaultCompilerName={user?.name || 'Admin Operasional'}
           availableCustomers={Array.from(
             new Set([
@@ -4129,7 +4152,6 @@ export const AdminDashboard: React.FC = () => {
               ...quotationsList.map(q => q.kepadaNama).filter(Boolean),
             ])
           )}
-          reports={selectedReport ? [selectedReport] : []}
         />
       )}
       <AnimatePresence>
@@ -4253,26 +4275,7 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={archiveOffloadDb}
-                      onChange={e => setArchiveOffloadDb(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-[var(--border-subtle)] accent-emerald-600 cursor-pointer"
-                    />
-                    <div className="space-y-1">
-                      <span className="font-bold text-[var(--text-primary)] block">
-                        Hapus foto raw dari database setelah diunduh (Hemat Kuota Database)
-                      </span>
-                      <span className="text-[11px] text-[var(--text-secondary)] block leading-relaxed">
-                        Saat dicentang, file foto raw berukuran besar akan dihapus dari database setelah arsip terunduh.{' '}
-                        <strong className="text-emerald-700 dark:text-emerald-300">
-                          Foto di dalam PDF Laporan Kunjungan sudah di-setup otomatis dan TIDAK ikut terhapus
-                        </strong>{' '}
-                        sehingga Anda tetap dapat mencetak atau mengunduh PDF kapan saja lengkap dengan fotonya.
-                      </span>
-                    </div>
-                  </label>
+                  <p className="text-xs text-[var(--text-secondary)]" role="status">Unduhan tidak menghapus foto asli. Pengurangan kuota memerlukan prosedur backup terpisah yang terverifikasi.</p>
                 </>
               )}
             </div>
@@ -4296,15 +4299,13 @@ export const AdminDashboard: React.FC = () => {
                   {archiveDownloading ? (
                     <>
                       <Loader2 size={14} className="animate-spin" />
-                      <span>Mengunduh &amp; Mengoptimasi DB...</span>
+                      <span>Membuat arsip ZIP...</span>
                     </>
                   ) : (
                     <>
                       <Download size={14} />
                       <span>
-                        {archiveOffloadDb
-                          ? `Unduh Arsip (${archivePreviewEntries.length} Foto) & Hapus Raw di DB`
-                          : `Unduh Arsip (${archivePreviewEntries.length} Foto)`}
+                        {`Unduh Arsip (${archivePreviewEntries.length} Foto)`}
                       </span>
                     </>
                   )}
