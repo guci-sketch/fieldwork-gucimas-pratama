@@ -1,5 +1,4 @@
-import { auth } from '@/shared/lib/firebase';
-import { sendPasswordResetEmail } from '@/shared/lib/firebase';
+import { sendPasswordResetEmail } from '@/shared/api/auth';
 import { createUser } from '@/shared/api/admin';
 import type { UserRole } from '@/entities/types';
 
@@ -15,8 +14,7 @@ export interface CreateUserParams {
 }
 
 /**
- * Membuat akun lewat backend (POST /api/admin/users) yang memakai service-role Supabase: login + profil dibuat atomik
- * dan dibatalkan otomatis bila salah satunya gagal; sesi admin tidak berpindah; role/perusahaan tidak bisa dipalsukan
+ * Membuat akun lewat backend (POST /api/admin/users) yang memakai service-role Supabase: login + profil diproses dengan kompensasi jika profil gagal; sesi admin tidak berpindah; role/perusahaan tidak bisa dipalsukan
  * dari browser. (Versi lama menulis tabel `users` langsung dari browser — kini ditolak RLS.)
  */
 export async function createUserByAdmin(params: CreateUserParams): Promise<string> {
@@ -25,5 +23,5 @@ export async function createUserByAdmin(params: CreateUserParams): Promise<strin
 }
 
 export async function sendActivationEmail(email: string): Promise<void> {
-    await sendPasswordResetEmail(auth, email);
+    await sendPasswordResetEmail(email);
 }

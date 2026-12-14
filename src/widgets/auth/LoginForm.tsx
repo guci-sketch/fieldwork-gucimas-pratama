@@ -15,7 +15,6 @@ import {
     CheckCircle2,
 } from "lucide-react";
 import { useAuth } from '@/app/providers/AuthContext';
-import { readPendingInvite, repairPendingInviteUser } from '@/shared/api/inviteService';
 import { sendPasswordResetEmail } from '@/shared/api/auth';
 
 // These credentials are public in a browser build. Enable ONLY on a disposable
@@ -72,22 +71,10 @@ export function LoginPage() {
         const cleanEmail = loginEmail.trim().toLowerCase();
 
         try {
-            let { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
+            const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
                 email: cleanEmail,
                 password: loginPassword,
             });
-
-            if (authErr) {
-                const pending = readPendingInvite();
-                const pendingMatches = pending?.token && pending.email?.trim().toLowerCase() === cleanEmail;
-                const isUnconfirmed = /not confirmed|unconfirmed/i.test(authErr.message);
-                if (pendingMatches && isUnconfirmed &&
-                    await repairPendingInviteUser(cleanEmail, pending.token, pending.name)) {
-                    const retry = await supabase.auth.signInWithPassword({ email: cleanEmail, password: loginPassword });
-                    authData = retry.data;
-                    authErr = retry.error;
-                }
-            }
 
             if (authErr || !authData.user) {
                 if (authErr) {

@@ -3,9 +3,109 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan:** BELUM SELESAI. Pengguna menyatakan patch GPS sebelumnya sudah di-deploy. Patch penugasan dan beranda terbaru masih lokal; check-in, check-out, dan tinjauan end-to-end belum teruji. Lihat pembaruan retest di bagian teratas; bagian terdahulu adalah catatan saat dibuat.
+**Status keseluruhan (14 Desember 2026, RUN-M):** RUN-K deploy/VERIFY dilaporkan pemilik; RUN-L login Admin PASS terbatas, Teknisi gagal unconfirmed. RUN-M memperbaiki provisioning akun via server dan undangan; keputusan pemilik: tanpa quota, role hanya ADMIN/TEKNISI_LAPANGAN. Kandidat lokal, staging retest dan audit RPC legacy DB bersama masih BLOCKED. 
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
+
+## RUN-20261214-L — Retest staging RUN-K
+
+- [x] K-DB-03 metadata VERIFY dari pemilik: attendance/issue/stage G true; 2 SECURITY DEFINER search_path kosong, authenticated execute true & anon false; 3 guard, 15 restrictive policy; target RLS true; fixture SQL sementara 0. Direct DB/runtime bukan PASS.
+- [x] K-DEP-01 owner lapor deploy; UI menunjukkan perilaku RUN-K (hash belum terverifikasi).
+- [x] L-01 J-01 KPI Selesai 1 → drill-down 1 REVIEWED; PASS.
+- [x] L-02 READY 11, Belum dinilai; PASS UI.
+- [x] L-03 kembali filter Semua → REVIEWED 1; KPI global 1 (7 Hari belum ditunggu); PASS terbatas.
+- [x] L-04 J-02 unassigned eksplisit dan daftar teknisi aktif; PASS UI.
+- [x] L-05 fixture judul QA_RUN_L_20261214_SELF_CLAIM dibuat via UI pelanggan QA; READY 11→12. PASS persistensi UI; belum dibuktikan executor NULL/claim API.
+- [x] L-06 dua detail QA berurutan cocok; no review mutation.
+- [x] L-07 pelanggan 9, pin 7, garansi aktif 1; monitoring hijau 1 PASS visual.
+- [x] L-08 roster 7 akun PASS read-only.
+- [x] L-09 logout + login normal Admin; PASS, demo shortcut OFF sesuai expected.
+- [x] L-10 panel event empty state PASS; event delivery belum.
+- [ ] L-B01 P1 FAIL: Peta Pilih Teknisi memuat Admin; role filter source ditemukan.
+- [ ] L-B02 P0 source: Riwayat Rute memakai koordinat dan user fallback sintetis serta READY/createdAt; tidak dianggap evidence valid; perlu fix + retest.
+- [ ] L-N01: Tim & Akun menampilkan role ERP, perlu keputusan apakah pembatasan form juga khusus dua role.
+- [x] L-12 penolakan login akun teknisi ETH: email belum terkonfirmasi dan pesan jelas (PASS negative auth).
+- [ ] L-13 self-claim, Admin event, ownership/team, teknisi logout/login dan Arsip: BLOCKED sampai akun terkonfirmasi.
+- [ ] L-14 GPS fisik, pin sementara, pressure/error jaringan, checkout, review, foto, worksheet/PIC/TTD: NOT RUN.
+- [ ] L-15 direct RLS, dua akun berbeda, Storage, ERP regression: NOT RUN.
+
+Laporan: FIELDWORK_RUN_L_STAGING_RETEST_20261214.md. Fixture QA sengaja dibiarkan untuk kelanjutan uji, tidak ada mutasi pada data non-QA. Release gate tetap BLOCKED.
+
+## RUN-20261214-K — Perbaikan terintegrasi (Ayling Orchestration)
+
+**Status rilis: BLOCKED untuk produksi.** Source RUN-H diperbaiki paralel berdasarkan RUN-J. Artefak RUN-K: blueprint, laporan requirement vs aktual, ZIP source, preview/apply/verify/revert SQL. Tidak ada SQL/data live maupun deploy yang dilakukan pada run ini.
+
+### Source & unit/regression
+- [x] J-01: definisi Selesai COMPLETED + REVIEWED, filter WIB dan pagination; unit PASS. [ ] Retest staging.
+- [x] J-02: Admin pilih teknisi aktif atau Belum ditetapkan eksplisit, READY NULL; assignment SPK dan tanpa konversi legacy. [ ] Claim race/retry/event Admin aktual.
+- [x] J-03/J-04: freshness vs online, auth single hydrate/logout, retry, 2-role gate; penyebab anomali jaringan live belum dikonfirmasi. [ ] Retest sesi/cold-load.
+- [x] K-01/N-01: pin sementara per laporan, mandatory review, outside radius lanjut, UI tidak menyebut valid. [ ] Uji fisik dan runtime.
+- [x] K-02/K-03: RPC check-in/out atomic, lock, server time/Haversine, foto, risk, dual signatures; child RLS/guard candidate. [ ] SQL runtime/tenant/Storage/SPK/service role/ERP.
+- [x] K-04: draf local only scoped akun/tenant; legacy quarantine, no presensi offline replay. [ ] Uji perangkat dan akun berganti.
+- [x] K-05: laporan kendala via RPC dan receipt. [ ] Uji event dan status Admin.
+- [x] N-02: race detail/review Admin; N-03: event label/freshness; N-04/05: camera a11y, warning radius. [ ] Live browser/device.
+- [x] K-new: multi-visit distinct report/date; worksheet no synthetic chemical/area/counts, explicit monitoring-only notes & review. [ ] Uji worksheet/checkout/database.
+- [x] Lint PASS (exit 0); build PASS (3 warning existing).
+- [x] Suite fokus: 172 PASS, 0 FAIL, 0 SKIP.
+- [x] Suite luas: 300 PASS, 0 FAIL, 7 explicit SKIP (307 total, termasuk suite fokus); 7 file gagal impor sebelumnya diperbaiki/diadaptasi. Skip bukan PASS; suite simulasi bukan E2E.
+- [ ] Script integrasi historis local PG dan asumsi replay offline perlu adaptasi terpisah.
+
+### Release checklist terbuka
+- [ ] K-DB-01 backup + identitas DB dummy benar; Stage G tetap terpasang.
+- [ ] K-DB-02 jalankan PREVIEW penuh, runtime assertions + marker rollback; tidak lanjut APPLY bila error.
+- [ ] K-DB-03 setelah review hasil preview, APPLY penuh, VERIFY read-only, no fixture left.
+- [ ] K-DEP-01 deploy ZIP source (enable one-click hanya dummy opt-in; normal login tersedia). Retest hash/versi staging.
+- [ ] K-U01–22: matriks lengkap requirement vs aktual di FIELDWORK_RUN_K_IMPLEMENTATION_REPORT_20261214.md; termasuk GPS fisik, check-in/checkout, kegagalan jaringan, self-claim, RLS, multi-visit, worksheet/TTD/PIC, review, garansi, kontrol, import/export, mobile dan ERP regresi.
+- [ ] Bukti akademik asli: Haversine Uji-2 24,010195 m vs 32,10 m di tabel; UAT/SUS respondent riil.
+- [ ] No-go production sampai requirement wajib verified dan defect kritis/tinggi ditutup; browser tidak menjamin anti spoofing absolut atau PIC privacy; project/report two requests, storage/SPK/service-role audit luar K masih terbuka.
+
+## RUN-20261214-J — Retest staging setelah update pemilik
+
+**Status rilis: BLOCKED.** Perilaku UI RUN-H sudah terlihat pada staging, hash commit belum terverifikasi. Tidak ada mutasi fixture, laporan, SQL, atau source. Laporan lengkap: FIELDWORK_RUN_J_STAGING_RETEST_20261214.md.
+
+- [x] J-T01/H-04 PASS UI: Semua turun 12 → 6, WO-6120/WO-2171 milik Admin tidak muncul; Admin tetap melihat 12. Direct RLS belum diuji.
+- [x] J-T02/H-05 PASS: WO-9436 dan WO-3897 membuka detail tepat; WO-9436 juga konsisten hingga layar check-in.
+- [x] J-T03/BB-B01 PASS UI: tim read-only pada Teknisi, teks hanya Admin mengubah tim.
+- [x] J-T04 PASS terbatas: Arsip 6, 5 aktif, 0 Hari Ini pada sampel 14 Des.
+- [x] J-T05/J-T08 PASS UI empty state: panel claim ada di menu Tugas (bukan Beranda); event Admin ada. Tidak ada tugas eligible/event; claim runtime belum teruji.
+- [x] J-T06 PASS negatif UI: GPS ditolak, kamera tidak tersedia, retry/batal tersedia; WO-9436 tetap Siap. Tidak ada check-in, foto atau koordinat palsu dikirim.
+- [x] J-T09/H-08 PASS: READY menampilkan Belum dinilai.
+- [x] J-T10/BB-B04 PASS: 12 laporan → filter 7 Hari 5, dashboard tetap 11 READY, 0 WORKING, 1 selesai, 0 tinjauan.
+- [x] J-T14 PASS terbatas: pelanggan 9, 7 pin, 2 belum pin, 1 garansi; label No. bukan CUST-ID semu.
+- [x] Kei unit test lokal 34/34 PASS, exit 0, bukan DB/E2E.
+- [ ] J-01 P1 FAIL: KPI Selesai 1 tetapi drill-down 0 termasuk Semua tanggal; lokalisasi source COMPLETED+REVIEWED count vs filter COMPLETED saja.
+- [ ] J-02 P0 FAIL: formulir Admin Jadwalkan tidak menawarkan executor NULL; tanpa teknisi native validation menolak. Self-claim end-to-end BLOCKED sampai fixture eligible tersedia (Admin tidak otomatis mengubah legacy).
+- [ ] J-03 P1 transient FAIL: gagal load beranda walau Online/Tersinkron; retry berhasil. Diagnosis log diperlukan.
+- [ ] J-04 P1 transient FAIL: shortcut Admin percobaan pertama kembali login, kedua berhasil; penyebab belum diketahui.
+- [ ] K-01/N-01 P0 source: pin sementara masih diblokir dan label kamera bertentangan. Implementasi server/DB mandatory review.
+- [ ] K-02/K-03 P0 source: status/foto terpisah, direct write child/risiko, belum terverifikasi atomik, idempotent dan RLS menyeluruh.
+- [ ] K-04 P0 source: queue belum user/tenant scoped dan berpotensi replay lintas akun; audit requirement koneksi presensi.
+- [ ] N-02 P0 source: potensi stale detail/review Admin. Reproduksi dan guard ID.
+- [ ] K-05/N-03/N-04/N-05 P1 source: error handling, sinkronisasi, KPI, event identity, aksesibilitas dan warning radius. Retest.
+- [ ] GPS fisik/radius, check-in/out penuh, worksheet, PIC/TTD, foto, review Admin, RLS direct/tenant/Storage, failure/RLS offline, garansi edge, impor/ekspor, UAT tetap pending.
+- [ ] Izumi: rekonsiliasi 24,010195 m hasil Haversine Uji-2 vs 32,10 m di Tabel 4.9; bukan pengukuran GPS fisik. UAT dan data asli diperlukan.
+  
+Prioritas: J-02 → J-01 → provisional pin, transaksi dan RLS/queue → GPS/checkout E2E → regresi/UAT dan bukti skripsi. Jangan jalankan ulang SQL Stage G. ERP/DIPMS tetap di luar scope.
+
+## RUN-20261214-I — Checkpoint fokus skripsi dan retest deployment
+
+**Lingkup aktif:** Fieldwork 2-role. ERP/DIPMS dihentikan sementara; enam artefak tersimpan, tidak ada migrasi ERP yang perlu dijalankan saat ini.
+**Status rilis:** BLOCKED. Bukti terakhir dari RUN-G tetap berlaku sebagai hasil SQL yang dilaporkan pengguna; tidak ada SQL baru atau akses DB langsung pada RUN-I.
+
+- [x] I-01 — PASS terbatas: sesi Teknisi Budi membuka beranda live pada 14 Desember 2026; 0 Hari Ini, 1 Selesai, 5 Pending.
+- [x] I-02 — FAIL ulang H-04: tab Semua menampilkan 12 jadwal dan 5 aktif, termasuk WO-6120/WO-2171. Ini adalah masalah daftar/isolasi UI; belum merupakan bukti bypass policy langsung.
+- [x] I-03 — FAIL ulang H-05: klik Mulai Kerjakan pada kartu WO-6120 membuka detail WO-9436. Tes dihentikan sebelum check-in; tidak ada perubahan data.
+- [x] I-04 — panel self-claim belum terlihat pada beranda. Claim runtime/notifikasi Admin NOT RUN.
+- [x] I-05 — tes lokal diulang: 14 PASS / 0 FAIL (taskAccess, assignment access/utils, claimTasksApi, claimEventsApi, dashboardReportData). ZIP kandidat RUN-H lolos pemeriksaan integritas arsip; bukan bukti deployment.
+- [ ] I-06 — konfirmasi dan deploy source kandidat RUN-H (atau rekonsiliasi dengan source terbaru bila ada perubahan pemilik). Jangan jalankan ulang SQL G, REVERT, atau SQL ERP/DIPMS.
+- [ ] I-07 — retest H-04/05/08 dan pembatasan tim Admin/teknisi; cocokkan setiap ID tugas dengan lembar kerjanya. Uji self-claim dua teknisi dengan tugas READY executor NULL, Admin event, retry dan larangan claim owner Admin lama.
+- [ ] I-08 — implementasi dan uji pin sementara: server/DB atomik, wajib tinjauan Admin, pin terverifikasi tidak boleh ditimpa teknisi. Jarak >100 m: pekerjaan tetap boleh diteruskan, wajib tinjauan. Browser GPS tidak menjamin anti-spoof 100%.
+- [ ] I-09 — E2E GPS nyata, kamera, treatment, foto, PIC, tanda tangan ganda, checkout, FLAGGED, review Admin; retry dan gagal jaringan tanpa duplikasi atau sukses palsu.
+- [ ] I-10 — RLS runtime seluruh jalur (role/tenant/assignment, child records, Storage, SPK dan service-role API); verifikasi regresi database bersama tanpa menerapkan DIPMS.
+- [ ] I-11 — regresi Dashboard, Arsip, tanggal, pelanggan, garansi, kontrol, impor Excel, ekspor; tinjau test suite lama yang 7 file gagal dimuat, ganti dengan tes sah sesuai implementasi.
+- [ ] I-12 — verifikasi metode dan data Haversine untuk bab skripsi, bukti per skenario blackbox, UAT nyata, dokumentasi requirement vs aktual dan penutupan defect.
+
+Prioritas pengerjaan: I-06 → I-07 → I-08/I-09/I-10 → I-11 → I-12. Jalankan I-08/I-10 berdasarkan baseline source dan skema yang diverifikasi, bukan SQL percobaan tanpa diagnosis. Rilis hanya apabila seluruh requirement wajib lulus, tidak ada defect kritis/tinggi terbuka dan semua hasil penting teruji ulang pada deployment target.
 
 ## Lanjutan RUN-20261211-D — RLS, self-claim dan pin
 
@@ -349,3 +449,19 @@ Release gate: BLOCKED — belum ada migrasi permanen.
 - [ ] Pin sementara, review wajib, GPS fisik, PIC, jaringan, storage, akses lintas tenant/API: NOT RUN / belum selesai.
 
 Tidak ada mutasi data dilakukan pada blackbox RUN-H. Release gate tetap BLOCKED.
+
+
+## RUN-20261214-M — Account provisioning / Konfirmasi otomatis
+**Status:** FIXED LOCAL / staging pending; produksi BLOCKED. Laporan: FIELDWORK_RUN_M_ACCOUNT_REPORT_20261214.md.
+- [x] M-01/M-02: form Admin mengganti signUp browser dengan POST /api/admin/users; Auth Admin email_confirm:true, UUID dan tenant tervalidasi server, dua role.
+- [x] M-03: keputusan terbaru pemilik tanpa batas akun sekarang (kuota 15 deferred SaaS); tidak ada trigger/counter baru.
+- [x] M-04–M-06: guard aktif tenant/role, payload strict, duplicate tanpa takeover, rollback akun Auth baru bila rejection pasti.
+- [x] M-07–M-09: undangan valid, single-use row lock, tanpa jalur legacy fallback; endpoint auto-confirm-email lama dihentikan.
+- [x] M-10–M-11: fault handling kompensasi hati-hati dan canonical URL recovery/undangan.
+- [x] 15 test provisioning lokal; fokus 187 pass; suite 315 pass, 7 skip; lint/build PASS.
+- [ ] M-DB-PREVIEW: konfirmasi project benar, periksa data dan RPC lama; jalankan PREVIEW read-only.
+- [ ] M-DB-APPLY/VERIFY: 4 RPC service-only, users RLS tetap ON dan quota trigger absent.
+- [ ] M-DEPLOY: set server service role dan canonical URL, upload ZIP, retest account Admin dan Teknisi.
+- [ ] M-01–M-14 runtime: login nyata, duplicate, token expiry/reuse/race, akses tenant/role, failure network dan ERP regresi.
+- [ ] M-15 P0 SECURITY: audit fungsi legacy shared ERP yang dapat melakukan perubahan auth/profile; ACL preview pending, definisi aktual belum diperiksa. Jangan go-live sebelum mitigasi dan retest.
+- [ ] Lanjut RUN-L self-claim fixture yang sudah dibuat, Haversine, check-in/out dan review setelah login Teknisi berhasil.

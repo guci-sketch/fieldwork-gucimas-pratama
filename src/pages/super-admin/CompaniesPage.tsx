@@ -1,3 +1,4 @@
+import { publicAppOrigin } from '@/shared/lib/publicAppOrigin';
 import React, { useState, useEffect } from "react";
 import {
     Building2, Plus, RefreshCw, AlertCircle, Loader2,
@@ -197,7 +198,7 @@ export function CompaniesPage() {
                         const superadmins = superadminsByCompany[c.id] || [];
                         const invites = invitesByCompany[c.id] || [];
                         const st = c.status || (c.isActive ? "ACTIVE" : "SUSPENDED");
-                        const origin = typeof window !== "undefined" ? window.location.origin : "";
+                        const origin = typeof window !== "undefined" ? publicAppOrigin() : "";
 
                         return (
                             <div

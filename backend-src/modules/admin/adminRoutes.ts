@@ -20,9 +20,6 @@ adminRouter.param('id', uuidParam);
 // USER MANAGEMENT ROUTES
 // ==========================================
 
-/** Role yang boleh diberikan di dalam sebuah perusahaan. SUPERADMIN tidak pernah dibuat lewat API ini. */
-const TENANT_ROLES = ['ADMIN', 'MARKETING', 'INVENTORY', 'TEKNISI_LAPANGAN'] as const;
-
 adminRouter.get('/users', asyncHandler(async (req, res) => {
   const rows = await query(
     "select id, name, email, nip, phone, role, is_active, created_at from users where company_id = $1 order by created_at desc",
@@ -43,52 +40,6 @@ async function assertNotLastActiveAdmin(id: string, companyId: string) {
     throw new HttpError(400, 'Tidak dapat melakukan aksi ini pada satu-satunya Admin aktif.');
   }
 }
-
-const createUserSchema = z.object({
-  email: z.string().email('Email tidak valid.').max(254),
-  password: z.string().min(8, 'Password minimal 8 karakter.').max(128),
-  name: z.string().trim().min(2, 'Nama wajib diisi.').max(120),
-  role: z.enum(TENANT_ROLES),
-  phone: z.string().trim().max(30).optional(),
-  nip: z.string().trim().max(40).optional(),
-});
-
-/**
- * Membuat akun login (Supabase Auth) + profil `users` untuk perusahaan admin yang sedang login.
- * Dilakukan di server dengan service-role key, sehingga: sesi admin tidak berpindah, akun yatim bisa
- * dibatalkan otomatis bila penyimpanan profil gagal, dan role/perusahaan TIDAK ditentukan klien.
- */
-adminRouter.post('/users', asyncHandler(async (req, res) => {
-  if (!isSupabaseStorageConfigured) throw new HttpError(500, 'SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi di server.');
-  const parsed = createUserSchema.safeParse(req.body);
-  if (!parsed.success) throw new HttpError(400, parsed.error.errors[0]?.message ?? 'Data tidak valid.');
-  const d = parsed.data;
-  const companyId = req.user!.companyId!;
-
-  const { data: created, error } = await getSupabaseClient().auth.admin.createUser({
-    email: d.email, password: d.password, email_confirm: true,
-  });
-  if (error || !created.user) {
-    const dup = /already|registered|exists/i.test(error?.message ?? '');
-    throw new HttpError(dup ? 409 : 400, dup ? 'Email sudah terdaftar.' : `Gagal membuat akun login: ${error?.message ?? 'tidak diketahui'}`);
-  }
-  const uid = created.user.id;
-
-  try {
-    await query(
-      `insert into users (id, company_id, name, email, password_hash, role, phone, nip, is_active)
-       values ($1,$2,$3,$4,'managed-by-supabase-auth',$5,$6,$7,true)`,
-      [uid, companyId, d.name, d.email.toLowerCase(), d.role, d.phone || null, d.nip || null]
-    );
-  } catch (err) {
-    // Batalkan akun login agar tidak ada akun yatim tanpa profil.
-    await getSupabaseClient().auth.admin.deleteUser(uid).catch(e => console.error('[admin] rollback akun auth gagal', uid, e));
-    if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Email atau NIP sudah dipakai pengguna lain.');
-    throw err;
-  }
-  await logAction(req.user!, 'CREATE_USER', 'users', uid, `Membuat akun ${d.name} (${d.role}).`);
-  res.status(201).json({ user: { id: uid, name: d.name, email: d.email.toLowerCase(), role: d.role, is_active: true } });
-}));
 
 adminRouter.post('/users/:id/suspend', asyncHandler(async (req, res) => {
   const { id } = req.params;
@@ -169,13 +120,16 @@ adminRouter.delete('/users/:id', asyncHandler(async (req, res) => {
 
 adminRouter.post('/invites', asyncHandler(async (req, res) => {
   const schema = z.object({
-    role: z.enum(['SUPERADMIN', 'ADMIN', 'MARKETING', 'INVENTORY', 'TEKNISI_LAPANGAN']),
+    role: z.enum(['ADMIN', 'TEKNISI_LAPANGAN']),
     companyId: z.string().uuid().optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw new HttpError(400, parsed.error.errors[0]?.message ?? 'Data undangan tidak valid.');
 
-  const companyId = parsed.data.companyId || req.user!.companyId!;
+  const companyId = req.user!.companyId!;
+  if (req.user!.role !== 'ADMIN' || (parsed.data.companyId && parsed.data.companyId.toLowerCase() !== companyId.toLowerCase())) {
+    throw new HttpError(403, 'Hanya Admin perusahaan ini yang dapat membuat undangan Fieldwork.');
+  }
   const co = await query<{ company_name: string }>('select company_name from companies where id = $1', [companyId]);
   const companyName = co[0]?.company_name || 'PT Guci Emas Pratama';
 

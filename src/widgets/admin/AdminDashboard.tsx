@@ -1,3 +1,4 @@
+import { publicAppOrigin } from '@/shared/lib/publicAppOrigin';
 import { motion, AnimatePresence } from 'framer-motion';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
@@ -685,7 +686,7 @@ export const AdminDashboard: React.FC = () => {
     try {
       setIsGeneratingInvite(true);
       const res = await generateInvite(role, { companyId, createdBy: user.uid });
-      const url = `${window.location.origin}/signup?invite=${res.token}`;
+      const url = `${publicAppOrigin()}/signup?invite=${res.token}`;
       setInviteLink({ url, expiresAt: res.expiresAt.toLocaleString('id-ID') });
     } catch (err) {
       setActionBanner({
@@ -707,7 +708,7 @@ export const AdminDashboard: React.FC = () => {
       setNewUser({ name: '', email: '', password: '', role: 'TEKNISI_LAPANGAN', phone: '' });
       setActionBanner({
         tone: 'success',
-        message: `Akun ${created.email} berhasil dibuat. Bagikan email dan kata sandi awal kepada pengguna.`,
+        message: `Akun ${created.email} sudah terkonfirmasi dan dapat langsung login. Sampaikan kata sandi awal secara privat.`,
       });
     } catch (err) {
       setActionBanner({
@@ -2774,7 +2775,7 @@ export const AdminDashboard: React.FC = () => {
                           Tambah Akun Staf Baru
                         </h4>
                         <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                          Akun langsung aktif dan dapat digunakan masuk ke aplikasi.
+                          Akun langsung terkonfirmasi dan dapat digunakan untuk login.
                         </p>
                       </div>
                     </div>
@@ -2834,8 +2835,6 @@ export const AdminDashboard: React.FC = () => {
                           className="w-full px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm rounded-xl border border-[var(--border)] bg-white text-[var(--text-primary)] font-semibold focus:outline-none focus:border-[var(--accent)]"
                         >
                           <option value="TEKNISI_LAPANGAN">Teknisi Lapangan (PWA Mobile)</option>
-                          <option value="MARKETING">Marketing / Surveyor</option>
-                          <option value="INVENTORY">Inventory / Staf Gudang</option>
                           <option value="ADMIN">Admin Operasional</option>
                         </select>
                       </div>
@@ -2873,8 +2872,6 @@ export const AdminDashboard: React.FC = () => {
                         className="px-3.5 py-2 min-h-[44px] text-xs sm:text-sm font-semibold rounded-xl border border-emerald-300 bg-white text-[var(--text-primary)]"
                       >
                         <option value="TEKNISI_LAPANGAN">Undangan: Teknisi Lapangan</option>
-                        <option value="MARKETING">Undangan: Marketing</option>
-                        <option value="INVENTORY">Undangan: Inventory / Gudang</option>
                         <option value="ADMIN">Undangan: Admin Perusahaan</option>
                       </select>
                       <button

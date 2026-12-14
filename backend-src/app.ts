@@ -6,6 +6,7 @@ import { authRouter } from './modules/auth/authRoutes.js';
 import { projectRouter } from './modules/projects/projectRoutes.js';
 import { workReportRouter } from './modules/workReports/workReportRoutes.js';
 import { photoRouter } from './modules/photos/photoRoutes.js';
+import { accountRouter } from './modules/admin/accountRoutes.js';
 import { adminRouter } from './modules/admin/adminRoutes.js';
 import { locationRouter } from './modules/locations/locationRoutes.js';
 import { cronRouter } from './modules/photos/cronRoutes.js';
@@ -36,6 +37,7 @@ export function createApp() {
   app.use('/api/projects', projectRouter);
   app.use('/api/work-reports', workReportRouter);
   app.use('/api/photos', photoRouter);
+  app.use('/api/admin', accountRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/locations', locationRouter);
   app.use('/api/cron', cronRouter);

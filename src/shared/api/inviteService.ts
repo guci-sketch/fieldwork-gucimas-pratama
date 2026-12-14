@@ -102,53 +102,16 @@ export async function revokeInvite(token: string): Promise<void> {
  * ketika backend serverless tidak mengonfigurasi DATABASE_URL.
  */
 export async function getInviteByToken(token: string): Promise<Invite | null> {
-    const cleanToken = token.trim().replace(/^["']|["']$/g, '');
-    if (!cleanToken) return null;
-
-    // 1. Utamakan via Supabase RPC get_invite_public (SECURITY DEFINER, cepat & bebas error 500)
-    try {
-        const { data, error } = await supabase.rpc('get_invite_public', { p_token: cleanToken });
-        if (!error && data) {
-            const d = data as { token: string; companyId: string; companyName: string; role: InviteRole; expiresAt: string };
-            return {
-                id: d.token,
-                companyId: d.companyId,
-                companyName: d.companyName || 'Perusahaan',
-                role: (d.role || 'TEKNISI_LAPANGAN') as InviteRole,
-                createdBy: '',
-                createdAt: new Date(),
-                expiresAt: d.expiresAt ? new Date(d.expiresAt) : new Date(Date.now() + 7 * 86400000),
-                used: false,
-                usedBy: null,
-            };
-        }
-    } catch (rpcErr) {
-        console.warn('[inviteService] get_invite_public RPC error, mencoba fallback API:', rpcErr);
+    const clean = token.trim().replace(/^["']|["']$/g, '');
+    if (!clean) return null;
+    const res = await fetch(`/api/auth/invite/${encodeURIComponent(clean)}`, { cache: 'no-store' });
+    if (res.status === 400 || res.status === 404) return null;
+    const d = await res.json().catch(() => null);
+    if (!res.ok || !d || !['ADMIN','TEKNISI_LAPANGAN'].includes(d.role) || !(Date.parse(d.expiresAt) > Date.now())) {
+        throw new Error('Layanan undangan belum dapat digunakan.');
     }
-
-    // 2. Fallback via backend API server jika RPC belum tersedia
-    try {
-        const res = await fetch(`/api/auth/invite/${encodeURIComponent(cleanToken)}`);
-        if (res.ok) {
-            const raw = await res.text();
-            const d = JSON.parse(raw);
-            return {
-                id: d.token,
-                companyId: d.companyId,
-                companyName: d.companyName || 'Perusahaan',
-                role: (d.role || 'TEKNISI_LAPANGAN') as InviteRole,
-                createdBy: '',
-                createdAt: new Date(),
-                expiresAt: d.expiresAt ? new Date(d.expiresAt) : new Date(Date.now() + 7 * 86400000),
-                used: false,
-                usedBy: null,
-            };
-        }
-    } catch {
-        // Abaikan jika endpoint backend tidak aktif
-    }
-
-    return null;
+    return { id:d.token, companyId:d.companyId, companyName:d.companyName || 'Perusahaan',
+      role:d.role, createdBy:'', createdAt:new Date(), expiresAt:new Date(d.expiresAt), used:false, usedBy:null };
 }
 
 const PENDING_KEY = 'fw_pending_invite_v1';

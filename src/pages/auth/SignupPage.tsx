@@ -3,9 +3,6 @@ import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { supabase } from '@/shared/lib/supabase';
 import {
     getInviteByToken,
-    acceptInvite,
-    completeInviteRegistration,
-    rememberPendingInvite,
     type Invite,
 } from '@/shared/api/inviteService';
 import { fetchAppUser } from '@/shared/api/authProfile';
@@ -129,8 +126,8 @@ export function SignupPage() {
             setError("Konfirmasi password tidak cocok.");
             return;
         }
-        if (form.password.length < 6) {
-            setError("Password minimal 6 karakter.");
+        if (form.password.length < 8) {
+            setError("Password minimal 8 karakter.");
             return;
         }
 
@@ -139,78 +136,14 @@ export function SignupPage() {
         const cleanToken = inviteToken.trim();
 
         setLoading(true);
-        // Simpan token di localStorage sebagai jaring pengaman apabila sesi baru aktif saat login berikutnya
-        rememberPendingInvite(cleanToken, cleanName, undefined, cleanEmail);
-
         try {
-            // 1. Coba melalui endpoint server /api/auth/register-invite (dengan parsing JSON yang aman terhadap error HTML/teks)
-            let registeredViaApi = false;
-            try {
-                const resp = await fetch("/api/auth/register-invite", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        token: cleanToken,
-                        name: cleanName,
-                        email: cleanEmail,
-                        password: form.password,
-                    }),
-                });
-                const rawText = await resp.text();
-                let data: any = null;
-                try {
-                    data = rawText ? JSON.parse(rawText) : null;
-                } catch {
-                    data = null;
-                }
-
-                if (resp.ok && data?.success) {
-                    registeredViaApi = true;
-                } else if (data?.message && (resp.status === 400 || resp.status === 404)) {
-                    throw new Error(data.message);
-                }
-            } catch (apiErr: any) {
-                const msg = apiErr?.message || "";
-                if (msg.includes("sudah pernah digunakan") || msg.includes("kedaluwarsa") || msg.includes("tidak ditemukan")) {
-                    throw apiErr;
-                }
-                console.warn("[signup] Melanjutkan registrasi via Supabase RPC/Auth langsung:", msg);
-            }
-
-            // 2. Jalur utama client-side: Supabase Auth signUp + RPC complete_invite_registration (SECURITY DEFINER)
-            if (!registeredViaApi) {
-                const { data: authData, error: authErr } = await supabase.auth.signUp({
-                    email: cleanEmail,
-                    password: form.password,
-                    options: {
-                        data: {
-                            full_name: cleanName,
-                            invite_token: cleanToken,
-                            company_id: invite.companyId,
-                            role: invite.role,
-                        },
-                    },
-                });
-
-                // Jika user sebelumnya sudah sempat klik daftar (sehingga terdaftar di auth.users namun belum selesai klaim invite),
-                // jangan gagalkan alur — lanjutkan ke completeInviteRegistration untuk mengonfirmasi & menautkan profilnya!
-                if (authErr && !authErr.message.toLowerCase().includes("already registered")) {
-                    throw authErr;
-                }
-
-                // Panggil RPC complete_invite_registration (auto-confirm email di auth.users + buat public.users + tandai invite used)
-                const rpcResult = await completeInviteRegistration({
-                    token: cleanToken,
-                    email: cleanEmail,
-                    name: cleanName,
-                });
-
-                // Jika signUp langsung menghasilkan session aktif dan RPC baru belum terpasang, pastikan acceptInvite terpanggil
-                if (!rpcResult.ok && authData?.session) {
-                    await acceptInvite(cleanToken, cleanName);
-                }
-            }
-
+            const resp = await fetch("/api/auth/register-invite", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ token: cleanToken, name: cleanName, email: cleanEmail, password: form.password }),
+            });
+            const result = await resp.json().catch(() => null);
+            if (!resp.ok || !result?.success) throw new Error(result?.error || 'Pendaftaran belum dapat diselesaikan. Periksa koneksi dan hubungi Admin.');
             // 3. Login otomatis dan validasi sesi
             const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
                 email: cleanEmail,
@@ -234,26 +167,19 @@ export function SignupPage() {
             if (signInErr) {
                 const errLower = signInErr.message.toLowerCase();
                 if (errLower.includes("not confirmed") || errLower.includes("unconfirmed")) {
-                    setError(
-                        "Akun Anda telah terdaftar, namun Supabase masih menunggu konfirmasi email. " +
-                        "Silakan jalankan file migrasi SQL `06_fix_invite_auth_and_autoconfirm.sql` di Supabase SQL Editor (atau matikan fitur 'Confirm email' di Supabase Dashboard → Authentication → Providers → Email) agar akun undangan langsung aktif tanpa verifikasi email."
-                    );
+                    setError("Akun belum terkonfirmasi. Hubungi Admin untuk pemeriksaan.");
                     return;
                 }
                 if (errLower.includes("invalid login credentials")) {
                     setError(
-                        "Email ini sudah pernah didaftarkan sebelumnya dengan password yang berbeda, atau akun belum terkonfirmasi di Supabase. Gunakan password yang sesuai atau jalankan script SQL perbaikan invite di Supabase SQL Editor."
+                        "Email ini sudah pernah didaftarkan sebelumnya dengan password yang berbeda, atau akun belum terkonfirmasi di Supabase. Gunakan password yang sesuai atau hubungi Admin."
                     );
                     return;
                 }
                 throw signInErr;
             }
 
-            setSuccessNote("Akun Anda telah aktif dan terhubung ke perusahaan. Silakan masuk menggunakan email dan password Anda.");
-            setSuccess(true);
-            setTimeout(() => {
-                navigate("/login");
-            }, 1500);
+            throw new Error('Akun telah dibuat, tetapi profil belum dapat dimuat. Coba masuk kembali atau hubungi Admin.');
         } catch (err: any) {
             setError(err.message || "Gagal menyelesaikan pendaftaran.");
         } finally {
@@ -343,7 +269,7 @@ export function SignupPage() {
                                         value={form.password}
                                         onChange={handleChange}
                                         required
-                                        placeholder="Minimal 6 karakter"
+                                        placeholder="Minimal 8 karakter"
                                         className="w-full pl-10 pr-10 py-2.5 bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-sm rounded-xl focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
                                     />
                                     <button

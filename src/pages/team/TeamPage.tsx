@@ -1,3 +1,4 @@
+import { publicAppOrigin } from '@/shared/lib/publicAppOrigin';
 import { useState, useEffect } from "react";
 import {
     Users, UserPlus, RefreshCw, Loader2,
@@ -44,7 +45,7 @@ function InviteModal({
         setGenerating(true);
         try {
             const token = await createInvite({ companyId, companyName, role, createdBy });
-            setLink(`${window.location.origin}/signup?invite=${token}`);
+            setLink(`${publicAppOrigin()}/signup?invite=${token}`);
         } finally {
             setGenerating(false);
         }

@@ -1,13 +1,6 @@
 import type { AppUser } from '@/entities/types';
 import { supabase } from '@/shared/lib/supabase';
 import { isUserRole, USER_PROFILE_COLUMNS } from '@/shared/lib/roles';
-import {
-    acceptInvite,
-    completeInviteRegistration,
-    readPendingInvite,
-    clearPendingInvite,
-} from '@/shared/api/inviteService';
-
 /** Status perusahaan yang boleh memakai aplikasi. TRIAL ikut diizinkan — masa percobaan memang untuk dipakai. */
 const ALLOWED_COMPANY_STATUS = ['ACTIVE', 'TRIAL'];
 
@@ -20,44 +13,7 @@ export interface ProfileResult { user: AppUser | null; message: string | null; r
  * Jika perusahaan disuspend oleh MASTER_SUPER_ADMIN, maka SUPERADMIN (Direktur) maupun staf perusahaan tersebut otomatis tertahan.
  */
 export async function fetchAppUser(uid: string): Promise<ProfileResult> {
-    let { data: u, error } = await supabase.from('users').select(USER_PROFILE_COLUMNS).eq('id', uid).maybeSingle();
-    if (!error && !u) {
-        const storedPending = readPendingInvite();
-        const { data: authUserRes } = await supabase.auth.getUser();
-        const authUser = authUserRes?.user;
-        if (authUser?.id !== uid) return { user: null, message: 'Sesi akun berubah. Silakan masuk kembali.', retryable: true };
-        const pending = storedPending?.email?.trim().toLowerCase() === authUser.email?.trim().toLowerCase() ? storedPending : null;
-        const meta = (authUser?.user_metadata || {}) as Record<string, any>;
-        const tokenFromMetaOrPending = pending?.token || meta.invite_token || '';
-        const nameFromMetaOrPending = pending?.name || meta.full_name || meta.name || authUser?.email?.split('@')[0] || 'User';
-        const emailFromAuth = authUser?.email || pending?.email || '';
-
-        if (tokenFromMetaOrPending) {
-            try {
-                if (emailFromAuth) {
-                    await completeInviteRegistration({
-                        token: tokenFromMetaOrPending,
-                        email: emailFromAuth,
-                        name: nameFromMetaOrPending,
-                        phone: pending?.phone,
-                        nip: pending?.nip,
-                    });
-                } else {
-                    await acceptInvite(tokenFromMetaOrPending, nameFromMetaOrPending, pending?.phone);
-                }
-                ({ data: u, error } = await supabase.from('users').select(USER_PROFILE_COLUMNS).eq('id', uid).maybeSingle());
-            } catch (e) {
-                // Coba fallback acceptInvite langsung jika kita sudah punya sesi
-                try {
-                    await acceptInvite(tokenFromMetaOrPending, nameFromMetaOrPending, pending?.phone);
-                    ({ data: u, error } = await supabase.from('users').select(USER_PROFILE_COLUMNS).eq('id', uid).maybeSingle());
-                } catch {
-                    clearPendingInvite();
-                    return { user: null, message: e instanceof Error ? e.message : 'Undangan tidak dapat diselesaikan.' };
-                }
-            }
-        }
-    }
+    const { data: u, error } = await supabase.from('users').select(USER_PROFILE_COLUMNS).eq('id', uid).maybeSingle();
     if (error) return { user: null, message: 'Profil akun belum dapat dimuat. Periksa koneksi lalu coba lagi.', retryable: true };
     if (!u) return { user: null, message: 'Data akun tidak ditemukan di sistem. Pastikan Anda mendaftar melalui tautan undangan resmi.' };
     if (!u.is_active) return { user: null, message: 'Akun Anda sedang ditangguhkan (suspended). Hubungi administrator.' };

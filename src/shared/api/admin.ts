@@ -1,9 +1,9 @@
 import { sendPasswordResetEmail } from './auth';
-import { supabase, createIsolatedSupabaseClient } from '@/shared/lib/supabase';
+import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
 import { fetchWorkReport } from './workReports';
-import { ApiError } from './client';
+import { api, ApiError } from './client';
 import { fetchReportPageRows, isReviewableStatus, reportCheckInTimeMatches, reportDateBounds, reportStatusesForFilter } from './adminReportFilters';
 import {
   aggregateOperationalSummaryFromRows,
@@ -505,45 +505,10 @@ export interface NewUserInput {
 }
 
 export async function createUser(input: NewUserInput): Promise<AdminUser> {
-  const companyId = getTargetCompanyId();
-  if (!companyId) throw new Error('Perusahaan belum dipilih.');
-
-  const isolated = createIsolatedSupabaseClient();
-  const { data: signUpData, error: signUpErr } = await isolated.auth.signUp({
-    email: input.email.trim().toLowerCase(),
-    password: input.password,
-    options: {
-      data: {
-        name: input.name.trim(),
-        role: input.role,
-        phone: input.phone || '',
-      },
-    },
-  });
-
-  if (signUpErr) throw new Error(signUpErr.message);
-  const uid = signUpData.user?.id || crypto.randomUUID();
-
-  const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_upsert_company_user', {
-    p_uid: uid,
-    p_email: input.email.trim().toLowerCase(),
-    p_name: input.name.trim(),
-    p_role: input.role,
-    p_phone: input.phone || null,
-    p_nip: input.nip || null,
-  });
-
-  if (rpcErr) {
-    const { data: existing } = await supabase
-      .from('users')
-      .select('id, name, email, nip, phone, role, is_active, created_at')
-      .eq('email', input.email.trim().toLowerCase())
-      .maybeSingle();
-    if (existing) return existing as AdminUser;
-    throw new Error(rpcErr.message);
-  }
-
-  return rpcData as AdminUser;
+  if (!getTargetCompanyId()) throw new Error('Perusahaan belum dipilih.');
+  const result = await api.post<{ user: AdminUser; confirmed: boolean }>('/admin/users', input);
+  if (!result.confirmed || !result.user?.id) throw new Error('Status akun belum dapat dipastikan. Muat ulang daftar pengguna.');
+  return result.user;
 }
 
 export async function suspendUser(id: string): Promise<void> {

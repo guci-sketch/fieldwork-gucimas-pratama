@@ -1,3 +1,4 @@
+import { publicAppOrigin } from '@/shared/lib/publicAppOrigin';
 import { supabase } from '@/shared/lib/supabase';
 import { createInvite } from '@/shared/api/inviteService';
 import type { InviteRole } from '@/shared/api/inviteService';
@@ -23,7 +24,7 @@ export async function sendPasswordResetEmail(email: string): Promise<string> {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail) throw new Error('Email wajib diisi.');
   const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-    redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/reset-password` : undefined,
+    redirectTo: `${publicAppOrigin()}/reset-password`,
   });
   if (error) throw new Error(error.message);
   return 'Tautan pemulihan kata sandi telah dikirim ke email Anda.';
