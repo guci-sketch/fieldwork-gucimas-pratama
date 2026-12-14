@@ -3,7 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
 import { Project, UserLocation } from '@/entities/types';
-import { Navigation } from 'lucide-react';
+import { journeyPathCoordinates, trackingClock, trackingCoordinates, type JourneyStopPoint } from '@/shared/api/trackingEvidence';
 
 // Global guard against Leaflet zoom-transition race when map container unmounts mid-transition
 if (typeof L !== 'undefined' && L.Map && L.Map.prototype) {
@@ -27,19 +27,6 @@ if (typeof L !== 'undefined' && L.Map && L.Map.prototype) {
   }
 }
 
-export interface JourneyStopPoint {
-  id: string;
-  order: number;
-  userId: string;
-  userName: string;
-  projectName: string;
-  clientName: string;
-  latitude: number;
-  longitude: number;
-  timeLabel: string;
-  statusLabel: string;
-}
-
 interface AllProjectsMapProps {
   projects: Project[];
   userLocations: UserLocation[];
@@ -47,6 +34,11 @@ interface AllProjectsMapProps {
   mode?: 'live' | 'journey';
   selectedUserId?: string | null;
   journeyStops?: JourneyStopPoint[];
+}
+
+/** Leaflet string popups are HTML, so names stored in the DB must be escaped. */
+function escapePopup(text: string) {
+  return text.replace(/[&<>"']/g, value => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[value]!);
 }
 
 export const AllProjectsMap: React.FC<AllProjectsMapProps> = ({
@@ -133,7 +125,7 @@ export const AllProjectsMap: React.FC<AllProjectsMapProps> = ({
         ? journeyStops.filter(s => s.userId === selectedUserId)
         : journeyStops;
 
-      if (mode === 'journey' && filteredStops.length > 0) {
+      if (mode === 'journey') {
         // Group stops by technician to draw route polylines per technician
         const stopsByUser = new Map<string, JourneyStopPoint[]>();
         filteredStops.forEach(st => {
@@ -142,20 +134,19 @@ export const AllProjectsMap: React.FC<AllProjectsMapProps> = ({
           stopsByUser.set(st.userId, list);
         });
 
-        stopsByUser.forEach((stops, uid) => {
+        stopsByUser.forEach(stops => {
           const sorted = [...stops].sort((a, b) => a.order - b.order);
-          const latlngs: [number, number][] = [];
+          const latlngs = journeyPathCoordinates(sorted);
 
-          sorted.forEach((stop, idx) => {
-            if (!Number.isFinite(stop.latitude) || !Number.isFinite(stop.longitude)) return;
-            latlngs.push([stop.latitude, stop.longitude]);
+          sorted.forEach(stop => {
+            if (!trackingCoordinates(stop.latitude, stop.longitude)) return;
             bounds.extend([stop.latitude, stop.longitude]);
 
             const stopIcon = L.divIcon({
               className: 'custom-leaflet-journey-stop',
               html: `
                 <div style="background-color:#1E5B45; color:#ffffff; border-radius:50%; border:2px solid #ffffff; box-shadow:0 2px 6px rgba(0,0,0,0.28); display:flex; align-items:center; justify-content:center; width:26px; height:26px; font-size:11px; font-weight:800; font-family:monospace;">
-                  ${idx + 1}
+                  ${stop.order}
                 </div>
               `,
               iconSize: [26, 26],
@@ -166,18 +157,13 @@ export const AllProjectsMap: React.FC<AllProjectsMapProps> = ({
               .addTo(layerGroup)
               .bindPopup(`
                 <div class="p-1">
-                  <div class="text-[10px] text-emerald-700 font-bold uppercase mb-0.5">Kunjungan #${idx + 1} • ${stop.timeLabel}</div>
-                  <div class="font-bold text-xs mb-0.5">${stop.projectName}</div>
-                  <div class="text-[11px] text-slate-600">${stop.userName} (${stop.statusLabel})</div>
+                  <div class="text-[10px] text-emerald-700 font-bold uppercase mb-0.5">Kunjungan #${stop.order} • ${stop.timeLabel}</div>
+                  <div class="font-bold text-xs mb-0.5">${escapePopup(stop.projectName)}</div>
+                  <div class="text-[11px] text-slate-600">${escapePopup(stop.userName)} (${escapePopup(stop.statusLabel)})</div>
+                  ${stop.attribution === 'REPORT_OWNER' ? '<div class="text-[10px] text-slate-500">Pemilik laporan; pelaku check-in tidak tercatat</div>' : ''}
                 </div>
               `);
           });
-
-          const lastLive = filteredLocations.find(l => l.userId === uid);
-          if (lastLive && Number.isFinite(lastLive.latitude) && Number.isFinite(lastLive.longitude)) {
-            latlngs.push([lastLive.latitude, lastLive.longitude]);
-            bounds.extend([lastLive.latitude, lastLive.longitude]);
-          }
 
           if (latlngs.length >= 2) {
             L.polyline(latlngs, {
@@ -190,7 +176,7 @@ export const AllProjectsMap: React.FC<AllProjectsMapProps> = ({
         });
       } else {
         projects.forEach(project => {
-          if (!Number.isFinite(project.latitude) || !Number.isFinite(project.longitude)) return;
+          if (!trackingCoordinates(project.latitude, project.longitude)) return;
           if (!selectedUserId) {
             bounds.extend([project.latitude, project.longitude]);
           }
@@ -220,15 +206,15 @@ export const AllProjectsMap: React.FC<AllProjectsMapProps> = ({
             .bindPopup(`
               <div class="p-1">
                 <div class="text-[10px] text-slate-500 font-bold uppercase mb-0.5">Lokasi Pelanggan</div>
-                <div class="font-bold text-xs mb-0.5">${project.projectName}</div>
-                <div class="text-[11px] text-slate-600">${project.clientName}</div>
+                <div class="font-bold text-xs mb-0.5">${escapePopup(project.projectName)}</div>
+                <div class="text-[11px] text-slate-600">${escapePopup(project.clientName)}</div>
               </div>
             `);
         });
       }
 
-      filteredLocations.forEach(loc => {
-        if (!Number.isFinite(loc.latitude) || !Number.isFinite(loc.longitude)) return;
+      if (mode === 'live') filteredLocations.forEach(loc => {
+        if (!trackingCoordinates(loc.latitude, loc.longitude)) return;
         bounds.extend([loc.latitude, loc.longitude]);
 
         const userIcon = L.divIcon({
@@ -247,8 +233,8 @@ export const AllProjectsMap: React.FC<AllProjectsMapProps> = ({
           .bindPopup(`
             <div class="p-1">
               <div class="text-[10px] text-emerald-600 font-bold uppercase mb-0.5">Posisi Teknisi Terakhir</div>
-              <div class="font-bold text-xs mb-0.5">${loc.userName}</div>
-              <div class="text-[11px] text-slate-600">Update: ${new Date(loc.trackedAt).toLocaleTimeString('id-ID')}</div>
+              <div class="font-bold text-xs mb-0.5">${escapePopup(loc.userName)}</div>
+              <div class="text-[11px] text-slate-600">Update: ${trackingClock(loc.trackedAt)} WIB</div>
             </div>
           `);
       });
@@ -278,23 +264,23 @@ export const AllProjectsMap: React.FC<AllProjectsMapProps> = ({
                 <span className="w-4 h-4 rounded-full bg-[#1E5B45] text-white text-[9px] font-bold flex items-center justify-center">
                   1
                 </span>
-                <span className="text-slate-600 font-medium">Urutan Titik Kunjungan ({journeyStops.length})</span>
+                <span className="text-slate-600 font-medium">Titik Check-in ({selectedUserId ? journeyStops.filter(s => s.userId === selectedUserId).length : journeyStops.length})</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-4 border-t-2 border-dashed border-[#1E5B45] inline-block" />
-                <span className="text-slate-600 font-medium">Jalur Perjalanan Teknisi</span>
+                <span className="text-slate-600 font-medium">Penghubung Check-in dengan ID Pelaku Tercatat</span>
               </div>
             </>
           ) : (
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-slate-800 inline-block border border-white shadow-xs" />
-              <span className="text-slate-600 font-medium">Lokasi Pelanggan ({projects.length})</span>
+              <span className="text-slate-600 font-medium">Pin Pelanggan ({projects.filter(p => trackingCoordinates(p.latitude, p.longitude)).length})</span>
             </div>
           )}
-          <div className="flex items-center gap-1.5">
+          {mode === 'live' && <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block border border-white shadow-xs" />
-            <span className="text-slate-600 font-medium">Posisi Teknisi ({userLocations.length})</span>
-          </div>
+            <span className="text-slate-600 font-medium">Posisi Teknisi Terakhir ({selectedUserId ? userLocations.filter(l => l.userId === selectedUserId).length : userLocations.length})</span>
+          </div>}
         </div>
       </div>
     </div>

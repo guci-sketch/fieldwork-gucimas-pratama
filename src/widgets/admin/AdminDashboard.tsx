@@ -52,7 +52,8 @@ import {
   AlertDialogTrigger,
 } from '@/shared/ui/alert-dialog';
 import { Skeleton } from '@/shared/ui/skeleton';
-import { fetchLatestLocations, UserLocation } from '@/shared/api/location';
+import { fetchTrackingSnapshot } from '@/shared/api/location';
+import { trackingClock, trackingFreshness, type TrackingSnapshot } from '@/shared/api/trackingEvidence';
 import { ApiError } from '@/shared/api/client';
 import { allPeriodReportFilters, FINISHED_STATUS_FILTER, isReviewableStatus, reportDatePreset } from '@/shared/api/adminReportFilters';
 import { createReportSelection, isCurrentReportSelection, type ReportSelectionTicket } from './reportSelectionGuard';
@@ -257,7 +258,15 @@ export const AdminDashboard: React.FC = () => {
   const [executors, setExecutors] = useState<ExecutorStats[]>([]);
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [riskConfig, setRiskConfig] = useState<RiskConfig | null>(null);
-  const [userLocations, setUserLocations] = useState<UserLocation[]>([]);
+  const trackingKey = JSON.stringify([dashboardScope, trackingMode]);
+  const trackingKeyRef = useRef(trackingKey);
+  trackingKeyRef.current = trackingKey;
+  const trackingRequestRef = useRef(0);
+  const [trackingResult, setTrackingResult] = useState<{ key: string; data: TrackingSnapshot } | null>(null);
+  const [trackingError, setTrackingError] = useState<{ key: string; message: string } | null>(null);
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const trackingData = trackingResult?.key === trackingKey ? trackingResult.data : null;
+  const userLocations = trackingData?.locations ?? [];
 
   const [summaryData, setSummaryData] = useState<KPIStats | null>(null);
   const kpi = summaryData ?? EMPTY_KPI;
@@ -463,12 +472,11 @@ export const AdminDashboard: React.FC = () => {
     setStaleRefreshError(null);
     try {
       const targetCompany = (isSuper ? activeCompanyId : user?.companyId) ?? '';
-      const [summary, projectRes, executorList, quos, latestLocs] = await Promise.all([
+      const [summary, projectRes, executorList, quos] = await Promise.all([
         fetchAdminSummary(),
         fetchAdminProjects({ limit: 24, page: 1 }),
         fetchExecutors(),
         targetCompany ? getQuotations({ companyId: targetCompany }).catch(() => []) : Promise.resolve([]),
-        fetchLatestLocations().catch(() => []),
       ]);
       if (!current()) return;
       setSummaryData(summary);
@@ -477,7 +485,6 @@ export const AdminDashboard: React.FC = () => {
       setProjectTotalCount(projectRes.totalCount || projectRes.projects.length);
       setExecutors(executorList);
       setQuotationsList(quos);
-      setUserLocations(latestLocs);
       await loadDashboardReports();
     } catch (err) {
       if (current()) setLoadError(
@@ -512,6 +519,11 @@ export const AdminDashboard: React.FC = () => {
     setReportsError(null);
     setProjects([]);
     setExecutors([]);
+    ++trackingRequestRef.current;
+    setTrackingResult(null);
+    setTrackingError(null);
+    setTrackingLoading(false);
+    setSelectedTrackingUserId(null);
     setRiskConfig(null);
     setAdminUsers([]);
     setSelectedReportId(null);
@@ -572,17 +584,36 @@ export const AdminDashboard: React.FC = () => {
     };
   }, [isAdmin, quotationsList]);
 
+  const loadTracking = useCallback(async () => {
+    const companyId = (isSuper ? activeCompanyId : user?.companyId) ?? '';
+    if (!isAdmin || !companyId || trackingKeyRef.current !== trackingKey) return;
+    const request = ++trackingRequestRef.current;
+    const current = () => request === trackingRequestRef.current && trackingKeyRef.current === trackingKey;
+    setTrackingLoading(true);
+    setTrackingError(null);
+    // Do not present previous data as a successful current fetch on failure.
+    setTrackingResult(null);
+    try {
+      const data = await fetchTrackingSnapshot(companyId, trackingMode);
+      if (current()) setTrackingResult({ key: trackingKey, data });
+    } catch (error) {
+      if (current()) setTrackingError({ key: trackingKey, message: error instanceof Error
+        ? error.message : 'Data pelacakan belum dapat dimuat. Silakan coba lagi.' });
+    } finally {
+      if (current()) setTrackingLoading(false);
+    }
+  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, trackingMode, trackingKey]);
+
+  useEffect(() => {
+    if (activeTab === 'tracking') void loadTracking();
+  }, [activeTab, loadTracking]);
+
   useEffect(() => {
     if (!isAdmin || (isSuper && !activeCompanyId)) return;
     if ((activeTab === 'risk-config' || activeTab === 'templates' || activeTab === 'reports' || activeTab === 'anomalies') && riskConfig === null) {
       fetchRiskConfig()
         .then(setRiskConfig)
         .catch(() => undefined);
-    }
-    if (activeTab === 'tracking') {
-      fetchLatestLocations()
-        .then(setUserLocations)
-        .catch(() => setUserLocations([]));
     }
     if (activeTab === 'approval' || activeTab === 'executors') {
       fetchUsers()
@@ -1063,7 +1094,7 @@ export const AdminDashboard: React.FC = () => {
       return;
     }
     if (activeTab === 'tracking') {
-      void fetchLatestLocations().then(setUserLocations);
+      void loadTracking();
       return;
     }
     if (activeTab === 'approval') {
@@ -1071,7 +1102,7 @@ export const AdminDashboard: React.FC = () => {
       return;
     }
     void refreshSummaryAndReports();
-  }, [activeTab, loadProjects, loadReports, refreshSummaryAndReports]);
+  }, [activeTab, loadProjects, loadReports, refreshSummaryAndReports, loadTracking]);
 
   // Konfigurasi kompatibilitas indikator mobile bottom navigation (dipertahankan untuk invariant showFloatingBottom = true)
   const showFloatingBottom = true;
@@ -2342,7 +2373,7 @@ export const AdminDashboard: React.FC = () => {
                       <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                         {trackingMode === 'live'
                           ? 'Menampilkan titik posisi GPS terakhir teknisi dan lokasi pelanggan saat ini.'
-                          : 'Menampilkan garis jalur urutan kunjungan kerja teknisi dari lokasi ke lokasi hari ini.'}
+                          : 'Menampilkan urutan check-in yang tercatat hari ini (WIB), bukan rekaman GPS perjalanan kontinu.'}
                       </p>
                     </div>
                     <div className="inline-flex items-center gap-1 bg-[var(--bg-tertiary)] p-1 rounded-lg border border-[var(--border-subtle)] self-start sm:self-center shrink-0">
@@ -2371,137 +2402,51 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* 3 Kartu Ringkasan Keaktifan Lokasi (Clean, tanpa ikon bulat dekoratif) */}
+                  {trackingError?.key === trackingKey ? (
+                    <div role="alert" className="clean-card p-4 text-sm text-[var(--text-primary)]">
+                      {trackingError.message}
+                      <button type="button" onClick={() => void loadTracking()} className="ml-3 font-semibold text-[var(--accent-text)] hover:underline">Coba lagi</button>
+                    </div>
+                  ) : !trackingData || trackingLoading ? (
+                    <div role="status" className="clean-card p-4 text-sm text-[var(--text-secondary)]">Memuat data pelacakan...</div>
+                  ) : (
+                    <>
+                  {trackingMode === 'live' && (
                   <div data-app-tour="tracking-activity-cards" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {(() => {
-                      const nowMs = Date.now();
-                      const active10m = userLocations.filter(l => (nowMs - new Date(l.trackedAt).getTime()) <= 10 * 60_000).length;
-                      const active60m = userLocations.filter(l => {
-                        const diff = nowMs - new Date(l.trackedAt).getTime();
-                        return diff > 10 * 60_000 && diff <= 60 * 60_000;
-                      }).length;
-                      const activeOver60m = Math.max(0, Math.max(userLocations.length, executors.length) - active10m - active60m);
-                      return (
-                        <>
-                          <div className="clean-card p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                                Baru Saja Aktif
-                              </span>
-                              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                            </div>
-                            <span className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-1.5 block">
-                              {active10m}
-                            </span>
-                            <span className="text-xs text-[var(--text-secondary)] mt-0.5 block">
-                              Update lokasi &lt; 10 menit lalu
-                            </span>
+                      const now = new Date();
+                      const freshness = trackingData.members.map(member => trackingFreshness(member, userLocations.find(l => l.userId === member.id), now));
+                      const active10m = freshness.filter(status => status === 'RECENT').length;
+                      const active60m = freshness.filter(status => status === 'WITHIN_HOUR').length;
+                      const withoutRecentGps = freshness.length - active10m - active60m;
+                      const cards = [
+                        { label: 'GPS Terbaru', count: active10m, description: 'Titik valid ≤ 10 menit lalu', dot: 'bg-emerald-500' },
+                        { label: 'GPS 10–60 Menit', count: active60m, description: 'Titik valid lebih dari 10 hingga 60 menit lalu', dot: 'bg-blue-500' },
+                        { label: 'Tidak Ada GPS Baru', count: withoutRecentGps, description: 'Titik lama, belum ada GPS, atau akun nonaktif', dot: 'bg-amber-500' },
+                      ];
+                      return cards.map(card => (
+                        <div key={card.label} className="clean-card p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">{card.label}</span>
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${card.dot}`} />
                           </div>
-                          <div className="clean-card p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                                Aktif Baru-Baru Ini
-                              </span>
-                              <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
-                            </div>
-                            <span className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-1.5 block">
-                              {active60m}
-                            </span>
-                            <span className="text-xs text-[var(--text-secondary)] mt-0.5 block">
-                              Update lokasi 10–60 menit lalu
-                            </span>
-                          </div>
-                          <div className="clean-card p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                                Standby / Istirahat
-                              </span>
-                              <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                            </div>
-                            <span className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-1.5 block">
-                              {activeOver60m}
-                            </span>
-                            <span className="text-xs text-[var(--text-secondary)] mt-0.5 block">
-                              Update terakhir &gt; 1 jam lalu
-                            </span>
-                          </div>
-                        </>
-                      );
+                          <span className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-1.5 block">{card.count}</span>
+                          <span className="text-xs text-[var(--text-secondary)] mt-0.5 block">{card.description}</span>
+                        </div>
+                      ));
                     })()}
                   </div>
+                  )}
 
                   {/* Split Layout: Daftar Teknisi di Kiri + Peta Interaktif di Kanan */}
                   {(() => {
-                    // Gabungkan daftar teknisi dari executors dan userLocations agar daftar di kiri selalu lengkap
-                    const memberMap = new Map<string, { id: string; name: string; loc?: UserLocation }>();
-                    executors.forEach(ex => {
-                      memberMap.set(ex.id, {
-                        id: ex.id,
-                        name: ex.name,
-                        loc: userLocations.find(l => l.userId === ex.id),
-                      });
-                    });
-                    userLocations.forEach(loc => {
-                      if (!memberMap.has(loc.userId)) {
-                        memberMap.set(loc.userId, {
-                          id: loc.userId,
-                          name: loc.userName.replace(/\s*\(Teknisi Lapangan\)\s*/i, ''),
-                          loc,
-                        });
-                      }
-                    });
-                    const combinedMembers = Array.from(memberMap.values()).filter(
-                      m => !trackingMemberSearch.trim() || m.name.toLowerCase().includes(trackingMemberSearch.toLowerCase())
-                    );
-
-                    // Susun titik urutan kunjungan kerja (Riwayat Rute) dari laporan kerja & proyek
-                    const rawStops = reports
-                      .map((rep, idx) => {
-                        const matchedProj = projects.find(p => p.id === rep.project.id);
-                        const lat = matchedProj?.latitude ?? -6.224515 + idx * 0.012;
-                        const lng = matchedProj?.longitude ?? 106.797895 + idx * 0.014;
-                        const statusMeta = getWorkReportStatusMeta(rep.status);
-                        return {
-                          id: rep.id,
-                          order: idx + 1,
-                          userId: rep.executor.id,
-                          userName: rep.executor.name,
-                          projectName: rep.project.name,
-                          clientName: rep.project.clientName || rep.project.address,
-                          latitude: lat,
-                          longitude: lng,
-                          timeLabel: new Date(rep.checkInAt || rep.createdAt).toLocaleTimeString('id-ID', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          }),
-                          statusLabel: statusMeta.label,
-                        };
-                      });
-
-                    // Jika belum ada laporan di filter saat ini, buat titik rute dari proyek aktif & posisi teknisi agar rute tetap informatif
-                    const journeyStops =
-                      rawStops.length > 0
-                        ? rawStops
-                        : projects.slice(0, 4).map((proj, idx) => {
-                            const fallbackMember = combinedMembers[idx % Math.max(1, combinedMembers.length)];
-                            return {
-                              id: proj.id,
-                              order: idx + 1,
-                              userId: fallbackMember?.id || 'default-tech',
-                              userName: fallbackMember?.name || 'Budi Santoso',
-                              projectName: proj.projectName,
-                              clientName: proj.clientName,
-                              latitude: proj.latitude,
-                              longitude: proj.longitude,
-                              timeLabel: proj.scheduledStartTime || '09:00',
-                              statusLabel: 'Terjadwal Hari Ini',
-                            };
-                          });
-
+                    const combinedMembers = trackingData.members
+                      .map(member => ({ ...member, loc: userLocations.find(l => l.userId === member.id) }))
+                      .filter(m => !trackingMemberSearch.trim() || m.name.toLowerCase().includes(trackingMemberSearch.trim().toLowerCase()));
+                    const journeyStops = trackingData.journeyStops;
                     const visibleJourneyStops = selectedTrackingUserId
                       ? journeyStops.filter(s => s.userId === selectedTrackingUserId)
                       : journeyStops;
-
                     const visibleLocations = selectedTrackingUserId
                       ? userLocations.filter(l => l.userId === selectedTrackingUserId)
                       : userLocations;
@@ -2541,6 +2486,11 @@ export const AdminDashboard: React.FC = () => {
                                   const loc = member.loc;
                                   const isSel = selectedTrackingUserId === member.id;
                                   const stopCount = journeyStops.filter(s => s.userId === member.id).length;
+                                  const freshness = trackingFreshness(member, loc);
+                                  const gpsLabel = freshness === 'RECENT' ? 'GPS terbaru'
+                                    : freshness === 'WITHIN_HOUR' ? 'GPS 10–60 menit lalu'
+                                    : freshness === 'STALE' ? 'GPS lama (>1 jam)'
+                                    : freshness === 'INACTIVE' ? 'Akun nonaktif' : 'Belum ada titik GPS yang dapat diakses';
                                   return (
                                     <button
                                       key={member.id}
@@ -2563,20 +2513,15 @@ export const AdminDashboard: React.FC = () => {
                                             </p>
                                             <p className="text-[11px] text-[var(--text-secondary)]">
                                               {trackingMode === 'journey'
-                                                ? `${stopCount} titik kunjungan tercatat`
+                                                ? `${stopCount} titik check-in tercatat${member.isActive ? '' : ' • Akun nonaktif'}`
                                                 : loc
-                                                ? `Aktif • ±${Math.round(loc.accuracy || 10)}m`
-                                                : 'Belum ada sinyal GPS'}
+                                                  ? `${gpsLabel} • ${loc.accuracy != null ? `±${Math.round(loc.accuracy)}m` : 'Akurasi tidak diketahui'}`
+                                                  : gpsLabel}
                                             </p>
                                           </div>
                                         </div>
                                         <span className="px-2 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)] text-[10px] font-mono font-semibold shrink-0">
-                                          {loc
-                                            ? new Date(loc.trackedAt).toLocaleTimeString('id-ID', {
-                                                hour: '2-digit',
-                                                minute: '2-digit',
-                                              })
-                                            : 'Standby'}
+                                          {trackingMode === 'live' ? (loc ? `${trackingClock(loc.trackedAt)} WIB` : '—') : '—'}
                                         </span>
                                       </div>
                                     </button>
@@ -2588,6 +2533,11 @@ export const AdminDashboard: React.FC = () => {
 
                           <div className="lg:col-span-8">
                             <div className="rounded-xl overflow-hidden border border-[var(--border-subtle)] shadow-2xs">
+                              {trackingMode === 'journey' && visibleJourneyStops.length === 0 ? (
+                                <div className="h-[400px] flex items-center justify-center p-4 text-center text-xs text-[var(--text-muted)]">
+                                  Belum ada titik check-in tercatat hari ini untuk teknisi yang dipilih.
+                                </div>
+                              ) : (
                               <AllProjectsMap
                                 projects={projects.filter(p => !p.lockedAt)}
                                 userLocations={userLocations}
@@ -2596,6 +2546,7 @@ export const AdminDashboard: React.FC = () => {
                                 selectedUserId={selectedTrackingUserId}
                                 journeyStops={journeyStops}
                               />
+                              )}
                             </div>
                           </div>
                         </div>
@@ -2609,7 +2560,7 @@ export const AdminDashboard: React.FC = () => {
                                   Urutan Riwayat Kunjungan &amp; Rute Teknisi
                                 </h3>
                                 <p className="text-xs text-[var(--text-muted)]">
-                                  Daftar urutan titik lokasi pelanggan yang dikunjungi teknisi beserta jam kunjungannya
+                                  Check-in dengan koordinat tercatat pada {trackingData.date} (WIB), termasuk laporan yang perlu ditinjau. Garis putus-putus menghubungkan check-in dengan ID pelaku tercatat, bukan jalur GPS aktual.
                                 </p>
                               </div>
                             </div>
@@ -2623,21 +2574,24 @@ export const AdminDashboard: React.FC = () => {
                                   <thead className="bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] text-[var(--text-muted)] font-bold uppercase tracking-wider text-[11px]">
                                     <tr>
                                       <th className="px-4 py-3">Urutan</th>
-                                      <th className="px-4 py-3">Teknisi</th>
-                                      <th className="px-4 py-3">Lokasi Kunjungan</th>
+                                      <th className="px-4 py-3">Teknisi / Penanggung jawab</th>
+                                      <th className="px-4 py-3">Lokasi Check-in</th>
                                       <th className="px-4 py-3">Jam</th>
                                       <th className="px-4 py-3">Status</th>
                                       <th className="px-4 py-3 text-right">Peta</th>
                                     </tr>
                                   </thead>
                                   <tbody className="divide-y divide-[var(--border-subtle)]">
-                                    {visibleJourneyStops.map((stop, idx) => (
+                                    {visibleJourneyStops.map(stop => (
                                       <tr key={stop.id} className="hover:bg-[var(--bg-tertiary)]/50">
                                         <td className="px-4 py-3 font-mono font-bold text-[var(--text-primary)]">
-                                          Titik #{idx + 1}
+                                          Titik #{stop.order}
                                         </td>
                                         <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
                                           {stop.userName}
+                                          {stop.attribution === 'REPORT_OWNER' && (
+                                            <span className="block text-[10px] font-normal text-[var(--text-muted)]">Pemilik laporan; pelaku check-in tidak tercatat</span>
+                                          )}
                                         </td>
                                         <td className="px-4 py-3">
                                           <span className="font-semibold text-[var(--text-primary)] block">
@@ -2681,7 +2635,7 @@ export const AdminDashboard: React.FC = () => {
                               </div>
                               <button
                                 type="button"
-                                onClick={() => fetchLatestLocations().then(setUserLocations)}
+                                onClick={() => void loadTracking()}
                                 className="text-xs flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-[var(--bg-tertiary)] text-[var(--text-primary)] font-semibold cursor-pointer"
                               >
                                 <RefreshCw size={13} aria-hidden="true" /> Perbarui Posisi
@@ -2689,7 +2643,7 @@ export const AdminDashboard: React.FC = () => {
                             </div>
                             {visibleLocations.length === 0 ? (
                               <div className="py-8 text-center text-xs text-[var(--text-muted)]">
-                                Belum ada data lokasi teknisi yang tercatat.
+                                Belum ada data lokasi teknisi yang dapat ditampilkan.
                               </div>
                             ) : (
                               <div className="overflow-x-auto">
@@ -2707,7 +2661,7 @@ export const AdminDashboard: React.FC = () => {
                                     {visibleLocations.map(loc => (
                                       <tr key={loc.userId} className="row-fade-in hover:bg-[var(--bg-tertiary)]/50">
                                         <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">{loc.userName}</td>
-                                        <td className="px-4 py-3">{new Date(loc.trackedAt).toLocaleString('id-ID')}</td>
+                                        <td className="px-4 py-3">{new Date(loc.trackedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB'}</td>
                                         <td className="px-4 py-3 font-mono">
                                           {loc.latitude}, {loc.longitude}
                                         </td>
@@ -2735,6 +2689,8 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     );
                   })()}
+                    </>
+                  )}
                 </div>
               )}
 

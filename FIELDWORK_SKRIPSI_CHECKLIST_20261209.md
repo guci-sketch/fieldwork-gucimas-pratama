@@ -459,9 +459,36 @@ Tidak ada mutasi data dilakukan pada blackbox RUN-H. Release gate tetap BLOCKED.
 - [x] M-07–M-09: undangan valid, single-use row lock, tanpa jalur legacy fallback; endpoint auto-confirm-email lama dihentikan.
 - [x] M-10–M-11: fault handling kompensasi hati-hati dan canonical URL recovery/undangan.
 - [x] 15 test provisioning lokal; fokus 187 pass; suite 315 pass, 7 skip; lint/build PASS.
-- [ ] M-DB-PREVIEW: konfirmasi project benar, periksa data dan RPC lama; jalankan PREVIEW read-only.
-- [ ] M-DB-APPLY/VERIFY: 4 RPC service-only, users RLS tetap ON dan quota trigger absent.
-- [ ] M-DEPLOY: set server service role dan canonical URL, upload ZIP, retest account Admin dan Teknisi.
+- [x] M-DB-PREVIEW: pengguna mengirim output (10 profil, 1 unconfirmed, 0 tanpa Auth, RUN-K hadir, tanpa quota trigger; bukti metadata).
+- [x] M-DB-APPLY/VERIFY: output pengguna mengonfirmasi 4 RPC service-only (anon/authenticated false, service_role true), users RLS ON dan quota trigger absent. Belum membuktikan runtime provisioning.
+- [x] M-DEPLOY: pengguna melaporkan upload staging; login satu akun Teknisi berhasil dalam retest RUN-N. Env/canonical link, Admin create akun dan hash deployment belum diverifikasi.
 - [ ] M-01–M-14 runtime: login nyata, duplicate, token expiry/reuse/race, akses tenant/role, failure network dan ERP regresi.
-- [ ] M-15 P0 SECURITY: audit fungsi legacy shared ERP yang dapat melakukan perubahan auth/profile; ACL preview pending, definisi aktual belum diperiksa. Jangan go-live sebelum mitigasi dan retest.
-- [ ] Lanjut RUN-L self-claim fixture yang sudah dibuat, Haversine, check-in/out dan review setelah login Teknisi berhasil.
+- [ ] M-15 P0 SECURITY: ACL legacy dari output pengguna: complete_invite_registration dan repair_pending_invite_user anon/authenticated; accept_invite dan admin_upsert_company_user authenticated. Source audit menemukan risiko perubahan Auth/profile/role/tenant; definisi live dan kompatibilitas ERP belum terverifikasi. Jangan go-live sebelum mitigasi dan retest.
+- [x] Login Teknisi terkonfirmasi secara UI; claim fixture RUN-L sukses UI. Jadwal gagal; persistensi database/event Admin dan GPS belum terverifikasi (lihat RUN-N).
+
+
+## RUN-20261214-N — Sinkronisasi tugas, integritas tracking, audit RPC
+**Status: FIXED LOCAL / RETEST PENDING. Release gate: BLOCKED untuk data riil.**
+- [x] N-01 RUN-M PREVIEW/VERIFY dari pemilik: metadata 4 RPC service-only, users RLS ON, tidak ada quota baru.
+- [x] N-02 Login teknisi terkonfirmasi pada staging (satu akun; belum membuktikan provisioning Admin).
+- [x] N-03 Claim fixture QA_RUN_L_20261214_SELF_CLAIM sukses UI; panel tidak lagi menawarkan tugas.
+- [ ] N-03B Claim DB event/persistensi: hasil diagnostic belum tersedia.
+- [ ] N-04 **FAIL staging P0:** pemuatan jadwal gagal berulang setelah login dan claim; penyebab persis staging belum terbukti.
+- [x] N-04F **FIXED LOCAL:** satu report-project bundle, hilangkan query GET proyek redundant/cap 120; error stage/code FW-SYNC, stale cache dan actor guard. 7 test baru PASS.
+- [ ] N-04R Deploy dan retest kode error / fixture muncul tepat satu.
+- [ ] N-05 Owner/team/manual dan legacy admin-owned boundary, Arsip >120, filter tanggal dan race identity: local regression PASS sebagian; live NOT RUN.
+- [ ] N-06 Event Admin atas claim: BLOCKED akses Admin aman.
+- [ ] N-07 L-B01: FAIL staging RUN-L (Admin muncul sebagai teknisi); **FIXED LOCAL**, belum retest.
+- [ ] N-08 L-B02: FAIL source RUN-L (rute/titik/timestamp synthetic); **FIXED LOCAL** tracking presensi aktual, tenant dan role, tanpa fallback fabricated, WIB dan atribusi legacy jelas; 10 test baru PASS. PostgREST/RLS GPS peta live belum diuji.
+- [x] N-DB-DIAGNOSTIC disiapkan read-only, static validation PASS (role/JWT lokal transaksi, projection owner/team/detail, claim, ACL legacy, user_locations policy); belum dieksekusi langsung.
+- [ ] N-DB-RUN: pengguna menjalankan diagnostic SQL utuh dan mengirim hasil.
+- [ ] N-09 Runtime Admin buat akun terkonfirmasi, duplicate, token expiry/reuse/concurrency, cross tenant dan role invalid: NOT RUN.
+- [ ] N-10 **P0 SECURITY OPEN:** audit source RPC legacy dan trigger Auth; ACL terbuka, actual definition live belum dipastikan. ERP prototype masih bergantung pada RPC legacy. Migrasi handler ERP dan revoke terkoordinasi sebelum data riil; tidak ada grant/revoke pada RUN-N.
+- [ ] N-11 GPS fisik, di luar 100m masuk Tinjauan, pin sementara, checkout, fake GPS limitations: BLOCKED sync.
+- [ ] N-12 Worksheet, dual signature, PIC blind, PDF/WA, Admin review, Arsip: NOT RUN full E2E.
+- [ ] N-13 Jaringan putus/recovery, retry, concurrent claim/attendance, direct RLS tenant, private Storage: NOT RUN live.
+- [ ] N-14 ERP compatibility smoke dan isolasi tenant shared DB: NOT RUN.
+- [x] Validasi final kandidat: lint PASS, suite skripsi 204/204, seluruh repo 332 PASS / 7 SKIP / 0 FAIL (339 total), build PASS 3 warning bundler existing. Suite skripsi termasuk suite seluruh repo; tidak dijumlahkan.
+- [ ] Deploy RUN-N dan ulangi blackbox; jangan go-live sebelum semua blocker P0/P1 closed dan regression pass.
+
+Laporan dan WBS: FIELDWORK_RUN_N_RETEST_AND_FIX_20261214.md. SQL baca-saja: FIELDWORK_RUN_N_SYNC_DIAGNOSTIC_20261214.sql. Paket source: FIELDWORK_KANDIDAT_RUN_N_SYNC_TRACKING_20261214.zip.

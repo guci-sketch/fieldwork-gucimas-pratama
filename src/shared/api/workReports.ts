@@ -4,7 +4,8 @@ import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/g
 import { isUsableLocation } from '@/shared/utils/locationEvidence';
 import { commitAttendance, isEvidenceImage, requireOnlineEvidence, type AttendanceAction } from './attendanceCommit';
 import { isAssignedTechnician } from '@/shared/utils/taskAccess';
-import { syncCompanyProjectsAndReports } from './projects';
+import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
+import { collectTechnicianTaskBundle, TaskSyncError, taskSyncError, type TaskBundle } from './taskSync';
 import {
   ApplicationMethod,
   ContractType,
@@ -288,48 +289,57 @@ async function loadReport(id: string, actor: Actor): Promise<WorkReport> {
  * Mengambil laporan; teknisi hanya meminta tugas penanggung jawab atau anggota tim.
  * Filter ini bukan pengganti RLS database.
  */
-export async function fetchMyWorkReports(): Promise<WorkReport[]> {
-  const actor = await getActor();
+export async function fetchMyTasksBundle(): Promise<TaskBundle> {
+  const actor = await getActor().catch(error => { throw taskSyncError('session', error); });
   const { user, companyId, client, ensureActor } = actor;
   const uid = user.uid;
+  const ensureTaskActor = () => {
+    try { ensureActor(); }
+    catch { throw new TaskSyncError('session', 'SESSION_CHANGED'); }
+  };
   if (user.role !== 'TEKNISI_LAPANGAN') {
     await syncCompanyProjectsAndReports();
-    ensureActor();
+    ensureTaskActor();
   }
   const isTechnician = user.role === 'TEKNISI_LAPANGAN';
   // Stable pagination avoids truncating Arsip after the first 60 reports.
   const pageSize = 200;
   const loadPages = async (filter: 'owner' | 'team' | 'all') => {
-    const rows: any[] = [];
-    for (let offset = 0; ; offset += pageSize) {
-      ensureActor();
-      let query = client.from('work_reports').select(selectList(canReadFeedback(user.role)))
-        .eq('company_id', companyId).order('created_at', { ascending: false }).order('id', { ascending: false });
-      if (filter === 'owner') query = query.eq('executor_id', uid);
-      if (filter === 'team') query = query.contains('team_members', [{ id: uid }]);
-      const { data, error } = await query.range(offset, offset + pageSize - 1);
-      ensureActor();
-      if (error) throw new Error(error.message);
-      rows.push(...(data || []));
-      if ((data || []).length < pageSize) return rows;
+    const stage = filter === 'all' ? 'reports' : filter;
+    try {
+      const rows: any[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        ensureTaskActor();
+        let query = client.from('work_reports').select(selectList(canReadFeedback(user.role)))
+          .eq('company_id', companyId).order('created_at', { ascending: false }).order('id', { ascending: false });
+        if (filter === 'owner') query = query.eq('executor_id', uid);
+        if (filter === 'team') query = query.contains('team_members', [{ id: uid }]);
+        const { data, error, status } = await query.range(offset, offset + pageSize - 1);
+        ensureTaskActor();
+        if (error) throw taskSyncError(stage, error, status);
+        rows.push(...(data || []));
+        if ((data || []).length < pageSize) return rows;
+      }
+    } catch (error) {
+      throw taskSyncError(stage, error);
     }
   };
-  let all: WorkReport[];
+  let bundle: TaskBundle;
   if (isTechnician) {
     const [ownerRows, teamRows] = await Promise.all([loadPages('owner'), loadPages('team')]);
-    const unique = new Map<string, WorkReport>();
-    for (const row of [...ownerRows, ...teamRows]) {
-      const report = mapDbWorkReportFull(row);
-      if (row.projects?.company_id === companyId && row.users?.company_id === companyId && row.users?.is_active === true &&
-          row.users?.role === 'TEKNISI_LAPANGAN' && isAssignedTechnician(report, uid)) unique.set(report.id, report);
+    ensureTaskActor();
+    try {
+      bundle = collectTechnicianTaskBundle([...ownerRows, ...teamRows], uid, companyId, mapDbWorkReportFull, mapDbProject);
+    } catch (error) {
+      throw taskSyncError('validation', error);
     }
-    all = [...unique.values()];
   } else {
-    all = (await loadPages('all')).filter(row => row.projects?.company_id === companyId).map(mapDbWorkReportFull);
+    const rows = (await loadPages('all')).filter(row => row.projects?.company_id === companyId);
+    bundle = { reports: rows.map(mapDbWorkReportFull), projects: [...new Map(rows.map(row => [row.project_id, mapDbProject(row.projects)])).values()] };
   }
 
   // Urutkan tugas penanggung jawab di atas tugas anggota tim bila status sama.
-  return all.sort((a, b) => {
+  bundle.reports.sort((a, b) => {
     const aMine = a.executorId === uid ? 1 : 0;
     const bMine = b.executorId === uid ? 1 : 0;
     if (aMine !== bMine && a.status === b.status) return bMine - aMine;
@@ -337,6 +347,13 @@ export async function fetchMyWorkReports(): Promise<WorkReport[]> {
     const dateB = b.workDate || b.createdAt || '';
     return dateB.localeCompare(dateA);
   });
+  ensureTaskActor();
+  return bundle;
+}
+
+/** Compatibility wrapper for callers that need only reports. */
+export async function fetchMyWorkReports(): Promise<WorkReport[]> {
+  return (await fetchMyTasksBundle()).reports;
 }
 
 export async function fetchWorkReport(id: string): Promise<WorkReport> {

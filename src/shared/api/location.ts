@@ -1,5 +1,12 @@
 import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
+import type { UserLocation } from '@/entities/types';
+import {
+  fetchTrackingJourney, fetchTrackingLocations, fetchTrackingTechnicians, getTrackingDay,
+  trackingAccuracy, trackingCoordinates, TRACKING_TECHNICIAN_ROLE, type TrackingSnapshot,
+} from './trackingEvidence';
+
+export type { UserLocation };
 
 export interface PostLocationInput {
   latitude: number;
@@ -7,25 +14,16 @@ export interface PostLocationInput {
   accuracy?: number;
 }
 
-export interface UserLocation {
-  userId: string;
-  userName: string;
-  latitude: number;
-  longitude: number;
-  accuracy: number;
-  trackedAt: string;
-}
-
 export async function postLocation(input: PostLocationInput): Promise<{ success: boolean }> {
   const user = useAuthStore.getState().user;
-  if (!user) return { success: false };
+  const coordinates = trackingCoordinates(input.latitude, input.longitude);
+  const accuracy = trackingAccuracy(input.accuracy);
+  // Database requires accuracy; do not insert a fictitious value for a missing fix.
+  if (!user?.isActive || user.role !== TRACKING_TECHNICIAN_ROLE || !coordinates || accuracy === undefined)
+    return { success: false };
 
   const { error } = await supabase.from('user_locations').insert({
-    user_id: user.uid,
-    latitude: input.latitude,
-    longitude: input.longitude,
-    accuracy: input.accuracy ?? 10,
-    tracked_at: new Date().toISOString(),
+    user_id: user.uid, ...coordinates, accuracy, tracked_at: new Date().toISOString(),
   });
 
   if (error) {
@@ -35,40 +33,41 @@ export async function postLocation(input: PostLocationInput): Promise<{ success:
   return { success: true };
 }
 
+function trackingScope() {
+  const { user, activeCompanyId } = useAuthStore.getState();
+  if (!user?.isActive || !['MASTER_SUPER_ADMIN', 'SUPERADMIN', 'ADMIN'].includes(user.role))
+    throw new Error('Akses pelacakan tidak tersedia.');
+  const companyId = user.role === 'MASTER_SUPER_ADMIN' ? activeCompanyId || user.companyId : user.companyId;
+  if (!companyId) throw new Error('Perusahaan aktif belum tersedia.');
+  return { companyId, userId: user.uid };
+}
+
+function ensureCurrent(scope: ReturnType<typeof trackingScope>) {
+  const current = trackingScope();
+  if (current.companyId !== scope.companyId || current.userId !== scope.userId)
+    throw new Error('Perusahaan aktif atau sesi telah berubah.');
+}
+
 export async function fetchLatestLocations(): Promise<UserLocation[]> {
-  const st = useAuthStore.getState();
-  const companyId = (st.user?.role === 'MASTER_SUPER_ADMIN' || st.user?.role === 'SUPERADMIN') ? (st.activeCompanyId || st.user.companyId) : st.user?.companyId;
+  const scope = trackingScope();
+  const members = await fetchTrackingTechnicians(scope.companyId, supabase);
+  ensureCurrent(scope);
+  const locations = await fetchTrackingLocations(members, supabase);
+  ensureCurrent(scope);
+  return locations;
+}
 
-  let usersQuery = supabase.from('users').select('id, name, company_id');
-  if (companyId) usersQuery = usersQuery.eq('company_id', companyId);
-  const { data: companyUsers, error: userErr } = await usersQuery;
-  if (userErr || !companyUsers || companyUsers.length === 0) return [];
-
-  const nameById = new Map<string, string>(companyUsers.map((u: any) => [u.id, u.name]));
-  const userIds = Array.from(nameById.keys());
-
-  const { data: locRows, error: locErr } = await supabase
-    .from('user_locations')
-    .select('user_id, latitude, longitude, accuracy, tracked_at')
-    .in('user_id', userIds)
-    .order('tracked_at', { ascending: false })
-    .limit(200);
-
-  if (locErr || !locRows) return [];
-
-  const seen = new Set<string>();
-  const latest: UserLocation[] = [];
-  for (const row of locRows) {
-    if (seen.has(row.user_id)) continue;
-    seen.add(row.user_id);
-    latest.push({
-      userId: row.user_id,
-      userName: nameById.get(row.user_id) || 'Teknisi',
-      latitude: Number(row.latitude),
-      longitude: Number(row.longitude),
-      accuracy: Number(row.accuracy ?? 10),
-      trackedAt: row.tracked_at,
-    });
-  }
-  return latest;
+export async function fetchTrackingSnapshot(expectedCompanyId: string, mode: 'live' | 'journey'): Promise<TrackingSnapshot> {
+  const scope = trackingScope();
+  if (scope.companyId !== expectedCompanyId) throw new Error('Perusahaan aktif atau sesi telah berubah.');
+  const now = new Date();
+  const members = await fetchTrackingTechnicians(scope.companyId, supabase);
+  ensureCurrent(scope);
+  const [locations, journeyStops] = await Promise.all([
+    // Journey evidence is independent of live pings, including when no ping is available.
+    mode === 'live' ? fetchTrackingLocations(members, supabase, now) : Promise.resolve([]),
+    mode === 'journey' ? fetchTrackingJourney(scope.companyId, members, supabase, now) : Promise.resolve([]),
+  ]);
+  ensureCurrent(scope);
+  return { date: getTrackingDay(now).date, members, locations, journeyStops };
 }

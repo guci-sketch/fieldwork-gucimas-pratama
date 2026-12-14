@@ -1,4 +1,5 @@
 import { sendPasswordResetEmail } from './auth';
+import { TRACKING_TECHNICIAN_ROLE } from './trackingEvidence';
 import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
@@ -283,11 +284,13 @@ export async function fetchAdminSummary(windowDays = DEFAULT_SUMMARY_WINDOW_DAYS
 
 export async function fetchExecutors(): Promise<ExecutorStats[]> {
   const companyId = getTargetCompanyId();
-  let uq = supabase
+  if (!companyId) throw new ApiError(403, 'Perusahaan aktif belum tersedia.');
+  const uq = supabase
     .from('users')
-    .select('id, name, email, nip, phone, is_active, role')
+    .select('id, name, email, nip, phone, is_active, role, company_id')
+    .eq('company_id', companyId)
+    .eq('role', TRACKING_TECHNICIAN_ROLE)
     .order('name', { ascending: true });
-  if (companyId) uq = uq.eq('company_id', companyId);
 
   const [{ data: usersData }, { data: reportsData }] = await Promise.all([
     uq,
@@ -297,9 +300,7 @@ export async function fetchExecutors(): Promise<ExecutorStats[]> {
   ]);
 
   const techs = (usersData || []).filter(
-    (u: any) =>
-      (u.role === 'TEKNISI_LAPANGAN' || u.role === 'ADMIN') &&
-      String(u.email || '').toLowerCase() !== 'lieziragroup@gmail.com'
+    (u: any) => u.role === TRACKING_TECHNICIAN_ROLE && u.company_id === companyId
   );
   const reps = reportsData || [];
 

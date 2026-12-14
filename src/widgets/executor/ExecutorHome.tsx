@@ -21,7 +21,7 @@ import {
   getStaggerDelay,
 } from '@/shared/lib/motion';
 import {
-  fetchMyWorkReports,
+  fetchMyTasksBundle,
   fetchWorkReport,
   checkIn,
   addProgressPhoto,
@@ -31,8 +31,8 @@ import {
   EvidencePayload,
   AttendanceStateUnknownError,
 } from '@/shared/api/workReports';
-import { createProject, fetchMyProjects, CreateProjectInput } from '@/shared/api/projects';
-import { ApiError } from '@/shared/api/client';
+import { createProject, CreateProjectInput } from '@/shared/api/projects';
+import { taskSyncError } from '@/shared/api/taskSync';
 import {
   getDeadLetters,
   QueuedAction,
@@ -511,13 +511,9 @@ const ExecutorHomeSession: React.FC = () => {
     }
 
     try {
-      const [r, p] = await withNetworkTimeout((async () => {
-        const reports = await fetchMyWorkReports();
-        const projects = await fetchMyProjects(reports.map(report => report.projectId));
-        return [reports, projects] as const;
-      })(), 8000);
+      const bundle = await withNetworkTimeout(fetchMyTasksBundle(), 8000);
       if (!current()) return false;
-      const scoped = scopeTechnicianData(r, p, uid);
+      const scoped = scopeTechnicianData(bundle.reports, bundle.projects, uid);
       setReports(scoped.reports);
       setProjects(scoped.projects);
       setIsNetworkUnstable(isConnectionSnapshotUnstable(readBrowserConnectionSnapshot()));
@@ -528,13 +524,14 @@ const ExecutorHomeSession: React.FC = () => {
       return true;
     } catch (err) {
       if (!current()) return false;
-      if (isNetworkOfflineError(err)) {
+      const failure = taskSyncError('sync', err);
+      if (isNetworkOfflineError(failure)) {
         if (!navigator.onLine) setIsOnline(false);
         else setIsNetworkUnstable(true);
       }
       // Keep the last known same-account view. Never replace a just-committed report with an old cache.
       setFreshness('stale');
-      setLoadError(err instanceof ApiError ? err.message : 'Data terbaru gagal dimuat. Coba muat ulang.');
+      setLoadError(failure.message);
       return false;
     } finally {
       if (current()) setIsLoading(false);
