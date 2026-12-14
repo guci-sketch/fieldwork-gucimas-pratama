@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isUsableLocation, requireUsableLocation } from './locationEvidence';
+import { isUsableLocation, requireUsableLocation, requireProjectAnchor } from './locationEvidence';
 
 test('accepts a finite device location and positive reported accuracy', () => {
   assert.equal(isUsableLocation(-6.32418, 106.74192, 20), true);
@@ -12,4 +12,13 @@ test('rejects missing, nonfinite, out-of-range and Null Island coordinates', () 
     assert.equal(isUsableLocation(latitude, longitude, accuracy), false);
     assert.throws(() => requireUsableLocation({latitude, longitude, accuracy}), /Lokasi perangkat tidak valid/);
   }
+});
+
+
+test('missing project pin is blocked while temporary-anchor review cannot be guaranteed', () => {
+  for (const [lat, lng] of [[0, 0], [null, null], [NaN, 106], [-6, Infinity], [91, 106]]) {
+    assert.throws(() => requireProjectAnchor(lat, lng), /Pin lokasi proyek belum ditetapkan/);
+  }
+  assert.doesNotThrow(() => requireProjectAnchor(-6.2, 106.8));
+  assert.doesNotThrow(() => requireProjectAnchor(0, 106.8));
 });

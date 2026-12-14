@@ -8,7 +8,7 @@ import { getSupabaseClient, getSupabaseUrl, isSupabaseStorageConfigured } from '
 
 export interface AuthUser {
   id: string;
-  /** Perusahaan tempat user bekerja. SUPERADMIN: perusahaan yang dipilih lewat header X-Company-Id (lihat withTenant). */
+  /** Perusahaan tempat user bekerja; hanya MASTER_SUPER_ADMIN dapat memilih tenant lain. */
   companyId: string | null;
   name: string;
   email: string;
@@ -89,19 +89,35 @@ export const requireAuth = asyncHandler(async (req: Request, _res: Response, nex
   next();
 });
 
-export const withTenant = asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
-  const user = req.user!;
-  if (user.role === 'SUPERADMIN') {
-    const h = req.header('x-company-id');
-    if (!isUuid(h)) throw new HttpError(400, 'SUPERADMIN harus memilih perusahaan terlebih dahulu (header X-Company-Id).');
-    const rows = await query('select 1 from companies where id = $1', [h]);
-    if (rows.length === 0) throw new HttpError(404, 'Perusahaan tidak ditemukan.');
-    req.user = { ...user, companyId: h };
-  } else if (!user.companyId) {
-    throw new HttpError(403, 'Akun Anda belum terhubung ke perusahaan manapun.');
-  }
-  next();
-});
+type CompanyExists = (companyId: string) => Promise<boolean>;
+
+/** Membatasi tenant pada perusahaan akun, kecuali pemilik sistem yang memilih tenant. */
+export function createTenantMiddleware(companyExists: CompanyExists = async companyId => {
+  const rows = await query('select 1 from companies where id = $1', [companyId]);
+  return rows.length > 0;
+}) {
+  return asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
+    const user = req.user;
+    if (!user) throw new HttpError(401, 'Sesi tidak ditemukan. Silakan masuk kembali.');
+    const requestedCompany = req.header('x-company-id');
+    if (requestedCompany && !isUuid(requestedCompany)) {
+      throw new HttpError(400, 'Perusahaan yang dipilih tidak valid.');
+    }
+
+    if (user.role === 'MASTER_SUPER_ADMIN' && requestedCompany) {
+      if (!(await companyExists(requestedCompany))) throw new HttpError(404, 'Perusahaan tidak ditemukan.');
+      req.user = { ...user, companyId: requestedCompany };
+    } else {
+      if (!user.companyId) throw new HttpError(403, 'Akun Anda belum terhubung ke perusahaan manapun.');
+      if (requestedCompany && requestedCompany.toLowerCase() !== user.companyId.toLowerCase()) {
+        throw new HttpError(403, 'Anda tidak memiliki akses ke perusahaan tersebut.');
+      }
+    }
+    next();
+  });
+}
+
+export const withTenant = createTenantMiddleware();
 
 export function requireRole(...roles: UserRole[]) {
   return (req: Request, _res: Response, next: NextFunction) => {

@@ -3,6 +3,8 @@ import { useAuthStore } from '@/app/store/authStore';
 import { ContractType, Project, ServiceType } from '@/entities/types';
 import { requireCreatedWorkReport } from './projectCreationOutcome';
 import { createSyncCoordinator } from './syncCoordinator';
+import { resolveSpkAssignee } from '@/shared/utils/spkAssignment';
+import { resolveNewReportExecutor, resolveReconciledExecutor } from '@/shared/utils/reportAssignment';
 export { PartialProjectCreationError } from './projectCreationOutcome';
 
 export interface CreateProjectInput {
@@ -95,21 +97,26 @@ export async function syncCompanyProjectsAndReports(force = false): Promise<void
   const st = useAuthStore.getState();
   const companyId = resolveActiveCompanyId();
   if (!companyId || !st.user) return;
+  // A restricted technician sees only part of a company; using that view to infer
+  // missing SPK/report rows could create duplicates. Admin performs reconciliation.
+  if (st.user.role === 'TEKNISI_LAPANGAN') return;
 
   try {
     await runCompanySync(`${companyId}:${st.user.uid}`, force, async () => {
-    const [projectsResult, reportsResult, spkResult] = await Promise.all([
+    const [projectsResult, reportsResult, spkResult, techniciansResult] = await Promise.all([
       supabase.from('projects').select('id, project_name, client_name, work_date, quotation_id, notes, created_by').eq('company_id', companyId),
       supabase.from('work_reports').select('id, project_id, executor_id').eq('company_id', companyId),
       supabase.from('spk').select('*').eq('company_id', companyId),
+      supabase.from('users').select('id').eq('company_id',companyId).eq('role','TEKNISI_LAPANGAN').eq('is_active',true),
     ]);
 
-    for (const result of [projectsResult, reportsResult, spkResult]) {
+    for (const result of [projectsResult, reportsResult, spkResult, techniciansResult]) {
       if (result.error) throw new Error(result.error.message);
     }
     const projList = projectsResult.data || [];
     const repList = reportsResult.data || [];
     const spkList = spkResult.data || [];
+    const activeTechnicianIds = new Set<string>((techniciansResult.data || []).map((u: { id: string }) => u.id));
 
     // 1. Jembatani baris SPK dari sistem 6-Role yang belum masuk ke public.projects
     for (const spk of spkList) {
@@ -157,7 +164,9 @@ export async function syncCompanyProjectsAndReports(force = false): Promise<void
             scheduled_start_time: '08:30',
             notes: spkNo ? `[SPK: ${spkNo}] ${workDesc}` : workDesc,
             quotation_id: spk.quotation_id ?? null,
-            created_by: spk.assigned_to || st.user.uid,
+            // The current shared schema uses technician_id; retain assigned_to
+            // as a legacy fallback for older payloads.
+            created_by: resolveSpkAssignee(spk, st.user!.uid),
           })
           .select('id, project_name, client_name, work_date, quotation_id, notes, created_by')
           .single();
@@ -180,7 +189,7 @@ export async function syncCompanyProjectsAndReports(force = false): Promise<void
         .insert({
           company_id: companyId,
           project_id: p.id,
-          executor_id: p.created_by || st.user.uid,
+          executor_id: resolveReconciledExecutor(p.created_by, activeTechnicianIds),
           status: 'READY',
           customer_name: p.client_name || p.project_name || 'Pelanggan Operasional',
           notes: p.notes ?? null,
@@ -200,7 +209,7 @@ export async function createProject(input: CreateProjectInput): Promise<{ projec
     throw new Error('Sesi perusahaan tidak ditemukan. Silakan muat ulang halaman.');
   }
 
-  const assignedExecutorId = input.executorId || st.user.uid;
+  const assignedExecutorId = resolveNewReportExecutor(input.executorId, st.user);
 
   const { data: projRow, error: projErr } = await supabase
     .from('projects')
@@ -254,8 +263,9 @@ export async function createProject(input: CreateProjectInput): Promise<{ projec
   };
 }
 
-export async function fetchMyProjects(): Promise<Project[]> {
+export async function fetchMyProjects(projectIds?: string[]): Promise<Project[]> {
   await syncCompanyProjectsAndReports();
+  if (projectIds && projectIds.length === 0) return [];
   const companyId = resolveActiveCompanyId();
   let q = supabase
     .from('projects')
@@ -264,6 +274,7 @@ export async function fetchMyProjects(): Promise<Project[]> {
     .order('created_at', { ascending: false })
     .limit(120);
   if (companyId) q = q.eq('company_id', companyId);
+  if (projectIds) q = q.in('id', [...new Set(projectIds)]);
   const { data, error } = await q;
   if (error) throw new Error(error.message);
   return (data || []).map(mapDbProject);

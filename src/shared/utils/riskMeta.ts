@@ -12,7 +12,7 @@ const META: Record<RiskLevel, RiskLevelMeta> = {
     label: 'Normal',
     badgeClass: 'bg-[var(--status-completed-bg)] text-[var(--status-completed-text)] border-[var(--status-completed-border)]',
     dotClass: 'bg-emerald-500',
-    description: 'Presensi, durasi, dan bukti foto sesuai standar operasional.',
+    description: 'Sistem belum mencatat risiko pada laporan ini.',
   },
   LOW_RISK: {
     label: 'Risiko Rendah',
@@ -42,6 +42,11 @@ const META: Record<RiskLevel, RiskLevelMeta> = {
 
 export function getRiskLevelMeta(level: RiskLevel): RiskLevelMeta {
   return META[level] ?? META.NORMAL;
+}
+
+/** An untouched draft/ready task has no completed risk assessment yet. */
+export function isRiskPending(status: WorkReportStatus | undefined, level: RiskLevel, score?: number): boolean {
+  return (status === 'READY' || status === 'DRAFT') && level === 'NORMAL' && (score ?? 0) === 0;
 }
 
 export interface WorkReportStatusMeta {

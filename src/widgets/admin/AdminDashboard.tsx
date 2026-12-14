@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ADMIN_TAB_VARIANTS,
   COLLAPSE_PANEL_VARIANTS,
@@ -111,8 +111,12 @@ import { MonthlyRecapBuilderModal } from '@/widgets/admin/MonthlyRecapBuilderMod
 import { canGenerateMonthlyRecap } from '@/shared/lib/permenkesRecapEngine';
 import { CompanyPicker } from '@/widgets/admin/CompanyPicker';
 import { OperationsAnalyticsBento, ExecutiveQuotationSummary } from '@/widgets/admin/OperationsAnalyticsBento';
+import { ClaimEventsPanel } from '@/widgets/admin/ClaimEventsPanel';
+import { fetchDashboardReportData, type DashboardReportData } from './dashboardReportData';
+import { AdminTaskAssignment } from '@/widgets/admin/AdminTaskAssignment';
 import { isDirectorUser } from '@/shared/lib/roles';
 import { useAuthStore } from '@/app/store/authStore';
+import { supabase } from '@/shared/lib/supabase';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { InventoryPage } from '../../pages/inventory/InventoryPage';
 import { KontrolRayapPage } from '../../pages/customers/KontrolRayapPage';
@@ -242,6 +246,12 @@ export const AdminDashboard: React.FC = () => {
   const [inviteLink, setInviteLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [isGeneratingInvite, setIsGeneratingInvite] = useState(false);
   const [reports, setReports] = useState<WorkReportListItem[]>([]);
+  const [dashboardData, setDashboardData] = useState<DashboardReportData | null>(null);
+  const dashboardRequestRef = useRef(0);
+  const dashboardScope = `${user?.uid ?? ''}:${(isSuper ? activeCompanyId : user?.companyId) ?? ''}`;
+  const dashboardDataScopeRef = useRef('');
+  const dashboardScopeRef = useRef(dashboardScope);
+  dashboardScopeRef.current = dashboardScope;
   const [reportsLoading, setReportsLoading] = useState(false);
   const [reportsError, setReportsError] = useState<string | null>(null);
 
@@ -398,6 +408,19 @@ export const AdminDashboard: React.FC = () => {
     return () => clearTimeout(t);
   }, [loadReports, isAdmin, isSuper, activeCompanyId]);
 
+  const loadDashboardReports = useCallback(async () => {
+    if (!isAdmin) return;
+    const companyId = (isSuper ? activeCompanyId : user?.companyId) ?? '';
+    const scope = `${user?.uid ?? ''}:${companyId}`;
+    if (scope !== dashboardScopeRef.current) return;
+    const requestId = ++dashboardRequestRef.current;
+    const data = await fetchDashboardReportData(companyId, supabase);
+    if (requestId === dashboardRequestRef.current && scope === dashboardScopeRef.current) {
+      dashboardDataScopeRef.current = scope;
+      setDashboardData(data);
+    }
+  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, user?.uid]);
+
   const loadInitialDashboard = useCallback(async () => {
     if (!isAdmin || (isSuper && !activeCompanyId)) {
       setIsLoading(false);
@@ -422,7 +445,7 @@ export const AdminDashboard: React.FC = () => {
       setExecutors(executorList);
       setQuotationsList(quos);
       setUserLocations(latestLocs);
-      await loadReports();
+      await loadDashboardReports();
     } catch (err) {
       setLoadError(
         err instanceof ApiError
@@ -432,10 +455,19 @@ export const AdminDashboard: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, loadReports]);
+  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, loadDashboardReports]);
+
+  useEffect(() => {
+    if (activeTab !== 'dashboard' || !isAdmin) return;
+    void loadDashboardReports().catch(() => {
+      setStaleRefreshError('Data dashboard belum dapat dimuat. Silakan coba lagi.');
+    });
+  }, [activeTab, isAdmin, loadDashboardReports]);
 
   // Reset state saat SUPERADMIN berpindah perusahaan agar data perusahaan lama tidak pernah ditampilkan sebagai data baru
   useEffect(() => {
+    ++dashboardRequestRef.current;
+    setDashboardData(null);
     setSummaryData(null);
     setQuotationsList([]);
     setReports([]);
@@ -460,6 +492,7 @@ export const AdminDashboard: React.FC = () => {
         fetchAdminSummary(),
         targetCompany ? getQuotations({ companyId: targetCompany }).catch(() => quotationsList) : Promise.resolve([]),
         loadReports(),
+        loadDashboardReports(),
       ]);
       setSummaryData(summary);
       setQuotationsList(quos);
@@ -477,7 +510,7 @@ export const AdminDashboard: React.FC = () => {
     } finally {
       setIsRefreshingSummary(false);
     }
-  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, loadReports, summaryData, quotationsList]);
+  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, loadReports, loadDashboardReports, summaryData, quotationsList]);
 
   const quotationSummary = useMemo<ExecutiveQuotationSummary | null>(() => {
     if (!isAdmin) return null;
@@ -1066,10 +1099,12 @@ export const AdminDashboard: React.FC = () => {
 
         {/* Tab Dashboard: Fokus HANYA pada Data & Visual Penting (Tanpa Tabel Panjang yang Menumpuk di Bawah) */}
         {activeTab === 'dashboard' && (
+          <>
+          {isAdmin && <ClaimEventsPanel key={dashboardScope} onOpenReport={id => setSelectedReportId(id)} />}
           <OperationsAnalyticsBento
             summary={summaryData}
             quotationSummary={quotationSummary}
-            reports={reports}
+            dashboardData={dashboardDataScopeRef.current === dashboardScope ? dashboardData : null}
             projects={projects}
             executors={executors}
             quotations={quotationsList}
@@ -1111,6 +1146,7 @@ export const AdminDashboard: React.FC = () => {
             }}
             onOpenReportDetail={id => setSelectedReportId(id)}
           />
+          </>
         )}
 
         {/* Non-dashboard loading & error states */}
@@ -1824,7 +1860,7 @@ export const AdminDashboard: React.FC = () => {
                                     </span>
                                   </td>
                                   <td className="px-4 py-3 text-center whitespace-nowrap">
-                                    <RiskBadge level={report.riskLevel} score={report.riskScore} size="sm" />
+                                    <RiskBadge level={report.riskLevel} score={report.riskScore} status={report.status} size="sm" />
                                   </td>
                                   <td className="px-4 py-3 text-right whitespace-nowrap">
                                     <button
@@ -1880,7 +1916,7 @@ export const AdminDashboard: React.FC = () => {
                                 >
                                   {statusMeta.label}
                                 </span>
-                                <RiskBadge level={report.riskLevel} score={report.riskScore} size="sm" />
+                                <RiskBadge level={report.riskLevel} score={report.riskScore} status={report.status} size="sm" />
                               </div>
                               <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
                                 {new Date(report.createdAt).toLocaleDateString('id-ID')}
@@ -3369,7 +3405,7 @@ export const AdminDashboard: React.FC = () => {
               <>
                 <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-tertiary)] shrink-0">
                   <div className="flex items-center gap-3 min-w-0">
-                    <RiskBadge level={selectedReport.riskLevel} score={selectedReport.riskScore} size="lg" />
+                    <RiskBadge level={selectedReport.riskLevel} score={selectedReport.riskScore} status={selectedReport.status} size="lg" />
                     <div className="min-w-0">
                       <h2 className="text-base font-bold text-[var(--text-primary)] truncate">
                         {selectedReport.projectName}
@@ -3467,6 +3503,8 @@ export const AdminDashboard: React.FC = () => {
                         {selectedReport.scheduledStartTime} WIB
                       </span>
                     </div>
+                    {isAdmin && activeCompanyId && <AdminTaskAssignment key={`${selectedReport.id}:${selectedReport.updatedAt}`} report={selectedReport} companyId={activeCompanyId}
+                      onSaved={async () => { setSelectedReport(await fetchAdminReportDetail(selectedReport.id)); await refreshSummaryAndReports(); }} />}
                     {selectedReport.teamMembers && selectedReport.teamMembers.length > 0 && (
                       <div className="col-span-2 sm:col-span-4 pt-2 border-t border-[var(--border-subtle)]">
                         <span className="text-[var(--text-muted)] block text-[11px] mb-1">

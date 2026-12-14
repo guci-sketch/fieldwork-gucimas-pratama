@@ -1,8 +1,9 @@
 import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/geo';
-import { requireUsableLocation } from '@/shared/utils/locationEvidence';
+import { requireUsableLocation, requireProjectAnchor } from '@/shared/utils/locationEvidence';
 import { locationNeedsReview, reviewRequired } from '@/shared/utils/locationReview';
+import { isAssignedTechnician } from '@/shared/utils/taskAccess';
 import { syncCompanyProjectsAndReports } from './projects';
 import {
   ApplicationMethod,
@@ -180,6 +181,7 @@ export function mapDbWorkReportFull(row: any): WorkReport {
     warrantyMonths: Number(proj.warranty_months ?? 0),
     nextServiceDate: proj.next_service_date ?? null,
     executorId: row.executor_id || '',
+    executorRole: exec.role || null,
     executorName: exec.name || 'Teknisi Lapangan',
     executorEmail: exec.email || '',
     status: (row.status || 'READY') as WorkReportStatus,
@@ -220,7 +222,7 @@ export function mapDbWorkReportFull(row: any): WorkReport {
 const REPORT_SELECT_FULL = `
   *,
   projects(*),
-  users!work_reports_executor_id_fkey(id, name, email),
+  users!work_reports_executor_id_fkey(id, name, email, role),
   treatment_records(*),
   documentation_photos(*),
   risk_events(*)
@@ -234,16 +236,15 @@ const REPORT_SELECT_LIST = `
   duration_seconds, risk_score, risk_level, reviewed_by, reviewed_at, review_notes,
   customer_name, customer_phone, customer_feedback, notes, team_members, created_at, updated_at,
   projects(*),
-  users!work_reports_executor_id_fkey(id, name, email),
+  users!work_reports_executor_id_fkey(id, name, email, role),
   treatment_records(*),
   documentation_photos(id, photo_type, photo_tag, latitude, longitude, accuracy, distance_to_project, is_within_radius, captured_at, created_at, purged_at, metadata),
   risk_events(*)
 `;
 
 /**
- * Mengambil seluruh laporan kerja perusahaan dari database Supabase asli.
- * Mencakup semua laporan yang dibuat oleh Admin/SPK maupun oleh Teknisi Lapangan
- * sehingga seluruh data asli di database muncul utuh di aplikasi 2-Role Skripsi.
+ * Mengambil laporan; teknisi hanya meminta tugas penanggung jawab atau anggota tim.
+ * Filter ini bukan pengganti RLS database.
  */
 export async function fetchMyWorkReports(): Promise<WorkReport[]> {
   await syncCompanyProjectsAndReports();
@@ -252,21 +253,33 @@ export async function fetchMyWorkReports(): Promise<WorkReport[]> {
   const companyId = st.user?.companyId;
   if (!uid) return [];
 
-  let q = supabase
-    .from('work_reports')
-    .select(REPORT_SELECT_LIST)
-    .order('created_at', { ascending: false })
-    .limit(60);
-
-  if (companyId) {
-    q = q.eq('company_id', companyId);
+  const makeQuery = () => {
+    let query = supabase.from('work_reports').select(REPORT_SELECT_LIST)
+      .order('created_at', { ascending: false }).limit(60);
+    if (companyId) query = query.eq('company_id', companyId);
+    return query;
+  };
+  let all: WorkReport[];
+  if (st.user?.role === 'TEKNISI_LAPANGAN') {
+    if (!companyId) throw new Error('Sesi perusahaan tidak ditemukan.');
+    const [ownerResult, teamResult] = await Promise.all([
+      makeQuery().eq('executor_id', uid),
+      makeQuery().contains('team_members', [{ id: uid }]),
+    ]);
+    if (ownerResult.error || teamResult.error) throw new Error(ownerResult.error?.message || teamResult.error?.message || 'Gagal memuat tugas.');
+    const unique = new Map<string, WorkReport>();
+    for (const row of [...(ownerResult.data || []), ...(teamResult.data || [])]) {
+      const report = mapDbWorkReportFull(row);
+      if (isAssignedTechnician(report, uid)) unique.set(report.id, report);
+    }
+    all = [...unique.values()];
+  } else {
+    const { data, error } = await makeQuery();
+    if (error) throw new Error(error.message);
+    all = (data || []).map(mapDbWorkReportFull);
   }
-  const { data, error } = await q;
-  if (error) throw new Error(error.message);
-  const all = (data || []).map(mapDbWorkReportFull);
 
-  // Urutkan agar tugas milik teknisi yang sedang login diprioritaskan di atas pada tanggal yang sama,
-  // tanpa menyembunyikan penugasan yang diinput oleh Admin / SPK.
+  // Urutkan tugas penanggung jawab di atas tugas anggota tim bila status sama.
   return all.sort((a, b) => {
     const aMine = a.executorId === uid ? 1 : 0;
     const bMine = b.executorId === uid ? 1 : 0;
@@ -285,7 +298,12 @@ export async function fetchWorkReport(id: string): Promise<WorkReport> {
     .single();
 
   if (error || !data) throw new Error(error?.message || 'Laporan kerja tidak ditemukan.');
-  return mapDbWorkReportFull(data);
+  const report = mapDbWorkReportFull(data);
+  const user = useAuthStore.getState().user;
+  if (user?.role === 'TEKNISI_LAPANGAN' && !isAssignedTechnician(report, user.uid)) {
+    throw new Error('Tugas belum ditetapkan kepada Anda. Hubungi Admin.');
+  }
+  return report;
 }
 
 /**
@@ -337,52 +355,67 @@ export async function checkIn(reportId: string, evidence: EvidencePayload): Prom
   requireUsableLocation(evidence);
   const current = await fetchWorkReport(reportId);
   const st = useAuthStore.getState();
-  const activeExecutorId = st.user?.role === 'TEKNISI_LAPANGAN' ? st.user.uid : (current.executorId || st.user?.uid);
-
-  // Periksa apakah proyek sudah memiliki titik jangkar koordinat valid
-  const hasProjectAnchor = Boolean(
-    current.projectLatitude &&
-    current.projectLongitude &&
-    !(current.projectLatitude === 0 && current.projectLongitude === 0)
-  );
-
-  let dist = 0;
-  let valid = true;
-
-  if (hasProjectAnchor) {
-    dist = Math.round(
-      calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, current.projectLatitude, current.projectLongitude) * 100
-    ) / 100;
-    valid = isWithinRadius(
-      evidence.latitude,
-      evidence.longitude,
-      current.projectLatitude,
-      current.projectLongitude,
-      current.projectRadius,
-      evidence.accuracy
-    );
-  } else {
-    // Proyek belum memiliki koordinat (mis. dibuat dari SPK tanpa pin peta):
-    // Titik check-in teknisi pertama otomatis ditetapkan sebagai TITIK JANGKAR RESMI proyek!
-    dist = 0;
-    valid = true;
-    if (current.projectId) {
-      const { data: anchorRow, error: anchorError } = await supabase
-        .from('projects')
-        .update({
-          latitude: evidence.latitude,
-          longitude: evidence.longitude,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', current.projectId).select('id').maybeSingle();
-      if (anchorError) throw new Error(`Gagal menyimpan titik lokasi proyek: ${anchorError.message}`);
-      if (!anchorRow) throw new Error('Titik lokasi proyek tidak tersimpan. Periksa akses proyek dan coba lagi.');
-    }
+  if (st.user?.role === 'TEKNISI_LAPANGAN' && !isAssignedTechnician(current, st.user.uid)) {
+    throw new Error('Tugas belum ditetapkan kepada Anda. Hubungi Admin.');
   }
+  const activeExecutorId = current.executorId || st.user?.uid;
+
+  // Auto-anchor is disabled until the server can persist a mandatory-review marker atomically.
+  requireProjectAnchor(current.projectLatitude, current.projectLongitude);
+  const dist = Math.round(
+    calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, current.projectLatitude, current.projectLongitude) * 100
+  ) / 100;
+  const valid = isWithinRadius(
+    evidence.latitude,
+    evidence.longitude,
+    current.projectLatitude,
+    current.projectLongitude,
+    current.projectRadius,
+    evidence.accuracy
+  );
 
   const nowIso = evidence.capturedAt || new Date().toISOString();
   const dataUrl = await compressBlobToDataUrl(evidence.photoBlob);
 
+  // Cegah duplikasi foto CHECK_IN (CIN) beruntun pada laporan kerja yang sama
+  const existingCheckInPhotos = current.photos.filter(p => p.photoType === 'CHECK_IN');
+  if (existingCheckInPhotos.length > 0) {
+    const primaryCinId = existingCheckInPhotos[0].id;
+    const { data: updatedPhoto, error: photoUpdateError } = await supabase
+      .from('documentation_photos')
+      .update({
+        storage_path: dataUrl,
+        latitude: evidence.latitude,
+        longitude: evidence.longitude,
+        accuracy: evidence.accuracy,
+        distance_to_project: dist,
+        is_within_radius: valid,
+        captured_at: nowIso,
+        metadata: { projectName: current.projectName, executorName: st.user?.name || current.executorName },
+      })
+      .eq('id', primaryCinId).select('id').maybeSingle();
+    if (photoUpdateError) throw new Error(`Gagal menyimpan foto check-in: ${photoUpdateError.message}`);
+    if (!updatedPhoto) throw new Error('Foto check-in tidak tersimpan. Periksa akses tugas dan coba lagi.');
+
+  } else {
+    const { data: insertedPhoto, error: photoErr } = await supabase.from('documentation_photos').insert({
+      work_report_id: reportId,
+      photo_type: 'CHECK_IN',
+      photo_tag: evidence.photoTag ?? null,
+      storage_path: dataUrl,
+      latitude: evidence.latitude,
+      longitude: evidence.longitude,
+      accuracy: evidence.accuracy,
+      distance_to_project: dist,
+      is_within_radius: valid,
+      captured_at: nowIso,
+      metadata: { projectName: current.projectName, executorName: st.user?.name || current.executorName },
+    }).select('id').maybeSingle();
+    if (photoErr) throw new Error(photoErr.message);
+    if (!insertedPhoto) throw new Error('Foto check-in tidak tersimpan. Periksa akses tugas dan coba lagi.');
+  }
+
+  // Commit status only after the required photo was saved.
   const { data: checkedInRow, error: upErr } = await supabase
     .from('work_reports')
     .update({
@@ -402,45 +435,6 @@ export async function checkIn(reportId: string, evidence: EvidencePayload): Prom
   if (upErr) throw new Error(upErr.message);
   if (!checkedInRow) throw new Error('Check-in tidak tersimpan. Periksa akses tugas dan coba lagi.');
 
-  // Cegah duplikasi foto CHECK_IN (CIN) beruntun pada laporan kerja yang sama
-  const existingCheckInPhotos = current.photos.filter(p => p.photoType === 'CHECK_IN');
-  if (existingCheckInPhotos.length > 0) {
-    const primaryCinId = existingCheckInPhotos[0].id;
-    const { error: photoUpdateError } = await supabase
-      .from('documentation_photos')
-      .update({
-        storage_path: dataUrl,
-        latitude: evidence.latitude,
-        longitude: evidence.longitude,
-        accuracy: evidence.accuracy,
-        distance_to_project: dist,
-        is_within_radius: valid,
-        captured_at: nowIso,
-        metadata: { projectName: current.projectName, executorName: st.user?.name || current.executorName },
-      })
-      .eq('id', primaryCinId);
-    if (photoUpdateError) throw new Error(`Gagal menyimpan foto check-in: ${photoUpdateError.message}`);
-
-    if (existingCheckInPhotos.length > 1) {
-      const duplicateIds = existingCheckInPhotos.slice(1).map(p => p.id);
-      await supabase.from('documentation_photos').delete().in('id', duplicateIds);
-    }
-  } else {
-    const { error: photoErr } = await supabase.from('documentation_photos').insert({
-      work_report_id: reportId,
-      photo_type: 'CHECK_IN',
-      photo_tag: evidence.photoTag ?? null,
-      storage_path: dataUrl,
-      latitude: evidence.latitude,
-      longitude: evidence.longitude,
-      accuracy: evidence.accuracy,
-      distance_to_project: dist,
-      is_within_radius: valid,
-      captured_at: nowIso,
-      metadata: { projectName: current.projectName, executorName: st.user?.name || current.executorName },
-    });
-    if (photoErr) throw new Error(photoErr.message);
-  }
 
   return fetchWorkReport(reportId);
 }
@@ -491,6 +485,14 @@ export async function addProgressPhoto(reportId: string, evidence: EvidencePaylo
 export async function checkOut(reportId: string, evidence: EvidencePayload): Promise<WorkReport> {
   requireUsableLocation(evidence);
   const current = await fetchWorkReport(reportId);
+  if (current.checkOutAt) throw new Error('Pekerjaan sudah memiliki check-out. Muat ulang untuk memeriksa statusnya.');
+  if (!current.checkInAt) throw new Error('Check-in harus tersimpan sebelum check-out.');
+  if (!(evidence.customerSignature || current.customerSignature)) {
+    throw new Error('Tanda tangan PIC wajib diisi sebelum pekerjaan diselesaikan.');
+  }
+  if (!(evidence.technicianSignature || current.technicianSignature)) {
+    throw new Error('Tanda tangan teknisi wajib diisi sebelum pekerjaan diselesaikan.');
+  }
   const hasAnchor = Boolean(
     current.projectLatitude &&
     current.projectLongitude &&
@@ -511,7 +513,8 @@ export async function checkOut(reportId: string, evidence: EvidencePayload): Pro
     evidence.accuracy
   );
   const nowIso = evidence.capturedAt || new Date().toISOString();
-  const checkInMs = current.checkInAt ? new Date(current.checkInAt).getTime() : Date.now() - 3600_000;
+  const checkInMs = new Date(current.checkInAt).getTime();
+  if (!Number.isFinite(checkInMs)) throw new Error('Waktu check-in tidak valid. Hubungi Admin.');
   const durationSeconds = Math.max(60, Math.round((new Date(nowIso).getTime() - checkInMs) / 1000));
   const dataUrl = await compressBlobToDataUrl(evidence.photoBlob);
 
@@ -524,7 +527,7 @@ export async function checkOut(reportId: string, evidence: EvidencePayload): Pro
     riskScore >= 60 ? 'HIGH_RISK' : riskScore >= 40 || requiresLocationReview ? 'REVIEW' : riskScore >= 20 ? 'LOW_RISK' : 'NORMAL';
   const nextStatus: WorkReportStatus = reviewRequired(riskScore >= 40, current.checkInValid, valid) ? 'FLAGGED' : 'COMPLETED';
 
-  const { error: checkOutPhotoError } = await supabase.from('documentation_photos').insert({
+  const checkOutPhoto = {
     work_report_id: reportId,
     photo_type: 'CHECK_OUT',
     photo_tag: evidence.photoTag ?? 'AFTER',
@@ -536,8 +539,16 @@ export async function checkOut(reportId: string, evidence: EvidencePayload): Pro
     is_within_radius: valid,
     captured_at: nowIso,
     metadata: { projectName: current.projectName, executorName: current.executorName },
-  });
+  };
+  // An earlier attempt may have saved the photo before the report update failed.
+  // Reuse that photo for a sequential retry; cross-device races still require a DB constraint.
+  const existingCheckOutPhoto = current.photos.find(p => p.photoType === 'CHECK_OUT');
+  const photoWrite = existingCheckOutPhoto
+    ? supabase.from('documentation_photos').update(checkOutPhoto).eq('id', existingCheckOutPhoto.id)
+    : supabase.from('documentation_photos').insert(checkOutPhoto);
+  const { data: storedPhoto, error: checkOutPhotoError } = await photoWrite.select('id').maybeSingle();
   if (checkOutPhotoError) throw new Error(`Gagal menyimpan foto check-out: ${checkOutPhotoError.message}`);
+  if (!storedPhoto) throw new Error('Foto check-out tidak tersimpan. Periksa akses tugas dan coba lagi.');
 
   const updatePayload: Record<string, any> = {
     status: nextStatus,
@@ -565,19 +576,10 @@ export async function checkOut(reportId: string, evidence: EvidencePayload): Pro
       : current.technicianSignedAt;
   }
 
-  let { data: checkedOutRow, error: upErr } = await supabase
+  const { data: checkedOutRow, error: upErr } = await supabase
     .from('work_reports')
     .update(updatePayload)
     .eq('id', reportId).select('id').maybeSingle();
-
-  // Fallback aman apabila kolom migrasi 07 (technician_signature) belum dijalankan pada instance lama
-  if (upErr && String(upErr.message || '').includes('technician_sign')) {
-    delete updatePayload.technician_signature;
-    delete updatePayload.technician_signed_at;
-    const retry = await supabase.from('work_reports').update(updatePayload).eq('id', reportId).select('id').maybeSingle();
-    upErr = retry.error;
-    checkedOutRow = retry.data;
-  }
 
   if (upErr) throw new Error(upErr.message);
   if (!checkedOutRow) throw new Error('Check-out tidak tersimpan. Periksa akses tugas dan coba lagi.');
@@ -585,6 +587,9 @@ export async function checkOut(reportId: string, evidence: EvidencePayload): Pro
 }
 
 export async function submitTreatment(reportId: string, input: TreatmentInput): Promise<WorkReport> {
+  if (input.teamMembers && useAuthStore.getState().user?.role === 'TEKNISI_LAPANGAN') {
+    throw new Error('Perubahan anggota tim hanya dapat dilakukan oleh Admin.');
+  }
   const payload = {
     work_report_id: reportId,
     application_method: input.applicationMethod,
@@ -619,6 +624,8 @@ export async function submitTreatment(reportId: string, input: TreatmentInput): 
 }
 
 export async function updateWorkReportTeam(reportId: string, teamMembers: TeamMemberEntry[]): Promise<WorkReport> {
+  const role = useAuthStore.getState().user?.role;
+  if (role !== 'ADMIN' && role !== 'SUPERADMIN') throw new Error('Perubahan anggota tim hanya dapat dilakukan oleh Admin.');
   const { data, error } = await supabase
     .from('work_reports')
     .update({ team_members: teamMembers, updated_at: new Date().toISOString() })

@@ -14,3 +14,12 @@ test('queued check-out evidence retains both signatures and event time on replay
   assert.equal(restored.capturedAt, capturedAt);
   assert.equal(restored.offlineReplay, true);
 });
+
+
+test('offline evidence never persists PIC feedback and preserves actual capture time', () => {
+  const evidence = { photoBlob: new Blob(['photo']), latitude: -6.2, longitude: 106.8, accuracy: 5,
+    capturedAt: '2026-12-09T01:00:00.000Z', customerFeedback: 'confidential review' };
+  const stored = storeEvidence(evidence);
+  assert.equal(Object.hasOwn(stored, 'customerFeedback'), false);
+  assert.equal(replayEvidence(stored, '2026-12-09T02:00:00.000Z').capturedAt, evidence.capturedAt);
+});

@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { customerWorkStatus, customerQuotationStatusLabel, parseScheduleCoordinates } from './customerWorkStatus';
+import { parseControlDate, todayInJakarta } from './controlDate';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { Pagination } from '@/shared/ui/Pagination';
 import {
@@ -138,44 +139,69 @@ function ChecklistModal({ customer, onClose, onSaved }: {
     customer: DerivedCustomer; onClose: () => void; onSaved: (c: ControlChecklist) => void;
 }) {
     const { user } = useAuthStore();
-    const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10));
+    const [tanggal, setTanggal] = useState(() => todayInJakarta());
     const [catatan, setCatatan] = useState("");
     const [hasil, setHasil] = useState<ControlChecklist["hasilKontrol"]>("baik");
     const [saving, setSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const savingRef = useRef(false);
+    const operationId = useRef<string | null>(null);
+    const operationCreatedAt = useRef<Date | null>(null);
+    const dateInput = useRef<HTMLInputElement>(null);
     const opts = [
         { val: "baik" as const, label: "Baik", cls: "bg-emerald-50 border-emerald-300 text-emerald-700" },
         { val: "perlu_tindak_lanjut" as const, label: "Perlu Tindak Lanjut", cls: "bg-amber-50 border-amber-300 text-amber-700" },
         { val: "darurat" as const, label: "Darurat", cls: "bg-red-50 border-red-300 text-red-700" },
     ];
     const handleSave = async () => {
-        if (!user) return;
+        if (savingRef.current) return;
+        const controlDate = parseControlDate(tanggal);
+        if (!controlDate) {
+            setError('Pilih tanggal kontrol yang valid.');
+            dateInput.current?.focus();
+            return;
+        }
+        if (!user?.companyId) {
+            setError('Sesi atau perusahaan tidak tersedia. Masuk kembali lalu coba lagi.');
+            return;
+        }
+        // Preserve the same key on retry, including when the first response was lost.
+        operationId.current ??= `${customer.id}_${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
+        operationCreatedAt.current ??= new Date();
+        const id = operationId.current;
+        const entry: ControlChecklist = { id, tanggal: controlDate, teknisi: user.name, catatan, hasilKontrol: hasil };
+        savingRef.current = true;
         setSaving(true);
+        setError(null);
         try {
-            const id = `${customer.id}_${Date.now()}`;
-            const entry: ControlChecklist = { id, tanggal: new Date(tanggal), teknisi: user.name, catatan, hasilKontrol: hasil };
             await setDoc(doc(db, "customerChecklists", id), {
                 customerId: customer.id, customerName: customer.name, companyId: user.companyId,
                 tanggal: Timestamp.fromDate(entry.tanggal), teknisi: entry.teknisi,
                 catatan: entry.catatan, hasilKontrol: entry.hasilKontrol,
-                createdAt: Timestamp.fromDate(new Date()),
+                createdAt: Timestamp.fromDate(operationCreatedAt.current),
             });
             onSaved(entry); onClose();
-        } finally { setSaving(false); }
+        } catch {
+            setError('Kontrol belum dapat dipastikan tersimpan. Periksa koneksi lalu coba lagi.');
+        } finally {
+            savingRef.current = false;
+            setSaving(false);
+        }
     };
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={onClose} />
+            <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => { if (!saving) onClose(); }} />
             <div className="relative bg-white rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4">
                 <div className="flex items-center gap-2">
                     <ClipboardCheck size={18} className="text-blue-600" />
                     <h3 className="font-bold text-slate-900">Tambah Kontrol Berkala</h3>
-                    <button onClick={onClose} className="ml-auto text-slate-400 hover:text-slate-600"><X size={16} /></button>
+                    <button onClick={onClose} disabled={saving} aria-label="Tutup" className="ml-auto text-slate-400 hover:text-slate-600 disabled:opacity-50"><X size={16} /></button>
                 </div>
                 <p className="text-xs text-slate-500">Pelanggan: <strong>{customer.name}</strong></p>
                 <div className="space-y-3">
                     <div>
-                        <label className="block text-xs font-bold text-slate-500 mb-1">Tanggal Kontrol</label>
-                        <input type="date" value={tanggal} onChange={e => setTanggal(e.target.value)}
+                        <label htmlFor="control-date" className="block text-xs font-bold text-slate-500 mb-1">Tanggal Kontrol</label>
+                        <input id="control-date" ref={dateInput} type="date" required value={tanggal} aria-invalid={error && !parseControlDate(tanggal) ? true : undefined} aria-describedby={error ? 'control-error' : undefined} onChange={e => { setTanggal(e.target.value); setError(null); }}
                             className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-300" />
                     </div>
                     <div>
@@ -196,8 +222,9 @@ function ChecklistModal({ customer, onClose, onSaved }: {
                             className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-300 resize-none" />
                     </div>
                 </div>
+                {error && <p id="control-error" role="alert" className="text-xs text-red-700">{error}</p>}
                 <div className="flex gap-2">
-                    <button onClick={onClose} className="flex-1 py-2.5 text-sm rounded-xl bg-slate-100 text-slate-600 font-medium hover:bg-slate-200">Batal</button>
+                    <button onClick={onClose} disabled={saving} className="flex-1 py-2.5 text-sm rounded-xl bg-slate-100 text-slate-600 font-medium hover:bg-slate-200 disabled:opacity-50">Batal</button>
                     <button onClick={handleSave} disabled={saving}
                         className="flex-1 py-2.5 text-sm rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2">
                         {saving ? <Loader2 size={14} className="animate-spin" /> : <CalendarCheck size={14} />} Simpan
@@ -590,7 +617,6 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
     const isOverdue = (latestW && !latestW.isActive) || lastCl?.hasilKontrol === "darurat";
     const isExpiring = (latestW && latestW.isActive && latestW.daysRemaining <= 60) || lastCl?.hasilKontrol === "perlu_tindak_lanjut";
     const initials = getSmartCustomerInitials(customer.name);
-    const codeLabel = `CUST-${String(indexNumber).padStart(3, "0")}`;
 
     const hasTermite = customer.jasaDigunakan.some(j => j.toLowerCase().includes("rayap")) || customer.services.some(s => s.kategori === "AR");
     const hasPest = customer.jasaDigunakan.some(j => j.toLowerCase().includes("pest") || j.toLowerCase().includes("hama")) || customer.services.some(s => s.kategori === "PCO");
@@ -645,7 +671,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                             {initials}
                         </span>
                         <span className="text-[9px] font-mono opacity-75 mt-0.5 leading-none">
-                            #{String(indexNumber).padStart(2, "0")}
+                            No. {indexNumber}
                         </span>
                     </div>
 
@@ -666,9 +692,6 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                         </p>
 
                         <div className="flex items-center gap-3 flex-wrap pt-0.5">
-                            <span className="text-[11px] font-mono text-slate-400">
-                                {codeLabel}
-                            </span>
                             {customer.wa ? (
                                 <a
                                     href={`https://wa.me/${customer.wa.replace(/^0/, "62").replace(/\D/g, "")}`}
@@ -1666,7 +1689,6 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
     const [serviceFilter, setServiceFilter] = useState<"ALL" | "AR" | "PCO">("ALL");
     const [showReminderSettings, setShowReminderSettings] = useState(false);
     const [customerViewMode, setCustomerViewMode] = useState<'card' | 'table'>('card');
-    const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
     const [contractReminderEnabled, setContractReminderEnabled] = useState(true);
     const [reminderDays1, setReminderDays1] = useState(14);
     const [reminderDays2, setReminderDays2] = useState(30);
@@ -2278,7 +2300,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                         type="button"
                         onClick={() => {
                             const rows = customers.map((c, idx) => ({
-                                Kode: `CUST-${String(idx + 1).padStart(4, "0")}`,
+                                No_Urut: idx + 1,
                                 Nama_Pelanggan: c.name,
                                 Wilayah: c.wilayah,
                                 Alamat: c.address,
@@ -2651,7 +2673,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                             <table className="w-full text-left text-xs border-collapse min-w-[860px]">
                                 <thead className="bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] text-[10.5px] font-bold uppercase text-[var(--text-muted)]">
                                     <tr>
-                                        <th className="py-3 px-3.5">Kode</th>
+                                        <th className="py-3 px-3.5">No. urut</th>
                                         <th className="py-3 px-3.5">Nama Pelanggan</th>
                                         <th className="py-3 px-3.5">Wilayah</th>
                                         <th className="py-3 px-3.5">PIC &amp; WhatsApp</th>
@@ -2663,22 +2685,11 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                                 </thead>
                                 <tbody className="divide-y divide-[var(--border-subtle)]">
                                     {pagedCustomers.map((c, idx) => {
-                                        const code = `CUST-${String((page - 1) * pageSize + idx + 1).padStart(4, "0")}`;
+                                        const rowNumber = (page - 1) * pageSize + idx + 1;
                                         return (
                                             <tr key={c.id} className="hover:bg-[var(--bg-tertiary)]/50">
                                                 <td className="py-3 px-3.5 whitespace-nowrap">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            navigator.clipboard?.writeText(code);
-                                                            setCopiedCodeId(c.id);
-                                                            setTimeout(() => setCopiedCodeId(null), 1500);
-                                                        }}
-                                                        className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-mono font-bold text-[11px] cursor-pointer"
-                                                        title="Klik untuk salin kode pelanggan"
-                                                    >
-                                                        {copiedCodeId === c.id ? "✓ Tersalin" : code}
-                                                    </button>
+                                                    {rowNumber}
                                                 </td>
                                                 <td className="py-3 px-3.5">
                                                     <p className="font-bold text-[var(--text-primary)]">{c.name}</p>

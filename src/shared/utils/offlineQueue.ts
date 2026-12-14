@@ -24,7 +24,9 @@ interface QueuedItem {
   notes?: string;
   customerName?: string;
   customerPhone?: string;
+  /** Legacy items may contain feedback; never replay or discard them silently. */
   customerFeedback?: string;
+  capturedAt?: string;
   customerSignature?: string;
   technicianSignature?: string;
   // Treatment-specific
@@ -101,6 +103,9 @@ export async function getQueueLength(): Promise<number> {
 
 /** Enqueue a photo-based action (CHECK_IN / PROGRESS / CHECK_OUT). */
 export async function enqueue(action: QueuedAction, reportId: string, evidence: EvidencePayload): Promise<void> {
+  if (evidence.customerFeedback) {
+    throw new Error('Penilaian PIC memerlukan koneksi internet dan tidak disimpan dalam antrean offline.');
+  }
   const db = await openDb();
   const item: QueuedItem = {
     id: crypto.randomUUID(),
@@ -141,6 +146,9 @@ export async function enqueueGps(latitude: number, longitude: number, accuracy: 
 }
 
 async function runOne(item: QueuedItem): Promise<void> {
+  if (item.customerFeedback) {
+    throw new Error('Antrean lama berisi penilaian PIC dan tidak dapat dikirim otomatis. Hubungi Admin untuk penanganan aman.');
+  }
   if (item.action === 'TREATMENT') {
     await submitTreatment(item.reportId, item.treatmentInput!);
     return;
@@ -158,7 +166,7 @@ async function runOne(item: QueuedItem): Promise<void> {
     notes: item.notes,
     customerName: item.customerName,
     customerPhone: item.customerPhone,
-    customerFeedback: item.customerFeedback,
+    capturedAt: item.capturedAt,
     customerSignature: item.customerSignature,
     technicianSignature: item.technicianSignature,
   }, item.queuedAt);

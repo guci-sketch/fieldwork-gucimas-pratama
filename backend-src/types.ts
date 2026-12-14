@@ -1,5 +1,5 @@
 /** Sama dengan enum `user_role` di database. */
-export type UserRole = 'SUPERADMIN' | 'ADMIN' | 'MARKETING' | 'INVENTORY' | 'TEKNISI_LAPANGAN';
+export type UserRole = 'MASTER_SUPER_ADMIN' | 'SUPERADMIN' | 'ADMIN' | 'MARKETING' | 'INVENTORY' | 'TEKNISI_LAPANGAN';
 
 /** Role yang boleh memakai API admin lapangan (tinjau laporan, kelola user, aturan risiko, template). */
 export const ADMIN_ROLES: UserRole[] = ['ADMIN', 'SUPERADMIN'];

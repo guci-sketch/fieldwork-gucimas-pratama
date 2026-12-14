@@ -1,6 +1,8 @@
+import { requireProjectAnchor } from '@/shared/utils/locationEvidence';
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { WorkReport, Project, DocumentationPhoto, PhotoType, PhotoTag } from '@/entities/types';
+import { scopeTechnicianData, resolveSelectedTask } from '@/shared/utils/taskAccess';
 import { useAuth } from '@/app/providers/AuthContext';
 import { useTheme } from '@/shared/hooks/useTheme';
 import {
@@ -22,11 +24,8 @@ import {
   addProgressPhoto,
   checkOut,
   submitTreatment,
-  updateWorkReportTeam,
   TreatmentInput,
-  TeamMemberEntry,
 } from '@/shared/api/workReports';
-import { supabase } from '@/shared/lib/supabase';
 import { createProject, fetchMyProjects, CreateProjectInput } from '@/shared/api/projects';
 import { ApiError } from '@/shared/api/client';
 import {
@@ -44,6 +43,7 @@ import { CreateProjectModal } from './CreateProjectModal';
 import { PhotoViewerModal } from '../common/PhotoViewerModal';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { CustomerReviewFormModal } from './CustomerReviewFormModal';
+import { ClaimableTasksPanel } from './ClaimableTasksPanel';
 import { TechnicianWorksheet, WorksheetClientPrefill } from './TechnicianWorksheet';
 import { CompletionPdfWaSheet } from './CompletionPdfWaSheet';
 import { NotificationsSheet, TechNotificationItem } from './NotificationsSheet';
@@ -303,8 +303,6 @@ export const ExecutorHome: React.FC = () => {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
   const [showChangePassword, setShowChangePassword] = useState(false);
-  const [companyTechs, setCompanyTechs] = useState<{ id: string; name: string }[]>([]);
-  const [quickManualName, setQuickManualName] = useState('');
   const [showTeamPicker, setShowTeamPicker] = useState(false);
 
   // Selected items
@@ -520,8 +518,9 @@ export const ExecutorHome: React.FC = () => {
       if (uid) {
         const cached = loadTechnicianDataCache(uid);
         if (cached) {
-          setReports(cached.reports);
-          setProjects(cached.projects);
+          const scoped = scopeTechnicianData(cached.reports, cached.projects, uid);
+          setReports(scoped.reports);
+          setProjects(scoped.projects);
           setLastSyncedAt(cached.savedAt);
           setIsLoading(false);
           return false;
@@ -532,12 +531,17 @@ export const ExecutorHome: React.FC = () => {
     }
 
     try {
-      const [r, p] = await withNetworkTimeout(Promise.all([fetchMyWorkReports(), fetchMyProjects()]), 5000);
-      setReports(r);
-      setProjects(p);
+      const [r, p] = await withNetworkTimeout((async () => {
+        const reports = await fetchMyWorkReports();
+        const projects = await fetchMyProjects(reports.map(report => report.projectId));
+        return [reports, projects] as const;
+      })(), 5000);
+      const scoped = scopeTechnicianData(r, p, uid || '');
+      setReports(scoped.reports);
+      setProjects(scoped.projects);
       setIsNetworkUnstable(isConnectionSnapshotUnstable(readBrowserConnectionSnapshot()));
       if (uid) {
-        const savedAt = saveTechnicianDataCache(uid, r, p);
+        const savedAt = saveTechnicianDataCache(uid, scoped.reports, scoped.projects);
         if (savedAt) setLastSyncedAt(savedAt);
       }
       return true;
@@ -551,8 +555,9 @@ export const ExecutorHome: React.FC = () => {
         if (uid) {
           const cached = loadTechnicianDataCache(uid);
           if (cached) {
-            setReports(cached.reports);
-            setProjects(cached.projects);
+            const scoped = scopeTechnicianData(cached.reports, cached.projects, uid);
+            setReports(scoped.reports);
+            setProjects(scoped.projects);
             setLastSyncedAt(cached.savedAt);
             setLoadError(null);
             return false;
@@ -571,28 +576,16 @@ export const ExecutorHome: React.FC = () => {
     if (user?.uid) {
       const cached = loadTechnicianDataCache(user.uid);
       if (cached && reports.length === 0 && projects.length === 0) {
-        setReports(cached.reports);
-        setProjects(cached.projects);
+        const scoped = scopeTechnicianData(cached.reports, cached.projects, user.uid);
+        setReports(scoped.reports);
+        setProjects(scoped.projects);
         setLastSyncedAt(cached.savedAt);
         setIsLoading(false);
       }
     }
     loadData();
     refreshQueueState();
-    if (user?.companyId && (typeof navigator === 'undefined' || navigator.onLine)) {
-      supabase
-        .from('users')
-        .select('id, name, role')
-        .eq('company_id', user.companyId)
-        .eq('is_active', true)
-        .then(({ data }) => {
-          setCompanyTechs(
-            (data || [])
-              .filter((u: any) => u.role === 'TEKNISI_LAPANGAN')
-              .map((u: any) => ({ id: u.id, name: u.name }))
-          );
-        });
-    }
+
   }, [loadData, refreshQueueState, user?.companyId, user?.uid]);
 
   const attemptSync = useCallback(async (opts?: { silentOnUnstable?: boolean }) => {
@@ -700,15 +693,9 @@ export const ExecutorHome: React.FC = () => {
   if (!user) return null;
 
   const activeQueueJobs = reports.filter(r => r.status === 'WORKING' || r.status === 'READY' || r.status === 'DRAFT');
-  const readyJob = reports.find(r => r.status === 'READY' || r.status === 'DRAFT');
   const completedJobs = reports.filter(r => ['COMPLETED', 'FLAGGED', 'REVIEWED'].includes(r.status));
 
-  const activeTaskReport: WorkReport | undefined =
-    reports.find(r => r.id === selectedReportId) ||
-    ongoingJob ||
-    readyJob ||
-    activeQueueJobs[0] ||
-    completedJobs[0];
+  const activeTaskReport = resolveSelectedTask(reports, selectedReportId);
 
   // Prioritise an ongoing job, then today's scheduled tasks. Archived work remains in the task list.
   const projectDates = new Map(projects.map(project => [project.id, project.workDate || project.nextServiceDate]));
@@ -728,6 +715,7 @@ export const ExecutorHome: React.FC = () => {
     };
     projects.forEach(proj => {
       const rep = reports.find(r => r.projectId === proj.id);
+      if (!rep) return;
       const item = { project: proj, report: rep };
       map.all.push(item);
 
@@ -845,45 +833,6 @@ export const ExecutorHome: React.FC = () => {
   const unreadNotifCount = notificationItems.filter(n => n.unread).length;
 
   // Handlers
-  const applyTeamMembersUpdate = async (repId: string, next: TeamMemberEntry[]) => {
-    try {
-      await updateWorkReportTeam(repId, next);
-      setReports(prev => prev.map(r => (r.id === repId ? { ...r, teamMembers: next } : r)));
-    } catch {
-      showToast('Tim belum tersimpan. Periksa koneksi atau akses, lalu coba lagi.');
-    }
-  };
-
-  const handleToggleQuickTeamMember = async (rep: WorkReport, member: TeamMemberEntry) => {
-    const current =
-      rep.teamMembers && rep.teamMembers.length > 0
-        ? rep.teamMembers
-        : [{ id: user.uid, name: user.name, role: 'Ketua Tim', isManual: false }];
-    const exists = current.some(
-      m => (member.id && m.id === member.id) || m.name.toLowerCase() === member.name.toLowerCase()
-    );
-    if (exists) {
-      const next = current.filter(
-        m => !((member.id && m.id === member.id) || m.name.toLowerCase() === member.name.toLowerCase())
-      );
-      confirmAction({
-        tone: 'warning',
-        title: 'Keluarkan Anggota Tim?',
-        description: 'Anggota ini akan dihapus dari daftar tim pelaksana pada Work Order ini.',
-        details: [
-          { label: 'Anggota', value: member.name },
-          { label: 'Nomor WO', value: formatWoCode(rep.id) },
-        ],
-        confirmLabel: 'Ya, Keluarkan',
-        cancelLabel: 'Batal',
-        onConfirm: () => applyTeamMembersUpdate(rep.id, next),
-      });
-      return;
-    }
-    const next = [...current, member];
-    await applyTeamMembersUpdate(rep.id, next);
-  };
-
   const handleCreateProjectSubmit = async (data: CreateProjectInput) => {
     await createProject(data);
     setShowCreateProject(false);
@@ -900,11 +849,22 @@ export const ExecutorHome: React.FC = () => {
     if (!activeCameraAction) return;
     const { type, report, photoTag } = activeCameraAction;
     setActionError(null);
+    if (type === 'CHECK_IN') {
+      // Apply the same temporary guard offline, before optimistic status or queue writes.
+      try {
+        requireProjectAnchor(report.projectLatitude, report.projectLongitude);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Pin lokasi proyek belum ditetapkan.';
+        setActionError(message);
+        throw new Error(message);
+      }
+    }
     const evidence = {
       photoBlob: capturedData.photoBlob,
       latitude: capturedData.latitude,
       longitude: capturedData.longitude,
       accuracy: capturedData.accuracy,
+      capturedAt: new Date().toISOString(),
       photoTag,
     };
 
@@ -1021,58 +981,41 @@ export const ExecutorHome: React.FC = () => {
     customerFeedback: string;
     customerSignature: string;
   }) => {
-    if (!checkoutEvidence) return;
+    if (!checkoutEvidence) throw new Error('Bukti check-out tidak tersedia. Kembali ke lembar kerja dan ambil ulang foto.');
     const { report, evidence } = checkoutEvidence;
-    setCheckoutEvidence(null);
-    setClientPrefill(null);
     setActionError(null);
 
-    const fullEvidence = { ...evidence, ...reviewData, technicianSignature: clientPrefill?.technicianSignature };
-
-    const saveCheckOutToBrowserCache = async () => {
-      await enqueue('CHECK_OUT', report.id, fullEvidence);
-      await refreshQueueState();
-      const nowIso = new Date().toISOString();
-      const previewUrl =
-        fullEvidence.photoBlob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
-          ? URL.createObjectURL(fullEvidence.photoBlob)
-          : '';
-      const nextReports = applyOptimisticOfflineCheckOut(reports, report.id, fullEvidence, nowIso, previewUrl);
-      setReports(nextReports);
-      persistLocalReportsCache(nextReports);
-      setSelectedReportId(report.id);
-      setIsViewingHistoryDetail(false);
-      navigateTo('completion', { reset: true });
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
-        setIsNetworkUnstable(true);
-      }
-      showToast('Laporan selesai disimpan di cache browser. Akan dikirim saat online.');
-    };
-
+    // Ulasan PIC tidak boleh dimasukkan ke cache atau antrean offline teknisi.
+    // Pertahankan form dan bukti di memori agar PIC dapat mencoba lagi saat online.
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      await saveCheckOutToBrowserCache();
-      return;
+      throw new Error('Tidak ada koneksi. Penilaian belum terkirim; sambungkan internet dan minta PIC mencoba lagi.');
     }
-
+    const fullEvidence = { ...evidence, ...reviewData, technicianSignature: clientPrefill?.technicianSignature };
+    let completed: WorkReport;
     try {
-      const completed = await checkOut(report.id, fullEvidence);
-      try {
-        localStorage.removeItem(`fw_tech_draft_${report.id}`);
-      } catch {
-        // ignore
-      }
-      await loadData();
-      setSelectedReportId(completed.id);
-      setIsViewingHistoryDetail(false);
-      navigateTo('completion', { reset: true });
-      showToast('Pekerjaan selesai & Berita Acara siap dikirim.');
+      completed = await checkOut(report.id, fullEvidence);
     } catch (err) {
       if (isNetworkOfflineError(err)) {
-        await saveCheckOutToBrowserCache();
-      } else {
-        setActionError(err instanceof ApiError ? err.message : 'Gagal menyelesaikan pekerjaan.');
+        throw new Error('Koneksi terputus. Penilaian belum dapat dipastikan terkirim; periksa status pekerjaan sebelum mencoba lagi.');
       }
+      throw new Error(err instanceof Error ? err.message : 'Gagal menyelesaikan pekerjaan. Coba lagi.');
     }
+    setCheckoutEvidence(null);
+    setClientPrefill(null);
+    try {
+      localStorage.removeItem(`fw_tech_draft_${report.id}`);
+    } catch {
+      // ignore
+    }
+    // Check-out has already committed: a later refresh failure must not imply it failed.
+    let refreshFailed = false;
+    try { await loadData(); } catch { refreshFailed = true; }
+    setSelectedReportId(completed.id);
+    setIsViewingHistoryDetail(false);
+    navigateTo('completion', { reset: true });
+    showToast(refreshFailed
+      ? 'Pekerjaan tersimpan. Data belum dimuat ulang; coba sinkronkan kembali.'
+      : 'Pekerjaan selesai & Berita Acara siap dikirim.');
   };
 
   const handleClearCache = async () => {
@@ -1648,7 +1591,7 @@ export const ExecutorHome: React.FC = () => {
                                 Tim Pelaksana (
                                 {(homePrimaryTask.teamMembers?.length
                                   ? homePrimaryTask.teamMembers
-                                  : [{ name: user.name }]
+                                  : [{ name: homePrimaryTask.executorName }]
                                 ).length}{' '}
                                 Orang)
                               </span>
@@ -1657,61 +1600,9 @@ export const ExecutorHome: React.FC = () => {
                           </button>
 
                           {showTeamPicker && (
-                            <div className="mt-2.5 space-y-2">
-                              <div className="flex flex-wrap gap-1.5">
-                                {companyTechs.map(t => {
-                                  const activeList = homePrimaryTask.teamMembers?.length
-                                    ? homePrimaryTask.teamMembers
-                                    : [{ id: user.uid, name: user.name }];
-                                  const isSel = activeList.some(
-                                    m => m.id === t.id || m.name.toLowerCase() === t.name.toLowerCase()
-                                  );
-                                  return (
-                                    <button
-                                      key={t.id}
-                                      type="button"
-                                      onClick={() =>
-                                        handleToggleQuickTeamMember(homePrimaryTask, {
-                                          id: t.id,
-                                          name: t.name,
-                                          isManual: false,
-                                        })
-                                      }
-                                      className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
-                                        isSel
-                                          ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
-                                          : 'bg-[var(--tl-card)] text-[var(--tl-text)]'
-                                      }`}
-                                    >
-                                      {isSel ? '✓ ' : '+ '}
-                                      {t.name}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  type="text"
-                                  value={quickManualName}
-                                  onChange={e => setQuickManualName(e.target.value)}
-                                  placeholder="Tambah rekan manual..."
-                                  className="flex-1 h-9 px-3 rounded-lg bg-[var(--tl-card)] text-xs text-[var(--tl-text)]"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (!quickManualName.trim()) return;
-                                    handleToggleQuickTeamMember(homePrimaryTask, {
-                                      name: quickManualName.trim(),
-                                      isManual: true,
-                                    });
-                                    setQuickManualName('');
-                                  }}
-                                  className="h-9 px-3 rounded-lg bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-xs font-bold cursor-pointer"
-                                >
-                                  Tambah
-                                </button>
-                              </div>
+                            <div className="mt-2 text-xs text-[var(--tl-text)]">
+                              {(homePrimaryTask.teamMembers || []).map((member, index) => <div key={member.id || index}>{member.name}</div>)}
+                              <p className="mt-1 text-[var(--tl-text-variant)]">Perubahan anggota tim dilakukan oleh Admin.</p>
                             </div>
                           )}
                         </div>
@@ -1983,6 +1874,8 @@ export const ExecutorHome: React.FC = () => {
                 </span>
               </div>
 
+              <ClaimableTasksPanel key={`${user?.companyId || ''}:${user?.uid || ''}`} isOnline={isOnline} onClaimed={loadData} />
+
               {/* 3-Day Temporal Segmented Switcher (+ Semua when tasks exist outside 3-day window) */}
               <LayoutGroup id="jobs-day-tabs-group">
                 <div
@@ -2184,7 +2077,12 @@ export const ExecutorHome: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setSelectedProjectDetailId(project.id);
-                              if (report) setSelectedReportId(report.id);
+                              if (!report) {
+                                setSelectedReportId(null);
+                                showToast('Tugas belum ditetapkan kepada Anda.');
+                                return;
+                              }
+                              setSelectedReportId(report.id);
                               if (isDone && report) {
                                 setIsViewingHistoryDetail(true);
                                 navigateTo('completion');
@@ -2250,10 +2148,13 @@ export const ExecutorHome: React.FC = () => {
         {page === 'task-detail' &&
           (() => {
             const projObj = projects.find(p => p.id === selectedProjectDetailId);
-            const repObj =
-              reports.find(r => r.id === selectedReportId) ||
-              (projObj ? reports.find(r => r.projectId === projObj.id) : undefined) ||
-              activeTaskReport;
+            const repObj = resolveSelectedTask(reports, selectedReportId, selectedProjectDetailId);
+            if (!repObj) return (
+              <div className="p-4 space-y-4">
+                <p role="alert">Tugas tidak tersedia atau belum ditetapkan kepada Anda.</p>
+                <button type="button" onClick={() => navigateTo('jobs', { reset: true })}>Kembali ke daftar tugas</button>
+              </div>
+            );
 
             const titleText = repObj?.projectName || projObj?.projectName || 'Detail Tugas';
             const clientText = repObj?.clientName || projObj?.clientName || 'Pelanggan Operasional';
@@ -2340,68 +2241,16 @@ export const ExecutorHome: React.FC = () => {
                             <Users size={15} className="text-[var(--tl-secondary)]" />
                             <span>
                               Tim Bertugas (
-                              {(repObj.teamMembers?.length ? repObj.teamMembers : [{ name: user.name }]).length} Orang)
+                              {(repObj.teamMembers?.length ? repObj.teamMembers : [{ name: repObj.executorName }]).length} Orang)
                             </span>
                           </span>
                           {showTeamPicker ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                         </button>
 
                         {showTeamPicker && (
-                          <div className="mt-3 space-y-2.5">
-                            <div className="flex flex-wrap gap-1.5">
-                              {companyTechs.map(t => {
-                                const activeList = repObj.teamMembers?.length
-                                  ? repObj.teamMembers
-                                  : [{ id: user.uid, name: user.name }];
-                                const isSel = activeList.some(
-                                  m => m.id === t.id || m.name.toLowerCase() === t.name.toLowerCase()
-                                );
-                                return (
-                                  <button
-                                    key={t.id}
-                                    type="button"
-                                    onClick={() =>
-                                      handleToggleQuickTeamMember(repObj, {
-                                        id: t.id,
-                                        name: t.name,
-                                        isManual: false,
-                                      })
-                                    }
-                                    className={`min-h-[34px] px-3 rounded-full text-[11px] font-semibold cursor-pointer ${
-                                      isSel
-                                        ? 'bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
-                                        : 'bg-[var(--tl-card)] text-[var(--tl-text)]'
-                                    }`}
-                                  >
-                                    {isSel ? '✓ ' : '+ '}
-                                    {t.name}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="text"
-                                value={quickManualName}
-                                onChange={e => setQuickManualName(e.target.value)}
-                                placeholder="Tambah anggota manual..."
-                                className="flex-1 h-10 px-3 rounded-xl bg-[var(--tl-card)] text-xs text-[var(--tl-text)]"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (!quickManualName.trim()) return;
-                                  handleToggleQuickTeamMember(repObj, {
-                                    name: quickManualName.trim(),
-                                    isManual: true,
-                                  });
-                                  setQuickManualName('');
-                                }}
-                                className="h-10 px-3.5 rounded-xl bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-xs font-bold cursor-pointer"
-                              >
-                                Tambah
-                              </button>
-                            </div>
+                          <div className="mt-2 text-xs text-[var(--tl-text)]">
+                            {(repObj.teamMembers || []).map((member, index) => <div key={member.id || index}>{member.name}</div>)}
+                            <p className="mt-1 text-[var(--tl-text-variant)]">Perubahan anggota tim dilakukan oleh Admin.</p>
                           </div>
                         )}
                       </div>
@@ -2456,6 +2305,12 @@ export const ExecutorHome: React.FC = () => {
         {/* ================================================================= */}
         {/* CHECK-IN GPS (SATU LAYAR TENANG)                                  */}
         {/* ================================================================= */}
+        {['gps', 'worksheet', 'completion'].includes(page) && !activeTaskReport && (
+          <div className="p-4 space-y-4">
+            <p role="alert">Tugas tidak tersedia atau belum ditetapkan kepada Anda.</p>
+            <button type="button" onClick={() => navigateTo('jobs', { reset: true })}>Kembali ke daftar tugas</button>
+          </div>
+        )}
         {page === 'gps' && activeTaskReport && (
           <div className="flex flex-col min-h-full bg-[var(--tl-surface)]">
             <header

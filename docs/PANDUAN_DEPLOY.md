@@ -12,7 +12,7 @@ Tanpa konfigurasi autentikasi, **semua request API ditolak** (tidak ada rahasia 
 1. Pastikan PostgreSQL ≥ 15 (view `security_invoker`).
 2. `npm run db:migrate` — mendeteksi tabel `users` yang sudah ada, menandai `00`/`01` selesai, menerapkan `02`–`04` (masing-masing dalam satu transaksi; gagal = tidak ada perubahan).
 3. `04_rls_policies.sql` **mengganti semua policy lama** pada tabel yang dikelola dan mengaktifkan RLS. Pastikan `DATABASE_URL` memakai role `postgres` (BYPASSRLS) — jika tidak, backend akan kehilangan akses.
-4. Jalankan uji: `psql -d <db> -f supabase/tests/rls_test.sql` (pada **salinan** — skrip ini mengosongkan data uji!). Jangan jalankan terhadap produksi.
+4. `supabase/tests/rls_test.sql` destruktif: mengosongkan perusahaan dan auth users. Jalankan hanya pada database disposable khusus bernama `fieldwork_rls_disposable_test`, dengan `-v FIELDWORK_RLS_DISPOSABLE=1`; jangan jalankan pada database aplikasi bersama atau salinan yang masih dibutuhkan.
 5. Verifikasi manual: login tiap role; Admin A tidak melihat data perusahaan B; teknisi dapat check-in; admin dapat menyimpan template.
 
 ## 3. Hal yang berubah bagi pengguna

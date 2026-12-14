@@ -41,6 +41,7 @@ const evidenceSchema = z.object({
   customerPhone: z.string().optional(),
   customerFeedback: z.string().optional(),
   customerSignature: z.string().optional(),
+  technicianSignature: z.string().optional(),
   // Replay antrean offline: waktu aksi yang sebenarnya terjadi di perangkat (ISO-8601).
   // Hanya dipakai jika offlineReplay === 'true' dan lolos batas validasi (lihat resolveEventTime).
   capturedAt: z.string().optional(),
@@ -49,6 +50,30 @@ const evidenceSchema = z.object({
 
 /** Batas usia aksi offline yang masih diterima (jam). Lewat dari ini, waktu server yang dipakai. */
 const MAX_OFFLINE_AGE_MS = 24 * 3600_000;
+
+/** Until a provisional pin can be recorded atomically, do not infer a verified pin. */
+export function requireProjectPin(latitude: unknown, longitude: unknown): { latitude: number; longitude: number } {
+  const lat = latitude == null ? NaN : Number(latitude);
+  const lng = longitude == null ? NaN : Number(longitude);
+  if (!isValidCoordinate(lat, lng)) {
+    throw new HttpError(409, 'Pin lokasi proyek belum ditetapkan. Hubungi Admin; check-in sementara belum tersedia.');
+  }
+  return { latitude: lat, longitude: lng };
+}
+
+/** A successful checkout must retain both signatures, including on legacy reports. */
+export function requireCompletionSignatures(
+  input: { customerSignature?: string; technicianSignature?: string },
+  stored: { customer_signature?: unknown; technician_signature?: unknown },
+): void {
+  const present = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
+  if (!present(input.customerSignature) && !present(stored.customer_signature)) {
+    throw new HttpError(400, 'Tanda tangan PIC wajib diisi sebelum pekerjaan diselesaikan.');
+  }
+  if (!present(input.technicianSignature) && !present(stored.technician_signature)) {
+    throw new HttpError(400, 'Tanda tangan teknisi wajib diisi sebelum pekerjaan diselesaikan.');
+  }
+}
 
 /**
  * Menentukan waktu resmi suatu aksi (check-in / foto / check-out).
@@ -115,7 +140,12 @@ workReportRouter.get(
        from work_reports wr
        join projects p on p.id = wr.project_id
        left join users u on u.id = wr.executor_id
-       where wr.executor_id = $1 and wr.company_id = $2
+       where wr.company_id = $2 and (
+         wr.executor_id = $1 or (u.role::text = 'TEKNISI_LAPANGAN' and exists (
+           select 1 from jsonb_array_elements(case when jsonb_typeof(wr.team_members) = 'array' then wr.team_members else '[]'::jsonb end) member
+           where member->>'id' = $1::text and coalesce(member->>'isManual', 'false') <> 'true'
+         ))
+       )
        order by wr.created_at desc
        limit $3 offset $4`,
       [req.user!.id, req.user!.companyId, limit, offset]
@@ -155,22 +185,14 @@ workReportRouter.post(
     const serverNow = new Date();
     const { at: eventAt, offline } = resolveEventTime(parsed.data, serverNow);
 
-    // Jarak dihitung DETERMINISTIK (Haversine) terhadap koordinat proyek yang tersimpan.
-    // Sebelumnya: koordinat proyek ditimpa dengan GPS teknisi sendiri saat check-in, sehingga
-    // jarak selalu 0 dan pelanggaran radius tidak pernah terdeteksi.
-    // Hanya bila proyek BELUM punya koordinat (0,0 = dibuat tanpa pin peta), check-in pertama
-    // menjadi titik jangkar — dan itu dicatat di audit log supaya admin tahu.
-    const projectLat = Number(report.project_latitude);
-    const projectLng = Number(report.project_longitude);
-    const projectHasAnchor = !(projectLat === 0 && projectLng === 0);
-    const geo = projectHasAnchor
-      ? isWithinRadius(
-          { latitude: parsed.data.latitude, longitude: parsed.data.longitude },
-          { latitude: projectLat, longitude: projectLng },
-          report.project_radius,
-          parsed.data.accuracy
-        )
-      : { isWithin: true, distance: 0 };
+    // Fail closed until provisional pins have durable, protected review provenance.
+    const projectPin = requireProjectPin(report.project_latitude, report.project_longitude);
+    const geo = isWithinRadius(
+      { latitude: parsed.data.latitude, longitude: parsed.data.longitude },
+      projectPin,
+      report.project_radius,
+      parsed.data.accuracy
+    );
 
     const storagePath = await savePhoto(req.file.buffer, 'jpg');
 
@@ -179,17 +201,17 @@ workReportRouter.post(
       photoId = await withTransaction(async client => {
         // Kunci baris laporan + validasi ulang status di dalam transaksi: mencegah dua
         // check-in bersamaan (mis. replay antrean offline + tap ulang) lolos keduanya.
-        const locked = await client.query('select status from work_reports where id = $1 for update', [report.id]);
+        const locked = await client.query(
+          `select wr.status, wr.executor_id, wr.team_members, u.role as executor_role
+           from work_reports wr left join users u on u.id = wr.executor_id
+           where wr.id = $1 and wr.company_id = $2 for update of wr`,
+          [report.id, req.user!.companyId]
+        );
         const st = locked.rows[0]?.status;
         if (st !== 'READY' && st !== 'DRAFT') {
           throw new HttpError(409, `Laporan berstatus ${st} — check-in hanya dapat dilakukan sekali.`);
         }
-
-        if (!projectHasAnchor) {
-          await client.query('update projects set latitude = $1, longitude = $2 where id = $3', [
-            parsed.data.latitude, parsed.data.longitude, report.project_id,
-          ]);
-        }
+        assertOwnerOrAdmin(req.user!, locked.rows[0]);
 
         await client.query(
           `update work_reports set status = 'WORKING', check_in_at = $1, check_in_latitude = $2, check_in_longitude = $3,
@@ -219,7 +241,6 @@ workReportRouter.post(
       'work_report',
       report.id,
       `Check-in ${geo.isWithin ? 'valid' : 'DI LUAR RADIUS'} — jarak ${geo.distance}m, akurasi ±${Math.round(parsed.data.accuracy)}m.` +
-        (projectHasAnchor ? '' : ' Proyek belum memiliki koordinat: titik check-in pertama dijadikan jangkar lokasi proyek.') +
         (offline ? ` Aksi offline disinkronkan (waktu perangkat ${eventAt.toISOString()}, diterima server ${serverNow.toISOString()}).` : '')
     );
 
@@ -369,13 +390,18 @@ workReportRouter.post(
     if (report.status !== 'WORKING') {
       throw new HttpError(409, 'Check-out hanya dapat dilakukan setelah check-in dan saat pekerjaan berlangsung.');
     }
+    if (!report.check_in_at || Number.isNaN(new Date(report.check_in_at).getTime())) {
+      throw new HttpError(409, 'Check-in harus tersimpan sebelum check-out.');
+    }
+    requireCompletionSignatures(parsed.data, report);
+    const projectPin = requireProjectPin(report.project_latitude, report.project_longitude);
 
     const serverNow = new Date();
     const checkInAt = new Date(report.check_in_at);
     const { at: eventAt, offline } = resolveEventTime(parsed.data, serverNow, checkInAt);
     const geo = isWithinRadius(
       { latitude: parsed.data.latitude, longitude: parsed.data.longitude },
-      { latitude: Number(report.project_latitude), longitude: Number(report.project_longitude) },
+      projectPin,
       report.project_radius,
       parsed.data.accuracy
     );
@@ -387,18 +413,28 @@ workReportRouter.post(
     let finalStatus: 'FLAGGED' | 'COMPLETED';
     try {
       const outcome = await withTransaction(async client => {
-        const locked = await client.query('select status from work_reports where id = $1 for update', [report.id]);
+        const locked = await client.query(
+          `select wr.status, wr.executor_id, wr.team_members, u.role as executor_role,
+                  wr.customer_signature, wr.technician_signature
+           from work_reports wr left join users u on u.id = wr.executor_id
+           where wr.id = $1 and wr.company_id = $2 for update of wr`,
+          [report.id, req.user!.companyId]
+        );
         if (locked.rows[0]?.status !== 'WORKING') {
           throw new HttpError(409, 'Check-out hanya dapat dilakukan setelah check-in dan saat pekerjaan berlangsung.');
         }
+        assertOwnerOrAdmin(req.user!, locked.rows[0]);
+        requireCompletionSignatures(parsed.data, locked.rows[0]);
 
         await client.query(
           `update work_reports set check_out_at = $1, check_out_latitude = $2, check_out_longitude = $3, check_out_accuracy = $4,
             check_out_distance = $5, check_out_valid = $6, duration_seconds = $7, notes = coalesce($8, notes),
             customer_name = coalesce($9, customer_name), customer_phone = coalesce($10, customer_phone),
-            customer_feedback = coalesce($11, customer_feedback), customer_signature = coalesce($12, customer_signature)
-           where id = $13`,
-          [eventAt.toISOString(), parsed.data.latitude, parsed.data.longitude, parsed.data.accuracy, geo.distance, geo.isWithin, durationSeconds, parsed.data.notes ?? null, parsed.data.customerName ?? null, parsed.data.customerPhone ?? null, parsed.data.customerFeedback ?? null, parsed.data.customerSignature ?? null, report.id]
+            customer_feedback = coalesce($11, customer_feedback), customer_signature = coalesce($12, customer_signature),
+            technician_signature = coalesce($13, technician_signature),
+            technician_signed_at = case when $13::text is not null then now() else technician_signed_at end
+           where id = $14`,
+          [eventAt.toISOString(), parsed.data.latitude, parsed.data.longitude, parsed.data.accuracy, geo.distance, geo.isWithin, durationSeconds, parsed.data.notes ?? null, parsed.data.customerName ?? null, parsed.data.customerPhone ?? null, parsed.data.customerFeedback ?? null, parsed.data.customerSignature?.trim() || null, parsed.data.technicianSignature?.trim() || null, report.id]
         );
         await client.query(
           `insert into documentation_photos (work_report_id, photo_type, storage_path, latitude, longitude, accuracy, distance_to_project, is_within_radius, captured_at, metadata)

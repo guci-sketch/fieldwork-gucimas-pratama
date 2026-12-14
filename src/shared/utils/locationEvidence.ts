@@ -11,3 +11,10 @@ export function requireUsableLocation(evidence: {latitude: unknown; longitude: u
     throw new Error('Lokasi perangkat tidak valid. Aktifkan GPS lalu coba lagi.');
   }
 }
+
+/** A missing project anchor cannot yet be safely bootstrapped with mandatory review. */
+export function requireProjectAnchor(latitude: unknown, longitude: unknown): void {
+  if (!isUsableLocation(latitude, longitude, 1)) {
+    throw new Error('Pin lokasi proyek belum ditetapkan. Hubungi Admin; check-in sementara belum tersedia.');
+  }
+}

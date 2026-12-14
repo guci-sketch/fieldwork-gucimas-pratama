@@ -8,7 +8,7 @@ export async function getReportOrThrow(id: string, companyId: string) {
     `select wr.*, p.project_name, p.client_name, p.address as project_address, p.latitude as project_latitude,
       p.longitude as project_longitude, p.radius as project_radius, p.scheduled_start_time,
       p.service_type, p.focus_target, p.target_focus, p.building_area_sqm, p.contract_type, p.warranty_months, p.next_service_date,
-      u.name as executor_name, u.email as executor_email
+      u.name as executor_name, u.email as executor_email, u.role as executor_role
      from work_reports wr
      join projects p on p.id = wr.project_id
      left join users u on u.id = wr.executor_id
@@ -21,7 +21,10 @@ export async function getReportOrThrow(id: string, companyId: string) {
 }
 
 export function assertOwnerOrAdmin(user: { role: string; id: string }, report: any) {
-  if (!(ADMIN_ROLES as string[]).includes(user.role) && report.executor_id !== user.id) {
+  const assignedTeam = report.executor_role === 'TEKNISI_LAPANGAN' && Array.isArray(report.team_members) && report.team_members.some(
+    (member: any) => member && member.id === user.id && member.isManual !== true
+  );
+  if (!(ADMIN_ROLES as string[]).includes(user.role) && report.executor_id !== user.id && !assignedTeam) {
     throw new HttpError(403, 'Anda hanya dapat mengakses laporan pekerjaan milik sendiri.');
   }
 }

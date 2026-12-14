@@ -14,7 +14,7 @@ interface CustomerReviewFormModalProps {
     customerPhone: string;
     customerFeedback: string;
     customerSignature: string;
-  }) => void;
+  }) => Promise<void>;
 }
 
 const QUICK_REVIEW_TAGS = [
@@ -188,7 +188,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
     });
   };
 
-  const executeFinalStrictSubmit = () => {
+  const executeFinalStrictSubmit = async () => {
     const compiledFeedback = [
       `[STRICT_BLIND_PIC_REVIEW]`,
       `[Rating: ${rating}/5]`,
@@ -206,12 +206,16 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
       customerSignature: lockedSignatureBase64,
     };
 
-    // Immediately wipe confidential rating state from technician device memory
-    setRating(0);
-    setSelectedTags([]);
-    setFeedback('');
-
-    onSubmit(finalPayload);
+    setError('');
+    try {
+      await onSubmit(finalPayload);
+      setRating(0);
+      setSelectedTags([]);
+      setFeedback('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Penilaian belum terkirim. Coba lagi.');
+      // Keep the PIC form visible; neither feedback nor the signature is queued offline.
+    }
   };
 
   const handleFinalStrictSubmit = (e: React.FormEvent) => {
@@ -225,7 +229,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
       tone: 'primary',
       title: 'Selesaikan & Kunci Pekerjaan?',
       description:
-        'Laporan kerja dan tanda tangan pengesahan akan dikunci permanen. Penilaian kepuasan langsung terkirim rahasia ke manajemen.',
+        'Laporan kerja dan tanda tangan pengesahan akan dikunci permanen. Penilaian akan dikirim ke manajemen saat koneksi berhasil.',
       details: [
         { label: 'Penandatangan', value: name.trim() },
         ...(projectName ? [{ label: 'Lokasi', value: projectName }] : []),
@@ -474,7 +478,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
 
               <div className="flex items-center justify-center gap-1.5 text-[11px] text-[var(--tl-text-variant)]">
                 <Lock size={13} />
-                <span>Data terenkripsi &amp; langsung terkirim ke koordinator.</span>
+                <span>Penilaian dikirim setelah koneksi berhasil.</span>
               </div>
             </motion.form>
           )}

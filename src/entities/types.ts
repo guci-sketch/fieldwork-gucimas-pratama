@@ -458,6 +458,7 @@ export interface WorkReport {
   warrantyMonths: number;
   nextServiceDate?: string | null;
   executorId: string;
+  executorRole?: UserRole | null;
   executorName: string;
   executorEmail: string;
   status: WorkReportStatus;

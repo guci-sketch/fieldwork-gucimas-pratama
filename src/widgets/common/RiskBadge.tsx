@@ -1,11 +1,12 @@
 import React from 'react';
-import { RiskLevel } from '@/entities/types';
-import { getRiskLevelMeta } from '@/shared/utils/riskMeta';
+import { RiskLevel, WorkReportStatus } from '@/entities/types';
+import { getRiskLevelMeta, isRiskPending } from '@/shared/utils/riskMeta';
 import { ShieldCheck, AlertTriangle, AlertCircle, ShieldAlert, Shield } from 'lucide-react';
 
 interface RiskBadgeProps {
   level: RiskLevel;
   score?: number;
+  status?: WorkReportStatus;
   showScore?: boolean;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
@@ -14,6 +15,7 @@ interface RiskBadgeProps {
 export const RiskBadge: React.FC<RiskBadgeProps> = ({
   level,
   score,
+  status,
   showScore = true,
   size = 'md',
   className = '',
@@ -42,6 +44,13 @@ export const RiskBadge: React.FC<RiskBadgeProps> = ({
     md: 'text-xs font-semibold px-2.5 py-1 gap-1.5',
     lg: 'text-sm font-bold px-3 py-1.5 gap-2',
   }[size];
+
+  if (isRiskPending(status, level, score)) {
+    return <span title="Penilaian risiko belum selesai karena pekerjaan belum dimulai."
+      className={`inline-flex items-center rounded-md border border-[var(--border-subtle)] text-[var(--text-muted)] ${sizeClasses} ${className}`}>
+      Belum dinilai
+    </span>;
+  }
 
   return (
     <span

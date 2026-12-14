@@ -19,6 +19,7 @@ import {
 } from '@/shared/utils/operationalSummary';
 import { getWorkReportStatusMeta } from '@/shared/utils/riskMeta';
 import { getServiceTypeMeta } from '@/shared/utils/serviceMeta';
+import type { DashboardReportData } from './dashboardReportData';
 
 export interface ExecutiveQuotationSummary {
   totalQuotations: number;
@@ -32,6 +33,7 @@ export interface OperationsAnalyticsBentoProps {
   summary: KPIStats | null;
   quotationSummary?: ExecutiveQuotationSummary | null;
   reports?: WorkReportListItem[];
+  dashboardData: DashboardReportData | null;
   projects?: Project[];
   executors?: ExecutorStats[];
   quotations?: Quotation[];
@@ -71,7 +73,7 @@ const shortDateFmt = new Intl.DateTimeFormat('id-ID', {
 
 export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> = ({
   summary,
-  reports = [],
+  dashboardData,
   companyDisplayName = 'PT Guci Emas Pratama',
   isLoading,
   isRefreshing = false,
@@ -92,31 +94,20 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
     return fullDateFmt.format(new Date(Date.UTC(y, m - 1, d, 12, 0, 0)));
   }, []);
 
-  if (isLoading && !summary) {
+  if (isLoading && (!summary || !dashboardData)) {
     return <BentoSkeleton />;
   }
 
-  if (error && !summary) {
+  if (error && (!summary || !dashboardData)) {
     return <BentoErrorState message={error} onRetry={onRetry} isRetrying={isRefreshing} />;
   }
 
-  if (!summary) {
+  if (!summary || !dashboardData) {
     return null;
   }
 
-  const readyCount = reports.filter(r => r.status === 'READY' || r.status === 'DRAFT').length;
-  const workingCount = summary.workingJobs || reports.filter(r => r.status === 'WORKING').length;
-  const completedCount =
-    summary.completedJobs ||
-    reports.filter(r => r.status === 'COMPLETED' || r.status === 'REVIEWED').length;
-  const flaggedCount =
-    summary.flaggedJobs ||
-    reports.filter(r => r.status === 'FLAGGED' || r.riskScore >= 40).length;
-
-  const recentReports = reports.slice(0, 7);
-  const priorityReports = reports
-    .filter(r => r.status === 'FLAGGED' || r.riskScore >= 40 || r.status === 'WORKING')
-    .slice(0, 4);
+  const { ready: readyCount, working: workingCount, completed: completedCount,
+    flagged: flaggedCount, recent: recentReports, priority: priorityReports } = dashboardData;
 
   const kpiItems = [
     {
@@ -168,6 +159,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
 
   return (
     <div className="space-y-6">
+      <p className="text-xs text-[var(--text-secondary)]">Ringkasan tugas: semua periode, perusahaan aktif.</p>
       {staleRefreshError && (
         <div
           role="status"
@@ -249,7 +241,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                 Laporan Kerja Terbaru
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Daftar kunjungan teknisi terbaru beserta status verifikasi.
+                Kunjungan terbaru dari semua periode untuk perusahaan aktif.
               </p>
             </div>
             <button
@@ -351,7 +343,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                 Perlu Tindakan
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Laporan prioritas atau sedang dikerjakan.
+                Hingga 4 laporan prioritas atau sedang dikerjakan dari semua periode.
               </p>
             </div>
             {flaggedCount > 0 && (
@@ -367,7 +359,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
 
           {priorityReports.length === 0 ? (
             <div className="py-6 text-center text-xs text-[var(--text-muted)]">
-              Seluruh laporan kerja berjalan normal tanpa antrean verifikasi mendesak.
+              Tidak ada laporan prioritas atau yang sedang dikerjakan.
             </div>
           ) : (
             <div className="divide-y divide-[var(--border-subtle)]">

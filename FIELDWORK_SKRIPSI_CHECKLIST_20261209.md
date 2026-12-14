@@ -7,6 +7,150 @@
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
+## Lanjutan RUN-20261211-D — RLS, self-claim dan pin
+
+- [x] **CLAIM UI LOKAL:** daftar/claim memakai RPC tanpa fallback akses tabel; test mock lulus. RPC database dan audit persaingan dua teknisi belum diterapkan.
+- [x] **NOTIFIKASI UI LOKAL:** panel Admin membaca RPC event; tanpa RPC menunjukkan belum tersedia. Transaksi event/notifikasi ke Admin belum dibuktikan.
+- [x] **BACKEND GUARD LOKAL:** endpoint check-in menolak pin kosong sementara; checkout memeriksa dua tanda tangan dan assignment saat lock. Helper diuji, belum DB/live.
+- [ ] **PIN SEMENTARA:** requirement pengguna membolehkan pin pertama dengan mandatory review, belum diimplementasikan; penolakan sementara hanya pengaman terhadap hasil valid palsu.
+- [ ] **RLS/SQL APPLY:** belum ada perbaikan policy yang diuji/dijalankan. `FIELDWORK_RLS_PREFLIGHT_20261211_D.sql` hanya SELECT metadata, belum diuji PostgreSQL di sini.
+- [ ] **LEGACY OWNER ADMIN:** definisi apakah tugas Admin lama boleh langsung diambil teknisi masih ditanyakan.
+- [x] **UJI LOKAL:** build/lint lulus; 8 tes fokus lulus; 44 berkas suite menghasilkan 236 PASS dan 7 FAIL saat import. Bukan bukti E2E/keamanan database.
+- [ ] **UJI LIVE:** perlu hasil preflight, migrasi diuji, deployment dan verifikasi role/tenant/GPS perangkat.
+
+## Perbaikan lokal RUN-20261211-C — belum deploy
+
+- [x] **Keputusan baru:** teknisi boleh mengambil tugas yang belum ditetapkan dan Admin menerima notifikasi; pin check-in pertama boleh sementara dan wajib ditinjau. Keduanya belum diimplementasikan. Legacy owner Admin perlu direkonsiliasi dengan definisi belum ditetapkan.
+- [x] **BB-B04/B05:** sumber data Dashboard dipisah dari filter; label risiko pending tersedia di source. Lulus tes lokal; belum dites website.
+- [x] **BB-B13/B14:** label ID semu dihapus, nomor urut dibedakan dan validasi tanggal/error kontrol ditambah. Unit lulus; simpan/control DB belum diuji.
+- [x] **BB-B01/B03 parsial:** UI kandidat read-only untuk tim Teknisi dan daftar legacy dibatasi; form Admin memvalidasi teknisi aktif. RLS/API tetap perlu.
+- [x] **BACKEND TENANT:** middleware SUPERADMIN dibatasi tenant, MASTER dapat memilih tenant yang ada; tes mock lulus, belum diuji dua tenant nyata/Data API.
+- [x] **GPS/TTD/OFFLINE parsial:** urutan foto/status, dua tanda tangan, payload antrean PIC dan label waktu foto diperbaiki di source; tidak membuktikan transaksi atomik, privasi DB atau seluruh offline aman.
+- [ ] **PIN SEMENTARA WAJIB REVIEW:** belum tersedia. Source kandidat sementara memblokir proyek tanpa pin agar tidak memberi hasil valid palsu; ini belum memenuhi requirement.
+- [ ] **SELF-CLAIM DAN NOTIFIKASI:** belum tersedia; butuh assignment atomik, notifikasi, otorisasi server dan penentuan kasus legacy.
+- [ ] **RLS/PIC/PHOTO/DUAL-APP:** belum diterapkan/diverifikasi pada DB dan dua aplikasi; tidak ada SQL apply pada run ini.
+- [x] **CHECKS LOKAL:** lint/build PASS (3 warning build), 26 tes terfokus PASS. Suite 41 berkas: 228 PASS, 7 gagal load, exit 1; sebagian tes adalah simulasi, bukan E2E.
+- [ ] **DEPLOY/RETEST WEB:** belum dilakukan untuk source baru. Lihat `FIELDWORK_LAPORAN_PERBAIKAN_LOKAL_20261211.md`.
+
+## Black-box retest RUN-20261211-B — lanjutan terbaru
+
+- [x] **BB-B01 — FAIL P0:** Teknisi dapat menambah dan menghapus anggota WO sintetis 9436; setelah dipulihkan dan reload, UI tetap satu anggota.
+- [x] **BB-B03 — FAIL P0:** WO-3001 milik Admin tetap terbuka oleh Teknisi sebelum ditetapkan sebagai owner teknisi.
+- [x] **BB-B04 — FAIL P1:** filter laporan 9 Des mengubah KPI Dashboard dari 11 menjadi 3 tanpa penanda; filter telah direset.
+- [x] **BB-B05 — FAIL P1:** tugas READY tanpa presensi menampilkan tooltip bukti sesuai standar.
+- [x] **BB-B06–09 — PASS terbatas:** sampel Arsip, tanggal 9/10 Des dan reset; tidak memverifikasi ACL atau semua boundary.
+- [x] **BB-B10–12, B15–16 — PASS terbatas:** validasi nama kosong, filter tanpa pin, pencarian kosong, logout/login Admin demo dan satu sampel monitoring garansi.
+- [x] **BB-B13 — BUG BARU P1/P2:** kode `CUST-006` pada satu pelanggan menjadi `CUST-001` ketika filter tanpa pin dipilih; ID database belum diuji.
+- [x] **BB-B14 — BUG BARU P2:** tanggal kontrol kosong lalu Simpan tidak menunjukkan pesan yang terlihat; persistensi dan request belum diverifikasi, form dibatalkan.
+- [ ] **BB-GPS/WORKSHEET/OFFLINE/RLS:** belum diuji end-to-end pada run ini; perincian dan hasil reproduksi ada di `FIELDWORK_BLACKBOX_RETEST_RUN_20261211_B.md`. Tidak ada perbaikan/deployment pada run ini.
+
+## QA/QC RUN-20261211-A — hasil aktual
+
+- [x] **LIVE-01–21:** pengujian sampel di browser Admin dan Teknisi. Hasil detail terdapat di `QA_FIELDWORK_GUCIMAS_PRATAMA_20261211.zip`, bukan bukti seluruh requirement lulus.
+- [x] **QA-ASSIGN-1211 — PASS terbatas:** Admin menjadwalkan tugas sintetis `QA_QC_20261211_ASSIGN_01`/WO-9436 untuk Budi, tanggal 11 Des dan radius 100 m; tugas terlihat pada Admin dan Teknisi.
+- [x] **QA-CTRL-1211 — PASS terbatas:** kontrol sintetis `QA_QC_20261211` pada pelanggan QA tersimpan dan tanggal tetap 11 Des setelah muat ulang.
+- [x] **QA-TEAM-1211 — FAIL P0:** Teknisi menambah lalu mengeluarkan anggota pada WO-9436. Hasil akhir UI satu anggota; persistensi pemulihan setelah reload belum dibuktikan. Hanya Admin seharusnya berwenang.
+- [x] **QA-LEGACY-1211 — FAIL P0:** Teknisi membuka detail WO-3001 yang tercatat atas nama Admin, sebelum penanggung jawab teknisi ditetapkan. Tidak menguji perubahan tugas legacy.
+- [x] **QA-DASH-FILTER-1211 — FAIL P1:** filter laporan 9 Des terbawa ke Dashboard tanpa indikator; KPI Siap 3 tetap setelah muat ulang, kembali 11 setelah reset laporan, termasuk tugas baru 11 Des.
+- [x] **QA-READY-RISK-1211 — FAIL P1:** tugas READY tanpa presensi dan durasi menunjukkan Normal 0 dengan tooltip yang mengklaim presensi dan foto sesuai.
+- [x] **QA-DATE-1211 — PASS terbatas:** Admin filter 9 Des menghasilkan 3 baris; teknisi Arsip dan filter 9 Des menampilkan sampel sesuai tanggal. Boundary dan isolasi assignment belum lulus.
+- [x] **QA-GARANSI-1211 — PASS terbatas:** satu kontrak aktif menampilkan tanggal dan 133 hari, filter merah kosong. Tidak membuktikan semua edge case atau data sumber.
+- [x] **QA-GPS-NEGATIF-1211 — PASS terbatas:** browser tidak memiliki kamera dan izin lokasi ditolak; pesan ditampilkan, check-in dibatalkan dan tugas tetap Siap. Belum menguji lokasi fisik.
+- [x] **QA-LOCAL-1211:** `npm run lint` dan `npm run build` lulus (3 warning build). Node `--import tsx --test` pada 37 berkas mencatat 223 tes, 216 pass, 7 fail saat impor; beberapa tes berupa simulasi, bukan E2E.
+- [x] **QA-TEST-DESIGN-1211 — TEMUAN:** `tests/blackbox.test.ts` BB-06 memakai konstanta lokal 300 m tanpa memanggil aplikasi; PASS tidak membuktikan radius 100 m atau anti-spoof. BB-04 offline juga mensimulasikan queue di dalam tes.
+- [ ] **QA-RELEASE-1211:** P0 terbuka; GPS/check-in/out, worksheet, TTD, review PIC, FLAGGED dan RLS langsung belum teruji menyeluruh. Tidak ada source/deploy/perubahan policy pada run QA.
+
+## Hasil diagnostik database — 11 Desember 2026
+
+- [x] **DB-DIAG-RESULT-1211:** seluruh 10 kategori diterima dan dianalisis. Dua SPK dalam sampel; 11 laporan dalam ringkasan.
+- [x] **RLS-GRANTS-1211:** 12 tabel diperiksa RLS enabled. Grant tabel anon/authenticated pada 11 tabel bukan bukti anon dapat melewati RLS. `users.password_hash` tidak mempunyai SELECT/UPDATE pada kedua role yang diuji; `name`/`phone` dapat di-update authenticated.
+- [x] **ASSIGN-DATA-1211:** 6/11 laporan mempunyai executor bukan role teknisi; ringkasan mencakup semua status. Tidak ada executor hilang/tidak aktif/beda perusahaan atau project hilang/beda perusahaan pada ringkasan. Masing-masing perlu ditinjau, jangan otomatis diubah.
+- [x] **STORAGE-1211:** bucket privat dan RLS objects aktif; daftar policy objects kosong. Source lokal memakai jalur data URL database dan jalur backend Storage; dampak akses file nyata belum diuji.
+- [x] **PHOTO-TEAM-1211 — BUG SOURCE:** rute backend file foto hanya memeriksa owner/admin, berbeda dari akses anggota tim. Perbaikan perlu diselaraskan dengan perlindungan assignment pada database agar anggota tidak dapat menambahkan diri sendiri. Tidak dinyatakan sudah diperbaiki/deploy.
+- [x] **SPK-DATA-1211:** sampel payload menunjukkan `customerName` dan kunci lain di payload; source lokal memakai kolom top-level yang tidak tercantum. Integrasi belum terbukti berfungsi di deployment.
+- [ ] **RLS-LIVE-POLICY-1211:** output terbaru tidak memuat ulang policy `public`; snapshot sebelumnya masih menjadi bukti kebijakan, perlu verifikasi saat migrasi. Uji akun penanggung jawab, anggota, nonanggota, anon, tenant berbeda, peran tambahan dan jalur service-role.
+- [ ] **GPS/PHOTO-E2E-1211:** uji upload/download untuk metode yang benar-benar dipakai, check-in/out dengan perangkat, FLAGGED/review, kegagalan dan ulang; belum dilakukan.
+- [ ] **RELEASE-1211:** siapkan, uji dan terapkan perbaikan RLS, jalur foto dan sinkronisasi SPK secara terkoordinasi; belum ada perbaikan permanen baru.
+
+## Pembaruan analisis snapshot database — 10 Desember 2026
+
+- [x] **DB-SNAPSHOT-1210:** dokumen pengguna berisi 21 tabel dan 52 policy; pembacaan skema, enum dan policy dilakukan. Dokumen adalah snapshot, bukan verifikasi perubahan database saat ini.
+- [x] **DB-RLS-1210:** policy snapshot tetap memberi akses laporan/proyek berbasis perusahaan tanpa syarat penugasan; policy foto/treatment/risk berbasis perusahaan. Belum dinyatakan aman atau diperbaiki.
+- [x] **DB-RISK-1210:** `risk_config` tanpa company_id dan policy role Admin menjadi indikasi konfigurasi bersama; hak efektif dan dampak perlu diuji. Policy lokasi/audit/invites memerlukan pemeriksaan tambahan.
+- [x] **DB-SPK-1210:** schema SPK snapshot memakai `schedule_date`/`payload` sementara sinkronisasi source lokal memakai `execution_date`/`customer_name` top-level. Potensi kegagalan sinkronisasi belum diuji pada deployment.
+- [x] **DB-DIAG-1210:** SQL satu SELECT read-only disiapkan untuk grants, kolom sensitif, fungsi, triggers, view, Storage, ringkasan assignment dan nama key SPK. Diverifikasi struktur, belum dijalankan pada PostgreSQL.
+- [x] **DB-DIAG-RESULT-1210:** hasil 10 kategori diterima dan dianalisis; lihat pembaruan 11 Desember. Tidak ada policy atau data diubah lewat diagnostik.
+- [ ] **DB-RELEASE-1210:** perbaiki dan uji akses, integrasi lintas aplikasi, GPS dan RLS setelah hasil tersedia; pratinjau V3 sebelumnya yang hanya menunjukkan `Success. No rows returned` tidak membuktikan PASS per kasus.
+
+## Hasil skema live dan perbaikan aplikasi — 9 Desember 2026
+
+Input: hasil metadata database yang dikirim pengguna; tidak ada akses langsung ke project Supabase yang sama. Database bersama Guci-App. Keputusan pengguna: akses laporan/foto/treatment untuk teknisi penanggung jawab dan anggota tim yang ditunjuk; hanya Admin mengubah tim; tugas legacy milik Admin harus ditetapkan kepada teknisi terlebih dulu.
+
+- [x] **SCHEMA-01:** `work_reports.team_members` JSONB NOT NULL; `executor_id` UUID nullable; `project_id` unik. `spk` berisi `technician_id`, `schedule_date`, `payload`, dan tidak berisi kolom `customer_name` / `execution_date` sebagai kolom langsung. `users`/helper fungsi berdasarkan metadata pengguna memperlihatkan helper menilai auth.uid serta is_active, dengan search_path yang ditetapkan. Metadata bukan tes perilaku semua fungsi.
+- [x] **RLS-01 — TERBUKA:** policy live company-wide work_reports/projects dan turunan tidak sesuai aturan assignment. `is_superadmin()` pada metadata mengecek role saja; policy yang memakai `OR is_superadmin()` memberi cabang akses lintas perusahaan untuk SUPERADMIN. Tentukan kompatibilitas Guci-App sebelum perubahan. Tidak ada policy diubah, tidak ada bukti perlindungan RLS telah diperbaiki.
+- [x] **APP-ASSIGN-01 — FIX LOKAL, BELUM DEPLOY:** tersedia editor Admin pada detail laporan aktif untuk memilih penanggung jawab dan anggota tim akun aktif. Nama manual lama dipertahankan sebagai dokumentasi, bukan identitas akses. Menggunakan pembaruan bersyarat updated_at; saat owner berubah, owner lama tidak otomatis dipertahankan sebagai anggota tim. Perlu retest UI Admin termasuk konflik dan role perusahaan. Kontrol edit tim pada UI Teknisi diganti tampilan baca saja.
+- [x] **APP-SCOPE-01 — FIX LOKAL, BELUM DEPLOY:** pembacaan daftar dan cache Teknisi dibatasi ke executor atau anggota tim ber-ID akun, dan project dibatasi ke ID laporan terpilih. Laporan dengan owner role Admin tidak terlihat oleh anggota tim sampai owner teknisi ditetapkan. Ini hanya pembatasan aplikasi, bukan keamanan RLS: direct Supabase masih dapat mengakses berdasarkan policy live. Dua query masing-masing maksimal 60 record, belum memenuhi paginasi tanpa batas.
+- [x] **APP-OWNER-01 — FIX LOKAL, BELUM DEPLOY:** check-in anggota tim menjaga executor_id pemilik tugas; backend report detail dan `/mine` diperluas untuk anggota tim akun yang ditunjuk, dan tes unit owner/member/unrelated lulus. Handler backend mengakses DB secara langsung; atomicity/otorisasi saat perubahan tim bersamaan masih perlu diuji.
+- [x] **SPK-ASSIGN-01 — FIX PARSIAL LOKAL:** pembacaan assignment memprioritaskan spk.technician_id; teknisi tidak lagi menjalankan rekonsiliasi perusahaan dari pandangan terbatas. Tes utilitas lulus. **SPK-BRIDGE-02 TERBUKA:** fungsi sinkronisasi masih mencari customer_name/execution_date di top-level, sedangkan skema live menyimpan schedule_date dan data lain di payload. SPK bisa terlewat; jangan mengklaim sinkronisasi berjalan. Desain deduplikasi multi-kunjungan dan uji dua aplikasi harus diselesaikan sebelum mengaktifkan jembatan yang diubah.
+- [x] **TES LOKAL:** TypeScript dan build lulus, build menyisakan 3 warning bundler. Suite luas 216 PASS, 7 file lama gagal dimuat; uji UI React/Supabase dan browser deployment belum dijalankan untuk revisi ini.
+- [ ] **RLS-IMPLEMENTASI:** perubahan policy database dan trigger pelindung assignment/team/review belum disiapkan atau diverifikasi di PostgreSQL. Khususnya anon, self-add, UPDATE executor/team, shared-photo/treatment, lintas tenant dan bypass service role harus diuji dengan identitas nyata pada database terisolasi sebelum deployment.
+- [ ] **ADMIN-TEAM-UAT:** validasi pilih teknisi & simpan, anggota tim, pengguna tidak aktif, penyimpanan gagal, konflik concurrent, team pada pekerjaan berjalan, dan legacy. Perubahan ini hanya lapisan aplikasi, belum bukti akses server aman.
+- [ ] **OFFLINE/GPS-UAT:** perangkat fisik untuk check-in/check-out, offline/replay, signature, FLAGGED dan review Admin; belum dilakukan pada revisi ini. Tujuh test lama masih terbuka.
+
+---
+
+## Pembaruan — hasil pratinjau satu perintah
+
+- [x] **RLS-PREVIEW-V2 — GAGAL:** pengguna menjalankan skrip satu perintah dan menerima `42601 mismatched parentheses`; tidak ada hasil PASS/FAIL, sehingga akses RLS belum terverifikasi.
+- [x] **DIAGNOSIS:** tiga baris dalam query yang tampil pada hasil error terpotong sekitar 1.000 karakter, sedangkan masing-masing baris di file asli lebih panjang. Penyebab pemotongan—pengiriman, tampilan error atau salinan—belum dipastikan.
+- [x] **RLS-PREVIEW-V3 — DISIAPKAN:** payload kini dipecah ke baris pendek, maksimal 193 karakter; seluruh 52 perintah berhasil didekode ulang secara lokal dan tetap dibungkus satu perintah dengan subtransaksi rollback. Ini pemeriksaan struktur saja, bukan uji PostgreSQL.
+- [ ] **RLS-PREVIEW-V3 — BELUM DIJALANKAN/TERUJI:** hasil keamanan dan rollback belum dapat diklaim. `projects`, `spk`, lintas tenant dan test lain masih terbuka; perbaikan permanen belum tersedia.
+
+## Pembaruan — error SQL Editor dan alternatif satu perintah
+
+- [x] **RLS-PREVIEW-ERROR:** pengguna dua kali melaporkan `42601 unterminated dollar-quoted string`; pesan yang diterima berakhir di `RETURN NEW;` sedangkan file asli memiliki penutup. Penyebab pemotongan belum dipastikan dan tidak boleh diasumsikan sebagai kesalahan pengguna.
+- [x] **RLS-PREVIEW-V2 — DISIAPKAN:** bentuk baru menjalankan perintah yang sama sebagai satu perintah `DO`, dengan blok subtransaksi yang sengaja membatalkan perubahan dan menulis hasil melalui NOTICE. Validasi lokal hanya memeriksa representasi dan jumlah perintah, bukan eksekusi PostgreSQL.
+- [ ] **RLS-PREVIEW-V2 — BELUM DIUJI:** perlu hasil nyata dari SQL Editor. Pastikan pesan pratinjau selesai dan dibatalkan terlihat. Jika error, perlakukan pengujian sebagai belum selesai dan periksa apakah ada perubahan yang tertinggal; jangan mengklaim RLS diperbaiki.
+
+## Pembaruan — izin mengubah Guci-App dan pratinjau RLS
+
+- [x] **KEPUTUSAN:** pengguna menyatakan Guci-App masih prototipe dan boleh diubah; database bersama saat ini berisi data dummy. Ini tidak membuktikan semua dampak lintas aplikasi sudah teruji.
+- [x] **RLS-PREVIEW-01 — DISIAPKAN, BELUM DIJALANKAN:** `FIELDWORK_RLS_PRATINJAU_ROLLBACK_20261209.sql` membuat candidate policy dan trigger sementara di dalam transaksi untuk satu laporan sintetis, memeriksa pemilik, anggota, teknisi tanpa penugasan, dan Admin, lalu `ROLLBACK`. SQL belum diuji pada PostgreSQL sesungguhnya. Pesan kesalahan atau hasil dari SQL Editor masih dibutuhkan; bukan migrasi permanen.
+- [ ] **RLS-PREVIEW-02:** uji foto/treatment/risk tanpa tugas hanya bermakna bila laporan QA mempunyai record turunan; jika kosong dilaporkan NOT TESTED. Akses anggota untuk mengubah turunan, penyisipan laporan mandiri, tugas legacy, anon, lintas tenant, service role dan injeksi jaringan belum teruji.
+- [ ] **RLS-PROJECT-SPK:** policy `projects` dan `spk` tidak diubah dalam pratinjau, sehingga metadata dan perubahan proyek/SPK masih dapat terekspos sesuai policy lama. Cabang SUPERADMIN lintas perusahaan juga masih dipertahankan; kebijakan final dan konsekuensinya perlu ditetapkan dan diuji. Tidak boleh menyebut celah RLS selesai.
+- [ ] **GUCI-BRIDGE:** sinkronisasi SPK/report belum selaras dengan bentuk schema live `spk.payload` dan `schedule_date`, termasuk kunjungan berulang dan idempotensi. Selesaikan dan uji dua aplikasi sebelum memasang aturan akhir.
+- [ ] **RELEASE:** verifikasi SQL dalam PostgreSQL, perbaiki kegagalan, uji RLS lengkap dan alur Fieldwork/Guci-App, baru siapkan migrasi permanen serta rollback dan deploy. Jangan menjalankan `supabase/tests/rls_test.sql` dari paket lama pada database bersama: versi lama memuat TRUNCATE.
+
+## Audit RLS aktif — hasil query lengkap dari pengguna
+
+Sumber: output SQL metadata yang disampaikan pengguna untuk project Fieldwork/Guci-App; belum diuji langsung dengan dua identitas pada Data API. Keputusan pengguna: teknisi penanggung jawab dan anggota tim yang ditunjuk boleh mengakses/mengubah laporan, foto, dan treatment; Admin mengelola semuanya. Untuk tugas legacy yang masih atas nama Admin, Admin harus menetapkan teknisi dahulu. Hanya Admin boleh menambah atau menghapus anggota tim.
+
+- [x] **RLS-LIVE-ENABLED:** ketujuh tabel yang diperiksa (`users`, `projects`, `work_reports`, `spk`, `risk_events`, `treatment_records`, `documentation_photos`) menunjukkan RLS enabled true, forced false, owner postgres. Keterangan forced false bukan indikasi RLS nonaktif; owner dan peran bypass memerlukan pengujian tersendiri.
+- [x] **RLS-LIVE-TASK-01 — temuan prioritas:** policy aktif `work_reports_select`, insert, update membolehkan company sama atau `is_superadmin()` tanpa syarat `executor_id` atau `team_members`. Grants tabel untuk authenticated meliputi SELECT/INSERT/UPDATE/DELETE, sedangkan policy DELETE memakai is_company_admin. Dari policy UPDATE dan grants, authenticated yang memenuhi predicate dapat mencoba mengubah laporan lain di company yang sama; perilaku dengan identitas nyata belum dieksekusi. Policy projects select/insert/update dan child photos/treatment/risk juga berbasis company, tidak spesifik assignment. Policy `spk_update` memiliki kondisi role atau technician_id tersendiri.
+- [x] **RLS-LIVE-ANON-01:** anon juga tercatat punya grants tabel pada enam tabel, tetapi tabel-tabel tersebut RLS enabled dan policy yang diberikan berlaku untuk authenticated. Grants anon true saja bukan bukti anon dapat mengakses baris. Uji langsung anon dan tinjau role inheritance serta Storage policies sebelum kesimpulan akhir.
+- [x] **RLS-LIVE-USERS-01:** users menggunakan grants tingkat kolom, sehingga hasil `has_table_privilege` yang false untuk authenticated tidak bertentangan dengan hasil UPDATE name/phone true. Kolom role, company_id, is_active, id tidak memiliki UPDATE langsung untuk authenticated/anon. RPC/definer masih harus diaudit.
+- [x] **RLS-LIVE-FUNCTION-01:** kelima helper SECURITY DEFINER memiliki hak EXECUTE anon/authenticated. Perlu tinjau definisi aktual, hak yang diwarisi, search_path, dan pemakaian anon sebelum perubahan.
+- [ ] **RLS-FIX-01:** keputusan akses, tugas legacy dan hak penunjukan anggota tim sudah diberikan (hanya Admin). Schema/fungsi live, dampak enam role Guci-App dan sinkronisasi SPK masih harus diperiksa sebelum policy diterapkan. UI Teknisi saat ini masih memberi kontrol ubah tim, sedangkan Admin belum memiliki editor tim yang memadai; keduanya memerlukan perubahan bersama RLS. Ketika SELECT dipersempit, sinkronisasi yang menganggap laporan tak terlihat sebagai tidak ada dapat membuat duplikat; perlu pembaruan aplikasi dan pengujian database terisolasi. Belum ada policy baru diterapkan; jangan menganggap RLS saat ini melindungi ownership tugas.
+- [ ] **RLS-TEST-01:** verifikasi SELECT/UPDATE laporan, foto/treatment, perubahan assignment dan lintas perusahaan oleh akun dummy berbeda pada DB khusus. PostgreSQL/psql dan project DB Fieldwork tidak tersedia pada lingkungan kerja ini.
+
+---
+
+## Audit parsial hasil SQL dan retest deployment — 9 Desember 2026
+
+Pengguna menyatakan paket offline terakhir telah di-deploy. Commit/identitas deployment belum dikonfirmasi secara independen.
+
+- [x] **RLS-FUNCTION-01 — hasil pengguna, metadata saja:** lima fungsi `current_company_id`, `has_company_role`, `is_company_admin`, `is_master_superadmin`, `is_superadmin` adalah SECURITY DEFINER dan hak EXECUTE efektif tercatat true untuk anon maupun authenticated. Hak memanggil fungsi tidak membuktikan bypass atau eksploitasi; definisi dan dampak live masih perlu diperiksa. Implementasi pada repo memeriksa auth.uid/is_active, tetapi tidak membuktikan definisi pada server identik. Jangan cabut akses tanpa memeriksa policy dan ketergantungan kedua aplikasi.
+- [x] **USERS-GRANT-01 — hasil pengguna, hak kolom:** `authenticated` tidak memiliki hak UPDATE pada id, company_id, is_active, role; name dan phone true. `anon` false pada seluruh kolom tersebut. Ini pemeriksaan hak kolom langsung, bukan bukti semua RPC atau RLS aman.
+- [ ] **RLS-POLICIES-01:** hasil query nomor 1 (status RLS), 2 (seluruh policy), dan 3 (hak tabel) belum diterima; audit RLS aktif dan efek permissive policy belum bisa diselesaikan.
+- [x] **DEPLOY-REPORTS-01 — PASS terbatas:** setelah reload browser, akun Admin dapat melihat Dashboard dan 11 laporan, termasuk tugas QA yang dibuat sebelumnya. Ini bukan bukti GPS, antrean atau check-out terbaru bekerja.
+- [x] **RISK-READY-01 — bug tampilan teramati:** tugas READY tanpa check-in/out menampilkan risiko Normal 0 dan tooltip yang menyatakan presensi dan bukti sesuai. Patch lokal menampilkan `Belum dinilai` untuk READY/DRAFT normal 0, tanpa menyembunyikan risiko yang sudah tercatat; teks Normal juga tidak lagi mengklaim kelengkapan. Build/TypeScript dan tes unit lulus. Suite terbaru 211 lulus dan 7 file lama gagal dimuat. Belum di-deploy/retest.
+- [x] **TEST-RLS-SAFETY-01 — bug keamanan skrip:** `supabase/tests/rls_test.sql` pada paket sebelumnya mengandung `TRUNCATE companies CASCADE` dan `TRUNCATE auth.users`; menjalankannya terhadap database bersama dapat menghapus data. Guard lokal psql kini meminta opt-in serta nama database disposable khusus. Guard baru diperiksa secara source, belum dieksekusi karena tidak ada PostgreSQL/psql lokal. Paket sebelumnya tetap tidak aman; JANGAN jalankan skrip itu pada database bersama.
+- [ ] **DEMO-CREDENTIAL-01:** source SQL setup menyertakan kredensial demo/prasetel termasuk akun berprivilege; shortcut demo memang tersedia untuk dummy. Sebelum data riil, nonaktifkan demo publik dan rotasi kredensial jika digunakan, setelah memastikan akses pemilik. Status penggunaan aktual belum diverifikasi. Jangan mengirim password di chat.
+- [ ] **OFFLINE-E2E-01 / GPS-E2E:** ponsel dengan kamera/GPS dan simulasi putus-sambung tetap diperlukan; belum lulus end-to-end.
+- [ ] **RLS-TEST-01:** uji perilaku SELECT/UPDATE oleh akun dummy lintas penugasan dan tenant setelah policy live dipahami, menggunakan database khusus yang aman. Tidak ada perubahan RLS live dilakukan.
+
+---
+
 ## Audit akses dan simulasi jaringan — 9 Desember 2026
 
 Cakupan: pembacaan source paket yang dinyatakan sudah di-deploy, pengujian fungsi lokal dengan input dan kegagalan tersimulasi, serta inspeksi skrip setup di repo. **Bukan** pengujian jaringan perangkat nyata atau verifikasi RLS project live. Project Supabase Fieldwork berada pada akun lain dan tidak tersedia pada koneksi yang ditemukan.
@@ -158,3 +302,50 @@ Pengguna menyatakan patch GPS sebelumnya sudah di-deploy; identitas commit deplo
 3. Gunakan dua akun uji Admin/Teknisi dan perangkat lokasi nyata; lakukan skenario di dalam radius, di luar radius serta GPS ditolak, termasuk check-out dan review. Jangan memakai data atau kredensial orang lain.
 4. Catat expected/actual, waktu, perangkat, akurasi, jarak, identitas record sintetis, hasil dan kendala. Simpan bukti dengan izin yang sesuai.
 5. Periksa dampak ke Guci-App tanpa mengubah data operasional sebenarnya. Jika ada regresi, kembalikan deployment Fieldwork sebelumnya dan evaluasi data yang sudah berubah sebelum melakukan tindakan lanjutan.
+
+## RUN-20261211-E — Audit preflight DB benar (11 Desember 2026)
+
+- [x] Hasil preflight dari DB yang benar diterima dan diparsing (PostgreSQL 17.11; 9 tabel, 19 policy, 5 trigger, 10 function, 118 kolom).
+- [x] Audit metadata RLS: semua 9 tabel aktif; broad report/project policy dan child policy belum membatasi assignment; owner SUPERADMIN masih dapat melampaui tenant menurut ekspresi policy.
+- [x] Identifikasi constraint pin: latitude/longitude NOT NULL; source lokal memakai (0,0) sebagai placeholder. Tidak boleh dianggap koordinat terverifikasi.
+- [x] Siapkan kandidat SQL preview transaction/rollback untuk read gate laporan dan claim atomik + event, serta uji claim/retry jika fixture tersedia.
+- [ ] Jalankan baseline counts dan preview di DB dummy yang benar; verifikasi rollback. Belum diuji PostgreSQL.
+- [ ] RLS runtime seluruh role, cross-tenant, direct writes, child tables, storage, API service role, PIC: NOT RUN.
+- [ ] Migrasi pin sementara dan mandatory review lintas seluruh jalur: BELUM SELESAI.
+- [ ] Deploy/retest aplikasi: NOT RUN. Tidak ada perubahan permanen pada database dari RUN-E.
+
+Keputusan rilis: BLOCKED. Jangan gunakan preview sebagai migration produksi.
+
+## RUN-20261211-F — Konfirmasi rollback dan baseline
+
+- [x] SQL E berhasil mengembalikan empat indikator objek kandidat = false; objek yang diperiksa tidak tertinggal.
+- [x] Baseline aktual: 0 READY unassigned, 4 READY owner Admin, 2 teknisi aktif; 0 pin (0,0), 0 pin invalid, 0 team non-array, 0 mismatch tenant owner/project.
+- [ ] Runtime claim RUN-E: SKIPPED (tidak ada fixture eligible); hasil rollback bukan PASS self-claim.
+- [x] Siapkan RUN-F synthetic fixtures + SET LOCAL ROLE authenticated + JWT simulasi, assertion claim/list/retry/kompetitor/team/Admin event, ROLLBACK. Belum dieksekusi.
+- [ ] RUN-F PostgreSQL assertions serta pemeriksaan fixture dan objek tidak tertinggal.
+- [ ] Konfirmasi keputusan apakah tugas READY owner Admin boleh langsung di-claim; kandidat saat ini tetap executor NULL saja, tidak mengubah empat tugas lama.
+- [ ] Uji concurrency dua sesi, lintas tenant, service role, child/storage, GPS provisional, PIC, deployment: NOT RUN.
+
+Release gate: BLOCKED — belum ada migrasi permanen.
+
+## RUN-20261211-G — Stage 1 assignment & claim migration candidate
+- [x] RUN-F response confirms all three rollback indicators false. Runtime notice not supplied; runtime pass remains unconfirmed.
+- [x] Corrected candidate to preserve ordinary assigned technician UPDATE, while protecting identity/assignment/review in trigger.
+- [x] Stage G migration includes authenticated-role synthetic assertions with rollback subtransaction before commit; revert script preserves actual event history.
+- [x] Local source corrected default executor for Admin-created tasks and reconciliation to avoid assigning creator Admin; 3 targeted unit tests PASS, lint/build PASS (3 existing warnings).
+- [ ] Apply Stage G on correct dummy DB after backup; automatic assertion results and final output pending.
+- [ ] Confirm treatment of four legacy Admin-owned tasks; no automatic migration of these.
+- [ ] Live blackbox and cross-tenant, concurrency, child/storage, API, pin and PIC controls: NOT RUN.
+
+## RUN-20261211-H — Retest integrasi setelah SQL G
+- [x] Pengguna melaporkan claim_installed=true, assignment_guard_installed=true, fixtures_still_exist=false.
+- [x] Live demo Admin dashboard & 12 laporan tampil, login teknisi berhasil.
+- [ ] FAIL H-04: teknisi tab Semua 12, termasuk QA owner Admin; 5 aktif. Bukan bukti langsung bypass RLS report.
+- [ ] FAIL H-05: klik WO-6120 membuka WO-9436 (dua percobaan).
+- [ ] FAIL H-08: badge Normal READY masih tampil dengan tooltip bukti sesuai standar.
+- [x] Kandidat source memperketat resolusi ID dan pasangan proyek/report serta tidak menampilkan orphan project; claim & event panel dan patch default executor G disertakan.
+- [x] Unit test terarah 14/14, lint PASS, build PASS (3 warning lama).
+- [ ] Deploy paket dan retest H-04/H-05/H-08; claim+event dengan tugas READY executor NULL.
+- [ ] Pin sementara, review wajib, GPS fisik, PIC, jaringan, storage, akses lintas tenant/API: NOT RUN / belum selesai.
+
+Tidak ada mutasi data dilakukan pada blackbox RUN-H. Release gate tetap BLOCKED.

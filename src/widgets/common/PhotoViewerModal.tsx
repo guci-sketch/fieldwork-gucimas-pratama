@@ -90,7 +90,7 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
             <div className="flex items-start gap-2 bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/50">
               <Calendar size={16} className="text-[var(--text-muted)] shrink-0 mt-0.5" />
               <div>
-                <span className="block text-[var(--text-muted)] text-[11px] font-medium">WAKTU SERVER (WIB)</span>
+                <span className="block text-[var(--text-muted)] text-[11px] font-medium">WAKTU TERCATAT (WIB)</span>
                 <span className="font-semibold text-slate-200">{dateStr}</span>
                 <span className="block font-mono text-[var(--text-muted)] text-xs">{timeStr}</span>
               </div>
@@ -129,8 +129,7 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
           </div>
 
           <div className="mt-2.5 flex items-center justify-between text-[11px] text-[var(--text-muted)] pt-2 border-t border-slate-800/80">
-            <span>Bukti dan metadata disimpan terpisah di server (PRD Section 15, 51) — watermark ini bukan satu-satunya sumber kebenaran.</span>
-            <span className="font-mono text-emerald-400/90 font-semibold">SERVER-VERIFIED</span>
+            <span>Waktu dan lokasi ditampilkan sesuai data yang tercatat pada foto.</span>
           </div>
         </div>
       </motion.div>
