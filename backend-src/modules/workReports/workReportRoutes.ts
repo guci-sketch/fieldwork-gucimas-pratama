@@ -1,16 +1,16 @@
-import { reviewRequired } from '../../../src/shared/utils/locationReview.js';
+import { createClient } from '@supabase/supabase-js';
+import type { Request } from 'express';
+import { getSupabaseUrl, getSupabaseAnonKey } from '../../lib/supabase.js';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { query, withTransaction } from '../../db/pool.js';
+import { query } from '../../db/pool.js';
 import { asyncHandler, HttpError } from '../../utils/asyncHandler.js';
 import { requireAuth, requireRole, withTenant } from '../../middleware/auth.js';
 import { ADMIN_ROLES, FIELD_ROLES } from '../../types.js';
 import { logAction } from '../../utils/audit.js';
 import { isWithinRadius, isValidCoordinate } from '../../utils/geo.js';
-import { savePhoto, deletePhoto } from '../photos/storage.js';
-import { evaluateWorkReportRisk } from '../risk/riskEngine.js';
-import { getRiskConfig } from '../risk/riskConfigRepository.js';
+
 import { getReportOrThrow, assertOwnerOrAdmin, mapReportFull, mapReportsBatch } from './reportMapper.js';
 import { uuidParam } from '../../utils/validate.js';
 
@@ -23,7 +23,7 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: maxSizeMb * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (!file.mimetype.startsWith('image/')) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.mimetype)) {
       cb(new HttpError(400, 'File yang diunggah harus berupa gambar.') as any);
       return;
     }
@@ -31,10 +31,12 @@ const upload = multer({
   },
 });
 
+const numberFromForm = z.union([z.number(), z.string().trim().min(1)])
+  .transform(Number).refine(Number.isFinite, 'Nilai GPS tidak valid.');
 const evidenceSchema = z.object({
-  latitude: z.coerce.number(),
-  longitude: z.coerce.number(),
-  accuracy: z.coerce.number().min(0),
+  latitude: numberFromForm,
+  longitude: numberFromForm,
+  accuracy: numberFromForm.refine(value => value > 0, 'Akurasi GPS wajib valid.'),
   notes: z.string().optional(),
   photoTag: z.enum(['BEFORE', 'AFTER']).optional(),
   customerName: z.string().optional(),
@@ -42,90 +44,116 @@ const evidenceSchema = z.object({
   customerFeedback: z.string().optional(),
   customerSignature: z.string().optional(),
   technicianSignature: z.string().optional(),
-  // Replay antrean offline: waktu aksi yang sebenarnya terjadi di perangkat (ISO-8601).
-  // Hanya dipakai jika offlineReplay === 'true' dan lolos batas validasi (lihat resolveEventTime).
-  capturedAt: z.string().optional(),
+  capturedAt: z.string().optional(), // ignored; server owns attendance time
   offlineReplay: z.enum(['true', 'false']).optional(),
 });
 
-/** Batas usia aksi offline yang masih diterima (jam). Lewat dari ini, waktu server yang dipakai. */
-const MAX_OFFLINE_AGE_MS = 24 * 3600_000;
+const MAX_EVIDENCE_DATA_URL = 8_000_000;
+const MAX_SIGNATURE_DATA_URL = 1_000_000;
 
-/** Until a provisional pin can be recorded atomically, do not infer a verified pin. */
 export function requireProjectPin(latitude: unknown, longitude: unknown): { latitude: number; longitude: number } {
   const lat = latitude == null ? NaN : Number(latitude);
   const lng = longitude == null ? NaN : Number(longitude);
   if (!isValidCoordinate(lat, lng)) {
-    throw new HttpError(409, 'Pin lokasi proyek belum ditetapkan. Hubungi Admin; check-in sementara belum tersedia.');
+    throw new HttpError(409, 'Pin lokasi proyek belum ditetapkan atau tidak valid.');
   }
   return { latitude: lat, longitude: lng };
 }
 
-/** A successful checkout must retain both signatures, including on legacy reports. */
+/** Progress may use a provisional check-in anchor but never claims verified location. */
+export function resolveProgressAnchor(report: any, hasProvisionalEvent: boolean, reference?: any) {
+  if (!hasProvisionalEvent && reference?.anchorProvisional !== true) {
+    if (isValidCoordinate(reference?.referenceLat, reference?.referenceLon)) {
+      return { latitude: reference.referenceLat as number, longitude: reference.referenceLon as number, provisional: false };
+    }
+    try { return { ...requireProjectPin(report.project_latitude, report.project_longitude), provisional: false }; }
+    catch { /* Legacy report without a valid canonical pin: use its first check-in. */ }
+  }
+  return { ...requireProjectPin(report.check_in_latitude, report.check_in_longitude), provisional: true };
+}
+
+const validImage = (value: unknown, max: number) => typeof value === 'string' && value.length > 32 && value.length <= max &&
+  value.slice(value.indexOf(',') + 1).length % 4 === 0 &&
+  /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+
+/** A successful checkout must retain both valid signatures. SQL revalidates under lock. */
 export function requireCompletionSignatures(
   input: { customerSignature?: string; technicianSignature?: string },
   stored: { customer_signature?: unknown; technician_signature?: unknown },
 ): void {
-  const present = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
-  if (!present(input.customerSignature) && !present(stored.customer_signature)) {
-    throw new HttpError(400, 'Tanda tangan PIC wajib diisi sebelum pekerjaan diselesaikan.');
+  if (!validImage(input.customerSignature ?? stored.customer_signature, MAX_SIGNATURE_DATA_URL)) {
+    throw new HttpError(400, 'Tanda tangan PIC yang valid wajib diisi sebelum pekerjaan diselesaikan.');
   }
-  if (!present(input.technicianSignature) && !present(stored.technician_signature)) {
-    throw new HttpError(400, 'Tanda tangan teknisi wajib diisi sebelum pekerjaan diselesaikan.');
+  if (!validImage(input.technicianSignature ?? stored.technician_signature, MAX_SIGNATURE_DATA_URL)) {
+    throw new HttpError(400, 'Tanda tangan teknisi yang valid wajib diisi sebelum pekerjaan diselesaikan.');
   }
 }
 
-/**
- * Menentukan waktu resmi suatu aksi (check-in / foto / check-out).
- *
- * Aturan 6 (waktu server adalah waktu resmi) tetap menjadi default. Pengecualian HANYA
- * untuk replay antrean offline: tanpa pengecualian ini, aksi yang dilakukan jam 08:00 lalu
- * disinkronkan jam 11:05 akan tercatat check-in & check-out pada menit yang sama →
- * durasi ≈ 0 dan SELURUH pekerjaan offline otomatis ditandai anomali.
- *
- * Pengaman: waktu klien tidak boleh di masa depan (toleransi 2 menit), tidak boleh lebih tua
- * dari MAX_OFFLINE_AGE_MS, dan tidak boleh lebih awal dari aksi sebelumnya (`notBefore`).
- * Aksi yang memakai waktu klien selalu ditandai di metadata foto dan audit log.
- */
-export function resolveEventTime(
-  raw: { capturedAt?: string; offlineReplay?: string },
-  serverNow: Date,
-  notBefore?: Date | null
-): { at: Date; offline: boolean } {
-  if (raw.offlineReplay !== 'true' || !raw.capturedAt) return { at: serverNow, offline: false };
-  const t = new Date(raw.capturedAt);
-  if (Number.isNaN(t.getTime())) return { at: serverNow, offline: false };
-  const ageMs = serverNow.getTime() - t.getTime();
-  if (ageMs < -2 * 60_000 || ageMs > MAX_OFFLINE_AGE_MS) return { at: serverNow, offline: false };
-  let at = t;
-  if (at.getTime() > serverNow.getTime()) at = serverNow;
-  if (notBefore && at.getTime() < notBefore.getTime()) at = notBefore;
-  return { at, offline: true };
+/** No caller-supplied historical attendance time, no service role and no SQL bypass. */
+export function requireOnlineServerEvidence(data: { latitude: number; longitude: number; accuracy: number; offlineReplay?: string }): void {
+  if (data.offlineReplay === 'true') throw new HttpError(409, 'Bukti presensi harus diambil kembali saat online. Replay offline tidak didukung.');
+  if (!isValidCoordinate(data.latitude, data.longitude) || !Number.isFinite(data.accuracy) || data.accuracy <= 0) {
+    throw new HttpError(400, 'Koordinat atau akurasi GPS tidak valid.');
+  }
 }
 
-function mapTreatmentForRisk(t: any) {
-  if (!t) return null;
-  return {
-    applicationMethod: t.application_method,
-    chemicalName: t.chemical_name,
-    activeIngredient: t.active_ingredient,
-    dosage: t.dosage,
-    treatmentAreaSqm: t.treatment_area_sqm,
-    drillingPointsCount: t.drilling_points_count,
-    fumigantType: t.fumigant_type,
-    gasConcentrationPpm: t.gas_concentration_ppm,
-    sealingStartedAt: t.sealing_started_at,
-    aerationCompletedAt: t.aeration_completed_at,
-    safetyNotes: t.safety_notes,
-    technicianNotes: t.technician_notes,
-  };
+function readEvidence(req: Request) {
+  const parsed = evidenceSchema.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, parsed.error.errors[0]?.message ?? 'Data bukti tidak valid.');
+  requireOnlineServerEvidence({ latitude: parsed.data.latitude!, longitude: parsed.data.longitude!, accuracy: parsed.data.accuracy!, offlineReplay: parsed.data.offlineReplay });
+  if (!req.file?.buffer?.length) throw new HttpError(400, 'Foto kamera wajib disertakan.');
+  const photoDataUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+  if (!validImage(photoDataUrl, MAX_EVIDENCE_DATA_URL)) throw new HttpError(400, 'Foto tidak valid atau terlalu besar.');
+  const { latitude, longitude, accuracy, notes, photoTag, customerName, customerPhone, customerFeedback, customerSignature, technicianSignature } = parsed.data;
+  return { latitude, longitude, accuracy, photoDataUrl, notes, photoTag, customerName, customerPhone, customerFeedback, customerSignature, technicianSignature };
+}
+
+function getCallerClient(req: Request) {
+  const token = req.headers.authorization?.startsWith('Bearer ') && req.headers.authorization.slice(7);
+  const url = getSupabaseUrl();
+  const anonKey = getSupabaseAnonKey();
+  if (!token || !req.user) throw new HttpError(401, 'Sesi tidak valid.');
+  if (!url || !anonKey) throw new HttpError(503, 'Konfigurasi RPC autentikasi belum tersedia. Hubungi Admin.');
+  // Per request, never reuse a service role token or a mutable auth session.
+  return createClient(url, anonKey, { accessToken: async () => token });
+}
+
+async function commitAttendanceForCaller(req: Request, action: 'CHECK_IN' | 'CHECK_OUT') {
+  const evidence = readEvidence(req);
+  const id = req.params.id;
+  const report = await getReportOrThrow(id, req.user!.companyId!);
+  assertOwnerOrAdmin(req.user!, report);
+  if (action === 'CHECK_OUT') requireCompletionSignatures(evidence, report);
+  const client = getCallerClient(req);
+  const expectedTag = action === 'CHECK_IN' ? 'BEFORE' : 'AFTER';
+  if (evidence.photoTag && evidence.photoTag !== expectedTag) throw new HttpError(400, 'Label foto presensi tidak sesuai.');
+  const p_evidence = action === 'CHECK_IN' ? {
+    latitude: evidence.latitude, longitude: evidence.longitude, accuracy: evidence.accuracy,
+    photoDataUrl: evidence.photoDataUrl, photoTag: expectedTag, notes: evidence.notes,
+  } : { ...evidence, photoTag: expectedTag, customerSignature: evidence.customerSignature ?? report.customer_signature,
+    technicianSignature: evidence.technicianSignature ?? report.technician_signature };
+  const { data, error } = await client.rpc('fieldwork_commit_attendance', { p_report_id: id, p_action: action, p_evidence });
+  // RPC is atomic and exact-retry safe. No fallback or automatic retry.
+  if (error || data !== id) throw new HttpError(error?.code === '42501' ? 403 : 409,
+    error?.message || 'Presensi belum terkonfirmasi. Muat ulang laporan.');
+  const updated = await getReportOrThrow(id, req.user!.companyId!);
+  assertOwnerOrAdmin(req.user!, updated);
+  const workReport = await mapReportFull(updated, req.user!.role);
+  const photoId = workReport.photos.find(photo => photo.photoType === action)?.id;
+  if (!photoId || (action === 'CHECK_IN'
+    ? !workReport.checkInAt || ['READY','DRAFT'].includes(workReport.status)
+    : !workReport.checkOutAt || !workReport.customerSignature || !workReport.technicianSignature ||
+      !['COMPLETED','FLAGGED','REVIEWED'].includes(workReport.status))) {
+    throw new HttpError(409, 'Server menerima presensi, tetapi hasil belum dapat dikonfirmasi. Muat ulang laporan; jangan kirim ulang bukti.');
+  }
+  return { workReport, photoId };
 }
 
 const REPORT_JOIN_SELECT = `
   wr.*, p.project_name, p.client_name, p.address as project_address, p.latitude as project_latitude,
-  p.longitude as project_longitude, p.radius as project_radius, p.scheduled_start_time,
+  p.longitude as project_longitude, p.radius as project_radius, p.scheduled_start_time, p.work_date, p.notes as project_notes,
   p.service_type, p.focus_target, p.target_focus, p.building_area_sqm, p.contract_type, p.warranty_months, p.next_service_date,
-  u.name as executor_name, u.email as executor_email
+  u.name as executor_name, u.email as executor_email, u.role as executor_role, u.is_active as executor_is_active, u.company_id as executor_company_id
 `;
 
 workReportRouter.get(
@@ -138,12 +166,12 @@ workReportRouter.get(
     const rows = await query(
       `select ${REPORT_JOIN_SELECT}
        from work_reports wr
-       join projects p on p.id = wr.project_id
-       left join users u on u.id = wr.executor_id
-       where wr.company_id = $2 and (
-         wr.executor_id = $1 or (u.role::text = 'TEKNISI_LAPANGAN' and exists (
+       join projects p on p.id = wr.project_id and p.company_id = wr.company_id
+       left join users u on u.id = wr.executor_id and u.company_id = wr.company_id
+       where wr.company_id = $2 and u.role::text = 'TEKNISI_LAPANGAN' and u.is_active and (
+         wr.executor_id = $1 or (exists (
            select 1 from jsonb_array_elements(case when jsonb_typeof(wr.team_members) = 'array' then wr.team_members else '[]'::jsonb end) member
-           where member->>'id' = $1::text and coalesce(member->>'isManual', 'false') <> 'true'
+           where member->>'id' = $1::text and coalesce(member->>'isManual', 'false') = 'false'
          ))
        )
        order by wr.created_at desc
@@ -163,90 +191,12 @@ workReportRouter.get(
   })
 );
 
-// PRD Section 10–15: Check-in — GPS + timestamp + mandatory camera photo.
+// Check-in/out share the authenticated Stage K transaction with the browser client.
 workReportRouter.post(
-  '/:id/check-in',
-  requireRole(...FIELD_ROLES),
-  upload.single('photo') as any,
+  '/:id/check-in', requireRole(...FIELD_ROLES), upload.single('photo') as any,
   asyncHandler(async (req, res) => {
-    const parsed = evidenceSchema.safeParse(req.body);
-    if (!parsed.success) throw new HttpError(400, parsed.error.errors[0]?.message ?? 'Data lokasi tidak valid.');
-    if (!req.file) throw new HttpError(400, 'Foto check-in wajib diambil melalui kamera.');
-    if (!isValidCoordinate(parsed.data.latitude, parsed.data.longitude)) {
-      throw new HttpError(400, 'Koordinat GPS tidak valid.');
-    }
-
-    const report = await getReportOrThrow(req.params.id, req.user!.companyId!);
-    assertOwnerOrAdmin(req.user!, report);
-    if (report.status !== 'READY' && report.status !== 'DRAFT') {
-      throw new HttpError(409, `Laporan berstatus ${report.status} — check-in hanya dapat dilakukan sekali.`);
-    }
-
-    const serverNow = new Date();
-    const { at: eventAt, offline } = resolveEventTime(parsed.data, serverNow);
-
-    // Fail closed until provisional pins have durable, protected review provenance.
-    const projectPin = requireProjectPin(report.project_latitude, report.project_longitude);
-    const geo = isWithinRadius(
-      { latitude: parsed.data.latitude, longitude: parsed.data.longitude },
-      projectPin,
-      report.project_radius,
-      parsed.data.accuracy
-    );
-
-    const storagePath = await savePhoto(req.file.buffer, 'jpg');
-
-    let photoId: string;
-    try {
-      photoId = await withTransaction(async client => {
-        // Kunci baris laporan + validasi ulang status di dalam transaksi: mencegah dua
-        // check-in bersamaan (mis. replay antrean offline + tap ulang) lolos keduanya.
-        const locked = await client.query(
-          `select wr.status, wr.executor_id, wr.team_members, u.role as executor_role
-           from work_reports wr left join users u on u.id = wr.executor_id
-           where wr.id = $1 and wr.company_id = $2 for update of wr`,
-          [report.id, req.user!.companyId]
-        );
-        const st = locked.rows[0]?.status;
-        if (st !== 'READY' && st !== 'DRAFT') {
-          throw new HttpError(409, `Laporan berstatus ${st} — check-in hanya dapat dilakukan sekali.`);
-        }
-        assertOwnerOrAdmin(req.user!, locked.rows[0]);
-
-        await client.query(
-          `update work_reports set status = 'WORKING', check_in_at = $1, check_in_latitude = $2, check_in_longitude = $3,
-            check_in_accuracy = $4, check_in_distance = $5, check_in_valid = $6, notes = coalesce($7, notes)
-           where id = $8`,
-          [eventAt.toISOString(), parsed.data.latitude, parsed.data.longitude, parsed.data.accuracy, geo.distance, geo.isWithin, parsed.data.notes ?? null, report.id]
-        );
-        // Project lock (PRD Section 9)
-        await client.query('update projects set locked_at = coalesce(locked_at, now()) where id = $1', [report.project_id]);
-
-        const photo = await client.query(
-          `insert into documentation_photos (work_report_id, photo_type, storage_path, latitude, longitude, accuracy, distance_to_project, is_within_radius, captured_at, metadata)
-           values ($1,'CHECK_IN',$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-          [report.id, storagePath, parsed.data.latitude, parsed.data.longitude, parsed.data.accuracy, geo.distance, geo.isWithin, eventAt.toISOString(),
-            JSON.stringify({ projectName: report.project_name, executorName: req.user!.name, offlineSync: offline, serverReceivedAt: serverNow.toISOString() })]
-        );
-        return photo.rows[0].id as string;
-      });
-    } catch (err) {
-      await deletePhoto(storagePath); // jangan tinggalkan file yatim bila transaksi gagal
-      throw err;
-    }
-
-    await logAction(
-      req.user!,
-      'CHECK_IN',
-      'work_report',
-      report.id,
-      `Check-in ${geo.isWithin ? 'valid' : 'DI LUAR RADIUS'} — jarak ${geo.distance}m, akurasi ±${Math.round(parsed.data.accuracy)}m.` +
-        (offline ? ` Aksi offline disinkronkan (waktu perangkat ${eventAt.toISOString()}, diterima server ${serverNow.toISOString()}).` : '')
-    );
-
-    const updated = await getReportOrThrow(report.id, req.user!.companyId!);
-    res.status(201).json({ workReport: await mapReportFull(updated, req.user!.role), photoId });
-  })
+    res.status(201).json(await commitAttendanceForCaller(req, 'CHECK_IN'));
+  }),
 );
 
 // PRD Section 16: progress documentation while WORKING. Optionally tagged
@@ -258,42 +208,31 @@ workReportRouter.post(
   requireRole(...FIELD_ROLES),
   upload.single('photo') as any,
   asyncHandler(async (req, res) => {
-    const parsed = evidenceSchema.safeParse(req.body);
-    if (!parsed.success) throw new HttpError(400, parsed.error.errors[0]?.message ?? 'Data lokasi tidak valid.');
-    if (!req.file) throw new HttpError(400, 'Foto wajib diambil melalui kamera.');
-    if (!isValidCoordinate(parsed.data.latitude, parsed.data.longitude)) {
-      throw new HttpError(400, 'Koordinat GPS tidak valid.');
-    }
-
+    const evidence = readEvidence(req);
     const report = await getReportOrThrow(req.params.id, req.user!.companyId!);
     assertOwnerOrAdmin(req.user!, report);
-    if (report.status !== 'WORKING') {
+    if (report.status !== 'WORKING' || !report.check_in_at) {
       throw new HttpError(409, 'Dokumentasi progres hanya dapat ditambahkan saat status pekerjaan berlangsung.');
     }
-
-    const serverNow = new Date();
-    const { at: eventAt, offline } = resolveEventTime(
-      parsed.data, serverNow, report.check_in_at ? new Date(report.check_in_at) : null
-    );
-    const geo = isWithinRadius(
-      { latitude: parsed.data.latitude, longitude: parsed.data.longitude },
-      { latitude: Number(report.project_latitude), longitude: Number(report.project_longitude) },
-      report.project_radius,
-      parsed.data.accuracy
-    );
-    const storagePath = await savePhoto(req.file.buffer, 'jpg');
-
-    await query(
-      `insert into documentation_photos (work_report_id, photo_type, photo_tag, storage_path, latitude, longitude, accuracy, distance_to_project, is_within_radius, captured_at, metadata)
-       values ($1,'PROGRESS',$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [report.id, parsed.data.photoTag ?? null, storagePath, parsed.data.latitude, parsed.data.longitude, parsed.data.accuracy, geo.distance, geo.isWithin, eventAt.toISOString(),
-        JSON.stringify({ projectName: report.project_name, executorName: req.user!.name, caption: parsed.data.notes ?? null, offlineSync: offline, serverReceivedAt: serverNow.toISOString() })]
-    );
-    await query(`update work_reports set updated_at = now() where id = $1`, [report.id]);
-
-    await logAction(req.user!, 'CAPTURE_PROGRESS_PHOTO', 'work_report', report.id, `Dokumentasi progres${parsed.data.photoTag ? ` (${parsed.data.photoTag})` : ''} ditambahkan pada ${report.project_name}.`);
-
+    const [events, photos] = await Promise.all([
+      query('select 1 from risk_events where work_report_id = $1 and event_type = $2', [report.id, 'PROVISIONAL_PIN']),
+      query('select photo_type,metadata from documentation_photos where work_report_id=$1 and purged_at is null', [report.id]),
+    ]);
+    if (photos.filter(photo => photo.photo_type === 'PROGRESS').length >= 4) throw new HttpError(409, 'Batas foto progres telah tercapai.');
+    const reference = photos.find(photo => photo.photo_type === 'CHECK_IN')?.metadata;
+    const pin = resolveProgressAnchor(report, events.length > 0, reference);
+    const geo = isWithinRadius(evidence, pin, Number(reference?.referenceRadius || report.project_radius) || 100, evidence.accuracy);
+    const client = getCallerClient(req);
+    const { data, error } = await client.from('documentation_photos').insert({
+      work_report_id: report.id, photo_type: 'PROGRESS', photo_tag: evidence.photoTag ?? 'BEFORE',
+      storage_path: evidence.photoDataUrl, latitude: evidence.latitude, longitude: evidence.longitude,
+      accuracy: evidence.accuracy, distance_to_project: geo.distance, is_within_radius: !pin.provisional && geo.isWithin,
+      captured_at: new Date().toISOString(),
+      metadata: { projectName: report.project_name, executorName: req.user!.name, caption: evidence.notes ?? null, provisional: pin.provisional },
+    }).select('id').maybeSingle();
+    if (error || !data?.id) throw new HttpError(409, error?.message || 'Foto progres belum terkonfirmasi. Muat ulang laporan.');
     const updated = await getReportOrThrow(report.id, req.user!.companyId!);
+    assertOwnerOrAdmin(req.user!, updated);
     res.status(201).json({ workReport: await mapReportFull(updated, req.user!.role) });
   })
 );
@@ -328,181 +267,55 @@ workReportRouter.put(
 
     const report = await getReportOrThrow(req.params.id, req.user!.companyId!);
     assertOwnerOrAdmin(req.user!, report);
-    if (report.status !== 'WORKING') {
+    if (report.status !== 'WORKING' || !report.check_in_at) {
       throw new HttpError(409, 'Data treatment hanya dapat diisi selama pekerjaan berlangsung.');
     }
 
     const d = parsed.data;
-    await query(
-      `insert into treatment_records (
-        work_report_id, application_method, chemical_name, active_ingredient, dosage, treatment_area_sqm,
-        drilling_points_count, fumigant_type, gas_concentration_ppm, sealing_started_at, aeration_completed_at,
-        safety_notes, technician_notes
-      ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-      on conflict (work_report_id) do update set
-        application_method = excluded.application_method,
-        chemical_name = excluded.chemical_name,
-        active_ingredient = excluded.active_ingredient,
-        dosage = excluded.dosage,
-        treatment_area_sqm = excluded.treatment_area_sqm,
-        drilling_points_count = excluded.drilling_points_count,
-        fumigant_type = excluded.fumigant_type,
-        gas_concentration_ppm = excluded.gas_concentration_ppm,
-        sealing_started_at = excluded.sealing_started_at,
-        aeration_completed_at = excluded.aeration_completed_at,
-        safety_notes = excluded.safety_notes,
-        technician_notes = excluded.technician_notes,
-        updated_at = now()`,
-      [
-        report.id, d.applicationMethod, d.chemicalName.trim(), d.activeIngredient?.trim() || null, d.dosage.trim(), d.treatmentAreaSqm ?? null,
-        d.drillingPointsCount ?? null, d.fumigantType?.trim() || null, d.gasConcentrationPpm ?? null, d.sealingStartedAt || null, d.aerationCompletedAt || null,
-        d.safetyNotes?.trim() || null, d.technicianNotes?.trim() || null,
-      ]
-    );
-
-    await logAction(req.user!, 'SUBMIT_TREATMENT', 'work_report', report.id, `Data perlakuan (${d.applicationMethod}) dicatat: ${d.chemicalName}, dosis ${d.dosage}.`);
-
+    const client = getCallerClient(req);
+    const { data, error } = await client.from('treatment_records').upsert({
+      work_report_id: report.id, application_method: d.applicationMethod, chemical_name: d.chemicalName.trim(),
+      active_ingredient: d.activeIngredient?.trim() || null, dosage: d.dosage.trim(), treatment_area_sqm: d.treatmentAreaSqm ?? null,
+      drilling_points_count: d.drillingPointsCount ?? null, fumigant_type: d.fumigantType?.trim() || null,
+      gas_concentration_ppm: d.gasConcentrationPpm ?? null, sealing_started_at: d.sealingStartedAt || null,
+      aeration_completed_at: d.aerationCompletedAt || null, safety_notes: d.safetyNotes?.trim() || null,
+      technician_notes: d.technicianNotes?.trim() || null, updated_at: new Date().toISOString(),
+    }, { onConflict: 'work_report_id' }).select('work_report_id').maybeSingle();
+    if (error || data?.work_report_id !== report.id) throw new HttpError(409, error?.message || 'Treatment belum terkonfirmasi.');
     const updated = await getReportOrThrow(report.id, req.user!.companyId!);
+    assertOwnerOrAdmin(req.user!, updated);
     res.json({ workReport: await mapReportFull(updated, req.user!.role) });
   })
 );
 
-// PRD Section 17–18, 22: check-out — runs the risk engine and may flag the report.
-//
-// Seluruh langkah (simpan data check-out, foto, evaluasi risiko, status akhir) berjalan dalam
-// SATU transaksi dengan row-lock. Sebelumnya terbagi 3 transaksi terpisah: bila langkah
-// belakang gagal, laporan terjebak di WORKING dengan check_out_at terisi, dan percobaan
-// ulang menambah foto CHECK_OUT ganda.
 workReportRouter.post(
-  '/:id/check-out',
-  requireRole(...FIELD_ROLES),
-  upload.single('photo') as any,
+  '/:id/check-out', requireRole(...FIELD_ROLES), upload.single('photo') as any,
   asyncHandler(async (req, res) => {
-    const parsed = evidenceSchema.safeParse(req.body);
-    if (!parsed.success) throw new HttpError(400, parsed.error.errors[0]?.message ?? 'Data lokasi tidak valid.');
-    if (!req.file) throw new HttpError(400, 'Foto check-out wajib diambil melalui kamera.');
-    if (!isValidCoordinate(parsed.data.latitude, parsed.data.longitude)) {
-      throw new HttpError(400, 'Koordinat GPS tidak valid.');
-    }
+    res.json(await commitAttendanceForCaller(req, 'CHECK_OUT'));
+  }),
+);
 
+// Atomic escalation uses the same authenticated RPC as the browser.
+workReportRouter.post(
+  '/:id/field-issue', requireRole(...FIELD_ROLES),
+  asyncHandler(async (req, res) => {
+    const body = z.object({ issueType: z.string().trim().min(1), note: z.string().trim().optional() }).safeParse(req.body);
+    if (!body.success) throw new HttpError(400, 'Jenis kendala wajib diisi.');
     const report = await getReportOrThrow(req.params.id, req.user!.companyId!);
     assertOwnerOrAdmin(req.user!, report);
-    if (report.status !== 'WORKING') {
-      throw new HttpError(409, 'Check-out hanya dapat dilakukan setelah check-in dan saat pekerjaan berlangsung.');
-    }
-    if (!report.check_in_at || Number.isNaN(new Date(report.check_in_at).getTime())) {
-      throw new HttpError(409, 'Check-in harus tersimpan sebelum check-out.');
-    }
-    requireCompletionSignatures(parsed.data, report);
-    const projectPin = requireProjectPin(report.project_latitude, report.project_longitude);
-
-    const serverNow = new Date();
-    const checkInAt = new Date(report.check_in_at);
-    const { at: eventAt, offline } = resolveEventTime(parsed.data, serverNow, checkInAt);
-    const geo = isWithinRadius(
-      { latitude: parsed.data.latitude, longitude: parsed.data.longitude },
-      projectPin,
-      report.project_radius,
-      parsed.data.accuracy
-    );
-    const durationSeconds = Math.max(0, Math.round((eventAt.getTime() - checkInAt.getTime()) / 1000));
-    const config = await getRiskConfig(req.user!.companyId!);
-    const storagePath = await savePhoto(req.file.buffer, 'jpg');
-
-    let evaluation: ReturnType<typeof evaluateWorkReportRisk>;
-    let finalStatus: 'FLAGGED' | 'COMPLETED';
-    try {
-      const outcome = await withTransaction(async client => {
-        const locked = await client.query(
-          `select wr.status, wr.executor_id, wr.team_members, u.role as executor_role,
-                  wr.customer_signature, wr.technician_signature
-           from work_reports wr left join users u on u.id = wr.executor_id
-           where wr.id = $1 and wr.company_id = $2 for update of wr`,
-          [report.id, req.user!.companyId]
-        );
-        if (locked.rows[0]?.status !== 'WORKING') {
-          throw new HttpError(409, 'Check-out hanya dapat dilakukan setelah check-in dan saat pekerjaan berlangsung.');
-        }
-        assertOwnerOrAdmin(req.user!, locked.rows[0]);
-        requireCompletionSignatures(parsed.data, locked.rows[0]);
-
-        await client.query(
-          `update work_reports set check_out_at = $1, check_out_latitude = $2, check_out_longitude = $3, check_out_accuracy = $4,
-            check_out_distance = $5, check_out_valid = $6, duration_seconds = $7, notes = coalesce($8, notes),
-            customer_name = coalesce($9, customer_name), customer_phone = coalesce($10, customer_phone),
-            customer_feedback = coalesce($11, customer_feedback), customer_signature = coalesce($12, customer_signature),
-            technician_signature = coalesce($13, technician_signature),
-            technician_signed_at = case when $13::text is not null then now() else technician_signed_at end
-           where id = $14`,
-          [eventAt.toISOString(), parsed.data.latitude, parsed.data.longitude, parsed.data.accuracy, geo.distance, geo.isWithin, durationSeconds, parsed.data.notes ?? null, parsed.data.customerName ?? null, parsed.data.customerPhone ?? null, parsed.data.customerFeedback ?? null, parsed.data.customerSignature?.trim() || null, parsed.data.technicianSignature?.trim() || null, report.id]
-        );
-        await client.query(
-          `insert into documentation_photos (work_report_id, photo_type, storage_path, latitude, longitude, accuracy, distance_to_project, is_within_radius, captured_at, metadata)
-           values ($1,'CHECK_OUT',$2,$3,$4,$5,$6,$7,$8,$9)`,
-          [report.id, storagePath, parsed.data.latitude, parsed.data.longitude, parsed.data.accuracy, geo.distance, geo.isWithin, eventAt.toISOString(),
-            JSON.stringify({ projectName: report.project_name, executorName: req.user!.name, offlineSync: offline, serverReceivedAt: serverNow.toISOString() })]
-        );
-
-        // Risk engine dijalankan server-side terhadap laporan yang kini lengkap (PRD 22, 51).
-        const photos = await client.query('select photo_type from documentation_photos where work_report_id = $1', [report.id]);
-        const treatmentRows = await client.query('select * from treatment_records where work_report_id = $1', [report.id]);
-
-        const ev = evaluateWorkReportRisk(
-          {
-            scheduledStartTime: report.scheduled_start_time,
-            checkInAt: report.check_in_at,
-            checkOutAt: eventAt.toISOString(),
-            checkInLatitude: report.check_in_latitude,
-            checkInLongitude: report.check_in_longitude,
-            checkOutLatitude: parsed.data.latitude,
-            checkOutLongitude: parsed.data.longitude,
-            checkInDistance: report.check_in_distance,
-            checkOutDistance: geo.distance,
-            checkInValid: report.check_in_valid,
-            checkOutValid: geo.isWithin,
-            projectRadius: report.project_radius,
-            photos: photos.rows.map((p: { photo_type: string }) => ({ photoType: p.photo_type as any })),
-            serviceType: report.service_type,
-            treatmentRecord: mapTreatmentForRisk(treatmentRows.rows[0]),
-          },
-          config
-        );
-        const status: 'FLAGGED' | 'COMPLETED' = reviewRequired(ev.isFlagged, report.check_in_valid, geo.isWithin) ? 'FLAGGED' : 'COMPLETED';
-
-        await client.query('update work_reports set status = $1, risk_score = $2, risk_level = $3 where id = $4', [
-          status, ev.score, ev.level, report.id,
-        ]);
-        for (const e of ev.events) {
-          await client.query(
-            `insert into risk_events (work_report_id, event_type, points, severity, title, description, expected_value, actual_value)
-             values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-            [report.id, e.eventType, e.points, e.severity, e.title, e.description, e.expectedValue ?? null, e.actualValue ?? null]
-          );
-        }
-        return { ev, status };
-      });
-      evaluation = outcome.ev;
-      finalStatus = outcome.status;
-    } catch (err) {
-      await deletePhoto(storagePath);
-      throw err;
-    }
-
-    await logAction(
-      req.user!,
-      'CHECK_OUT',
-      'work_report',
-      report.id,
-      `Check-out selesai. Durasi ${Math.round(durationSeconds / 60)} menit. Status: ${finalStatus} (risk ${evaluation.score}).` +
-        (offline ? ` Aksi offline disinkronkan (waktu perangkat ${eventAt.toISOString()}, diterima server ${serverNow.toISOString()}).` : '')
-    );
-    if (finalStatus === 'FLAGGED') {
-      await logAction(req.user!, 'FLAG_REPORT', 'work_report', report.id, `Anomali terdeteksi: ${evaluation.events.map(e => e.title).join(', ')}.`);
-    }
-
+    const { data, error } = await getCallerClient(req).rpc('fieldwork_report_field_issue', {
+      p_report_id: report.id, p_issue_type: body.data.issueType,
+      p_note: body.data.note || 'Membutuhkan tindak lanjut koordinasi Admin/Supervisor.',
+    });
+    if (error || data !== report.id) throw new HttpError(409, error?.message || 'Kendala belum terkonfirmasi.');
     const updated = await getReportOrThrow(report.id, req.user!.companyId!);
-    res.json({ workReport: await mapReportFull(updated, req.user!.role) });
-  })
+    assertOwnerOrAdmin(req.user!, updated);
+    const workReport = await mapReportFull(updated, req.user!.role);
+    if (workReport.status !== 'FLAGGED' || !workReport.riskEvents.some(e => e.eventType === 'FIELD_ISSUE_ESCALATION')) {
+      throw new HttpError(409, 'Status kendala belum terkonfirmasi. Muat ulang laporan.');
+    }
+    res.json({ workReport });
+  }),
 );
 
 // Admin review of a flagged report (PRD Section 27).
@@ -523,13 +336,14 @@ workReportRouter.post(
     }
     const updatedRows = await query(
       `update work_reports set status = 'REVIEWED', reviewed_by = $1, reviewed_at = now(), review_notes = $2
-       where id = $3 and status in ('COMPLETED','FLAGGED') returning id`,
-      [req.user!.id, notes.data, report.id]
+       where id = $3 and company_id = $4 and status in ('COMPLETED','FLAGGED') returning id`,
+      [req.user!.id, notes.data, report.id, req.user!.companyId]
     );
     if (updatedRows.length === 0) throw new HttpError(409, 'Status laporan berubah saat diproses. Muat ulang lalu coba lagi.');
     await logAction(req.user!, 'REVIEW_REPORT', 'work_report', report.id, `Admin meninjau laporan: "${notes.data}"`);
 
     const updated = await getReportOrThrow(report.id, req.user!.companyId!);
+    assertOwnerOrAdmin(req.user!, updated);
     res.json({ workReport: await mapReportFull(updated, req.user!.role) });
   })
 );

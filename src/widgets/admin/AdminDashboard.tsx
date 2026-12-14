@@ -53,6 +53,8 @@ import {
 import { Skeleton } from '@/shared/ui/skeleton';
 import { fetchLatestLocations, UserLocation } from '@/shared/api/location';
 import { ApiError } from '@/shared/api/client';
+import { allPeriodReportFilters, FINISHED_STATUS_FILTER, isReviewableStatus, reportDatePreset } from '@/shared/api/adminReportFilters';
+import { createReportSelection, isCurrentReportSelection, type ReportSelectionTicket } from './reportSelectionGuard';
 import { RiskBadge } from '../common/RiskBadge';
 import { LocationMap } from '../maps/LocationMap';
 import { AllProjectsMap } from '../maps/AllProjectsMap';
@@ -160,23 +162,6 @@ const DATE_PRESETS = [
   { id: 'last30days', label: '30 Hari' },
 ] as const;
 
-function presetToRange(preset: string): { startDate?: string; endDate?: string } {
-  const today = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  if (preset === 'today') return { startDate: iso(today), endDate: iso(today) };
-  if (preset === 'last7days') {
-    const start = new Date(today);
-    start.setDate(start.getDate() - 6);
-    return { startDate: iso(start), endDate: iso(today) };
-  }
-  if (preset === 'last30days') {
-    const start = new Date(today);
-    start.setDate(start.getDate() - 29);
-    return { startDate: iso(start), endDate: iso(today) };
-  }
-  return {};
-}
-
 const MotionDiv = motion.div as any;
 
 const EMPTY_KPI: KPIStats = {
@@ -245,15 +230,18 @@ export const AdminDashboard: React.FC = () => {
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [inviteLink, setInviteLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [isGeneratingInvite, setIsGeneratingInvite] = useState(false);
-  const [reports, setReports] = useState<WorkReportListItem[]>([]);
+  const [reportListResult, setReportListResult] = useState<{ key: string; reports: WorkReportListItem[]; totalPages: number; totalCount: number } | null>(null);
+  const reportsRequestRef = useRef(0);
   const [dashboardData, setDashboardData] = useState<DashboardReportData | null>(null);
   const dashboardRequestRef = useRef(0);
+  const initialOverviewRequestRef = useRef(0);
+  const refreshOverviewRequestRef = useRef(0);
   const dashboardScope = `${user?.uid ?? ''}:${(isSuper ? activeCompanyId : user?.companyId) ?? ''}`;
   const dashboardDataScopeRef = useRef('');
   const dashboardScopeRef = useRef(dashboardScope);
   dashboardScopeRef.current = dashboardScope;
-  const [reportsLoading, setReportsLoading] = useState(false);
-  const [reportsError, setReportsError] = useState<string | null>(null);
+  const [isReportsLoading, setReportsLoading] = useState(false);
+  const [reportsErrorState, setReportsError] = useState<{ key: string; message: string } | null>(null);
 
   const [quotationsList, setQuotationsList] = useState<Quotation[]>([]);
 
@@ -280,7 +268,10 @@ export const AdminDashboard: React.FC = () => {
 
   const [datePreset, setDatePreset] = useState<string>('all');
   const [filters, setFilters] = useState<ReportFilters>(DEFAULT_FILTERS);
-  const [previousStatusFilter, setPreviousStatusFilter] = useState<string | null>(null);
+  const [dashboardFilterSnapshot, setDashboardFilterSnapshot] = useState<{
+    filters: ReportFilters; datePreset: string; searchInput: string;
+  } | null>(null);
+  const previousStatusFilter = dashboardFilterSnapshot?.filters.status ?? null;
   const [cameFromDashboard, setCameFromDashboard] = useState(false);
   const [previousFiltersSnapshot, setPreviousFiltersSnapshot] = useState<{
     filters: ReportFilters;
@@ -292,9 +283,14 @@ export const AdminDashboard: React.FC = () => {
   const [recapModalMode, setRecapModalMode] = useState<'PCO' | 'AR'>('PCO');
   const [searchInput, setSearchInput] = useState('');
 
-  const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+  const [detailSelection, setDetailSelection] = useState<ReportSelectionTicket | null>(null);
+  const detailSelectionRef = useRef<ReportSelectionTicket | null>(null);
+  const selectedReportId = detailSelection?.scope === dashboardScope ? detailSelection.id : null;
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
-  const [selectedReport, setSelectedReport] = useState<WorkReport | null>(null);
+  const [detailResult, setDetailResult] = useState<{ ticket: ReportSelectionTicket; report: WorkReport } | null>(null);
+  const selectedReport = detailResult && isCurrentReportSelection(detailSelection, detailResult.ticket, dashboardScope, detailResult.report.id)
+    ? detailResult.report : null;
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [viewingPhoto, setViewingPhoto] = useState<DocumentationPhoto | null>(null);
@@ -303,8 +299,27 @@ export const AdminDashboard: React.FC = () => {
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
+  const reviewPendingRef = useRef(new Set<string>());
+  const reviewKey = (ticket: ReportSelectionTicket) => JSON.stringify([ticket.scope, ticket.id]);
+  const isDetailCurrent = useCallback((ticket: ReportSelectionTicket | null, reportId?: string) =>
+    isCurrentReportSelection(detailSelectionRef.current, ticket, dashboardScopeRef.current, reportId), []);
+  const setSelectedReportId = useCallback((id: string | null) => {
+    const ticket = id ? createReportSelection(dashboardScopeRef.current, id) : null;
+    detailSelectionRef.current = ticket;
+    setDetailSelection(ticket);
+    setDetailResult(null);
+    setDetailError(null);
+    setDetailLoading(Boolean(ticket));
+    setViewingPhoto(null);
+    setAdminReviewNotes('');
+    setIsReviewing(false);
+    setIsSubmittingReview(!!ticket && reviewPendingRef.current.has(reviewKey(ticket)));
+  }, []);
+  const acceptDetailResult = useCallback((ticket: ReportSelectionTicket, report: WorkReport) => {
+    if (!isDetailCurrent(ticket, report.id)) return false;
+    setDetailResult({ ticket, report });
+    return true;
+  }, [isDetailCurrent]);
 
   // State untuk Unduh Arsip Foto Raw (.ZIP kompatibel WinRAR) & Offload Database
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
@@ -353,7 +368,7 @@ export const AdminDashboard: React.FC = () => {
 
   /** Unduh Laporan Kunjungan (PDF) untuk laporan yang sedang dibuka. */
   const handleDownloadVisitReport = async () => {
-    if (!selectedReport || pdfBusy) return;
+    if (!selectedReport || !isDetailCurrent(detailSelection, selectedReport.id) || pdfBusy) return;
     setPdfBusy(true);
     try {
       const companyId =
@@ -378,29 +393,41 @@ export const AdminDashboard: React.FC = () => {
   }, [filters, datePreset, searchInput]);
 
   const effectiveFilters = useMemo<ReportFilters>(
-    () => ({ ...filters, ...presetToRange(datePreset), search: searchInput, page, limit: 20 }),
+    () => ({ ...filters, ...reportDatePreset(datePreset, new Date(), filters), search: searchInput, page, limit: 20 }),
     [filters, datePreset, searchInput, page]
   );
 
+  const reportListKey = JSON.stringify([dashboardScope, effectiveFilters]);
+  const reportListKeyRef = useRef(reportListKey);
+  reportListKeyRef.current = reportListKey;
+  const matchedReportList = reportListResult?.key === reportListKey ? reportListResult : null;
+  const reports = matchedReportList?.reports ?? [];
+  const totalPages = matchedReportList?.totalPages ?? 1;
+  const totalCount = matchedReportList?.totalCount ?? 0;
+  const reportsError = reportsErrorState?.key === reportListKey ? reportsErrorState.message : null;
+  const reportsLoading = isReportsLoading || (!matchedReportList && !reportsError);
+
   const loadReports = useCallback(async () => {
-    if (!isAdmin || (isSuper && !activeCompanyId)) return;
+    if (!isAdmin || (isSuper && !activeCompanyId) || reportListKeyRef.current !== reportListKey) return;
+    const request = ++reportsRequestRef.current;
+    const current = () => request === reportsRequestRef.current && reportListKey === reportListKeyRef.current;
     setReportsLoading(true);
     setReportsError(null);
     try {
       const res = await fetchAdminReports(effectiveFilters);
-      setReports(res.reports);
-      setTotalPages(res.totalPages || 1);
-      setTotalCount(res.totalCount || res.reports.length);
+      if (!current()) return;
+      setReportListResult({ key: reportListKey, reports: res.reports,
+        totalPages: res.totalPages, totalCount: res.totalCount });
     } catch (err) {
-      setReportsError(
+      if (!current()) return;
+      setReportsError({ key: reportListKey, message:
         err instanceof ApiError
           ? err.message
-          : 'Daftar laporan belum dapat dimuat. Periksa koneksi internet Anda lalu coba lagi.'
-      );
+          : 'Daftar laporan belum dapat dimuat. Periksa koneksi internet Anda lalu coba lagi.' });
     } finally {
-      setReportsLoading(false);
+      if (current()) setReportsLoading(false);
     }
-  }, [effectiveFilters, isAdmin, isSuper, activeCompanyId]);
+  }, [effectiveFilters, isAdmin, isSuper, activeCompanyId, reportListKey]);
 
   useEffect(() => {
     if (!isAdmin || (isSuper && !activeCompanyId)) return;
@@ -426,6 +453,10 @@ export const AdminDashboard: React.FC = () => {
       setIsLoading(false);
       return;
     }
+    if (dashboardScope !== dashboardScopeRef.current) return;
+    const request = ++initialOverviewRequestRef.current;
+    const current = () => request === initialOverviewRequestRef.current && dashboardScope === dashboardScopeRef.current;
+    if (!current()) return;
     setIsLoading(true);
     setLoadError(null);
     setStaleRefreshError(null);
@@ -438,6 +469,7 @@ export const AdminDashboard: React.FC = () => {
         targetCompany ? getQuotations({ companyId: targetCompany }).catch(() => []) : Promise.resolve([]),
         fetchLatestLocations().catch(() => []),
       ]);
+      if (!current()) return;
       setSummaryData(summary);
       setProjects(projectRes.projects);
       setProjectTotalPages(projectRes.totalPages || 1);
@@ -447,15 +479,15 @@ export const AdminDashboard: React.FC = () => {
       setUserLocations(latestLocs);
       await loadDashboardReports();
     } catch (err) {
-      setLoadError(
+      if (current()) setLoadError(
         err instanceof ApiError
           ? err.message
           : 'Ringkasan operasional belum dapat dimuat. Periksa koneksi internet Anda lalu coba lagi.'
       );
     } finally {
-      setIsLoading(false);
+      if (current()) setIsLoading(false);
     }
-  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, loadDashboardReports]);
+  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, loadDashboardReports, dashboardScope]);
 
   useEffect(() => {
     if (activeTab !== 'dashboard' || !isAdmin) return;
@@ -467,10 +499,16 @@ export const AdminDashboard: React.FC = () => {
   // Reset state saat SUPERADMIN berpindah perusahaan agar data perusahaan lama tidak pernah ditampilkan sebagai data baru
   useEffect(() => {
     ++dashboardRequestRef.current;
+    ++initialOverviewRequestRef.current;
+    ++refreshOverviewRequestRef.current;
+    setIsRefreshingSummary(false);
     setDashboardData(null);
     setSummaryData(null);
     setQuotationsList([]);
-    setReports([]);
+    ++reportsRequestRef.current;
+    setReportListResult(null);
+    setReportsLoading(false);
+    setReportsError(null);
     setProjects([]);
     setExecutors([]);
     setRiskConfig(null);
@@ -484,6 +522,10 @@ export const AdminDashboard: React.FC = () => {
 
   const refreshSummaryAndReports = useCallback(async () => {
     if (!isAdmin || (isSuper && !activeCompanyId)) return;
+    if (dashboardScope !== dashboardScopeRef.current) return;
+    const request = ++refreshOverviewRequestRef.current;
+    const current = () => request === refreshOverviewRequestRef.current && dashboardScope === dashboardScopeRef.current;
+    if (!current()) return;
     setIsRefreshingSummary(true);
     setStaleRefreshError(null);
     try {
@@ -494,10 +536,12 @@ export const AdminDashboard: React.FC = () => {
         loadReports(),
         loadDashboardReports(),
       ]);
+      if (!current()) return;
       setSummaryData(summary);
       setQuotationsList(quos);
       setLoadError(null);
     } catch (err) {
+      if (!current()) return;
       const msg =
         err instanceof ApiError
           ? err.message
@@ -508,9 +552,9 @@ export const AdminDashboard: React.FC = () => {
         setLoadError(msg);
       }
     } finally {
-      setIsRefreshingSummary(false);
+      if (current()) setIsRefreshingSummary(false);
     }
-  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, loadReports, loadDashboardReports, summaryData, quotationsList]);
+  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, loadReports, loadDashboardReports, summaryData, quotationsList, dashboardScope]);
 
   const quotationSummary = useMemo<ExecutiveQuotationSummary | null>(() => {
     if (!isAdmin) return null;
@@ -547,43 +591,58 @@ export const AdminDashboard: React.FC = () => {
   }, [activeTab, riskConfig, isAdmin, isSuper, activeCompanyId]);
 
   useEffect(() => {
-    if (!selectedReportId) {
-      setSelectedReport(null);
-      return;
-    }
+    const ticket = detailSelection;
+    if (!ticket || !isDetailCurrent(ticket)) return;
+    let canceled = false;
     setDetailLoading(true);
-    fetchAdminReportDetail(selectedReportId)
-      .then(setSelectedReport)
-      .catch(() => setSelectedReport(null))
-      .finally(() => setDetailLoading(false));
-  }, [selectedReportId]);
+    fetchAdminReportDetail(ticket.id)
+      .then(report => {
+        if (canceled || !isDetailCurrent(ticket)) return;
+        if (!acceptDetailResult(ticket, report)) throw new Error('Identitas laporan tidak sesuai.');
+      })
+      .catch(err => {
+        if (!canceled && isDetailCurrent(ticket)) setDetailError(
+          err instanceof ApiError ? err.message : 'Detail laporan belum dapat dimuat. Periksa koneksi dan akses Anda.'
+        );
+      })
+      .finally(() => {
+        if (!canceled && isDetailCurrent(ticket)) setDetailLoading(false);
+      });
+    return () => { canceled = true; };
+  }, [detailSelection, dashboardScope, isDetailCurrent, acceptDetailResult]);
 
   const visibleReports = useMemo(() => {
     if (activeTab === 'anomalies') return reports.filter(r => r.status === 'FLAGGED' || r.riskScore >= 40);
     return reports;
   }, [reports, activeTab]);
 
+  const applyAllPeriodStatus = useCallback((nextStatus: string) => {
+    setFilters(allPeriodReportFilters(nextStatus));
+    setDatePreset('all');
+    setSearchInput('');
+    setPage(1);
+    setActiveTab('reports');
+  }, []);
+
   const handleSelectStatusFromBento = useCallback(
     (nextStatus: string) => {
-      setPreviousStatusFilter(filters.status);
-      setFilters(prev => ({ ...prev, status: nextStatus }));
-      if (nextStatus !== 'ALL') {
-        setCameFromDashboard(true);
-        setActiveTab(nextStatus === 'FLAGGED' ? 'anomalies' : 'reports');
-      }
+      setDashboardFilterSnapshot({ filters: { ...filters }, datePreset, searchInput });
+      setCameFromDashboard(true);
+      applyAllPeriodStatus(nextStatus);
     },
-    [filters.status]
+    [filters, datePreset, searchInput, applyAllPeriodStatus]
   );
 
   const handleUndoStatusFilter = useCallback(() => {
-    if (previousStatusFilter === null) return;
-    setFilters(prev => ({ ...prev, status: previousStatusFilter }));
-    setPreviousStatusFilter(null);
-    if (cameFromDashboard) {
-      setCameFromDashboard(false);
-      setActiveTab('dashboard');
-    }
-  }, [previousStatusFilter, cameFromDashboard]);
+    if (!dashboardFilterSnapshot) return;
+    setFilters(dashboardFilterSnapshot.filters);
+    setDatePreset(dashboardFilterSnapshot.datePreset);
+    setSearchInput(dashboardFilterSnapshot.searchInput);
+    setPage(1);
+    setDashboardFilterSnapshot(null);
+    setCameFromDashboard(false);
+    setActiveTab('dashboard');
+  }, [dashboardFilterSnapshot]);
 
   const handleResetAllFilters = useCallback(() => {
     setPreviousFiltersSnapshot({
@@ -820,14 +879,15 @@ export const AdminDashboard: React.FC = () => {
   const handleExecuteArchiveDownload = async () => {
     if (archiveDownloading || archivePreviewEntries.length === 0) return;
     setArchiveDownloading(true);
+    const ticket = detailSelection;
     try {
       const result = await downloadRawPhotosArchiveAndOffload(archiveTargetReports, {
         offloadRawFromDb: archiveOffloadDb,
       });
 
-      if (selectedReportId && archiveTargetReports.some(r => r.id === selectedReportId)) {
-        const refreshed = await fetchAdminReportDetail(selectedReportId).catch(() => null);
-        if (refreshed) setSelectedReport(refreshed);
+      if (ticket && isDetailCurrent(ticket) && archiveTargetReports.some(r => r.id === ticket.id)) {
+        const refreshed = await fetchAdminReportDetail(ticket.id).catch(() => null);
+        if (refreshed) acceptDetailResult(ticket, refreshed);
       }
       await loadReports();
 
@@ -850,21 +910,30 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const handleAdminReview = async () => {
-    if (!selectedReportId || !adminReviewNotes.trim() || isSubmittingReview) return;
+    const ticket = detailSelection;
+    const notes = adminReviewNotes.trim();
+    if (!ticket || !selectedReport || !isDetailCurrent(ticket, selectedReport.id) ||
+      !isReviewableStatus(selectedReport.status) || !notes || reviewPendingRef.current.has(reviewKey(ticket))) return;
+    reviewPendingRef.current.add(reviewKey(ticket));
     setIsSubmittingReview(true);
     try {
-      const updated = await reviewReport(selectedReportId, adminReviewNotes.trim());
-      setSelectedReport(updated);
-      setIsReviewing(false);
-      setAdminReviewNotes('');
-      await refreshSummaryAndReports();
+      const updated = await reviewReport(ticket.id, notes);
+      if (isDetailCurrent(ticket)) {
+        if (!acceptDetailResult(ticket, updated)) throw new Error('Identitas laporan tidak sesuai.');
+        setIsReviewing(false);
+        setAdminReviewNotes('');
+      }
+      if (ticket.scope === dashboardScopeRef.current) await refreshSummaryAndReports();
     } catch (err) {
-      setActionBanner({
+      if (isDetailCurrent(ticket)) setActionBanner({
         tone: 'error',
         message: err instanceof Error ? err.message : 'Gagal menyimpan verifikasi laporan. Coba lagi.',
       });
     } finally {
-      setIsSubmittingReview(false);
+      reviewPendingRef.current.delete(reviewKey(ticket));
+      const current = detailSelectionRef.current;
+      if (current && current.scope === ticket.scope && current.id === ticket.id &&
+          isDetailCurrent(current)) setIsSubmittingReview(false);
     }
   };
 
@@ -1100,7 +1169,7 @@ export const AdminDashboard: React.FC = () => {
         {/* Tab Dashboard: Fokus HANYA pada Data & Visual Penting (Tanpa Tabel Panjang yang Menumpuk di Bawah) */}
         {activeTab === 'dashboard' && (
           <>
-          {isAdmin && <ClaimEventsPanel key={dashboardScope} onOpenReport={id => setSelectedReportId(id)} />}
+          {isAdmin && (isSuper ? activeCompanyId : user?.companyId) && <ClaimEventsPanel key={dashboardScope} companyId={(isSuper ? activeCompanyId : user?.companyId)!} onOpenReport={id => setSelectedReportId(id)} />}
           <OperationsAnalyticsBento
             summary={summaryData}
             quotationSummary={quotationSummary}
@@ -1120,14 +1189,7 @@ export const AdminDashboard: React.FC = () => {
             onRefresh={refreshSummaryAndReports}
             onSelectStatusFilter={handleSelectStatusFromBento}
             onUndoStatusFilter={handleUndoStatusFilter}
-            onOpenAnomaliesTab={() => {
-              setCameFromDashboard(true);
-              setActiveTab('anomalies');
-            }}
-            onOpenReportsTab={() => {
-              setCameFromDashboard(true);
-              setActiveTab('reports');
-            }}
+            onOpenReportsTab={() => handleSelectStatusFromBento('ALL')}
             onOpenExecutorsTab={() => {
               setCameFromDashboard(true);
               setActiveTab('executors');
@@ -1207,7 +1269,7 @@ export const AdminDashboard: React.FC = () => {
                           onClick={handleUndoStatusFilter}
                           className="px-3 py-1 rounded-lg bg-[var(--bg-tertiary)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                         >
-                          Urungkan Filter Status
+                          Pulihkan Filter Sebelumnya
                         </button>
                       )}
                     </div>
@@ -1234,7 +1296,7 @@ export const AdminDashboard: React.FC = () => {
                         </span>
                       </div>
                       <strong className="font-mono tabular-nums tracking-tight">
-                        {totalCount}
+                        {matchedReportList ? totalCount : '—'}
                       </strong>
                       <small className="group-hover:text-[var(--text-secondary)] transition-colors duration-150">
                         Klik untuk semua status
@@ -1243,12 +1305,9 @@ export const AdminDashboard: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveTab('reports');
-                        setFilters(prev => ({ ...prev, status: 'COMPLETED' }));
-                      }}
+                      onClick={() => applyAllPeriodStatus(FINISHED_STATUS_FILTER)}
                       className={`kpi-card completed group text-left cursor-pointer ${
-                        activeTab === 'reports' && filters.status === 'COMPLETED'
+                        activeTab === 'reports' && filters.status === FINISHED_STATUS_FILTER
                           ? 'ring-2 ring-emerald-600/35 border-emerald-600'
                           : ''
                       }`}
@@ -1260,18 +1319,18 @@ export const AdminDashboard: React.FC = () => {
                         </span>
                       </div>
                       <strong className="font-mono tabular-nums tracking-tight">
-                        {kpi.completedJobs}
+                        {dashboardDataScopeRef.current === dashboardScope ? dashboardData?.completed ?? '—' : '—'}
                       </strong>
                       <small className="group-hover:text-[var(--text-secondary)] transition-colors duration-150">
-                        Tugas tuntas · 30 hari terakhir
+                        Tugas tuntas dan ditinjau · semua periode
                       </small>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => setActiveTab('anomalies')}
+                      onClick={() => applyAllPeriodStatus('FLAGGED')}
                       className={`kpi-card flagged group text-left cursor-pointer ${
-                        activeTab === 'anomalies'
+                        activeTab === 'reports' && filters.status === 'FLAGGED'
                           ? 'ring-2 ring-rose-600/35 border-rose-600'
                           : ''
                       }`}
@@ -1283,19 +1342,16 @@ export const AdminDashboard: React.FC = () => {
                         </span>
                       </div>
                       <strong className="font-mono tabular-nums tracking-tight">
-                        {kpi.flaggedJobs}
+                        {dashboardDataScopeRef.current === dashboardScope ? dashboardData?.flagged ?? '—' : '—'}
                       </strong>
                       <small className="group-hover:text-[var(--text-secondary)] transition-colors duration-150">
-                        Risiko / Di luar radius · 30 hari terakhir
+                        Status perlu ditinjau · semua periode
                       </small>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveTab('reports');
-                        setFilters(prev => ({ ...prev, status: 'WORKING' }));
-                      }}
+                      onClick={() => applyAllPeriodStatus('WORKING')}
                       className={`kpi-card working group text-left cursor-pointer ${
                         activeTab === 'reports' && filters.status === 'WORKING'
                           ? 'ring-2 ring-amber-600/35 border-amber-600'
@@ -1309,10 +1365,10 @@ export const AdminDashboard: React.FC = () => {
                         </span>
                       </div>
                       <strong className="font-mono tabular-nums tracking-tight">
-                        {kpi.workingJobs}
+                        {dashboardDataScopeRef.current === dashboardScope ? dashboardData?.working ?? '—' : '—'}
                       </strong>
                       <small className="group-hover:text-[var(--text-secondary)] transition-colors duration-150">
-                        On-site aktif · 30 hari terakhir
+                        Sedang berlangsung · semua periode
                       </small>
                     </button>
 
@@ -1462,7 +1518,7 @@ export const AdminDashboard: React.FC = () => {
                             <button
                               key={preset.id}
                               type="button"
-                              onClick={() => setDatePreset(preset.id)}
+                              onClick={() => { setDatePreset(preset.id); setFilters(prev => ({ ...prev, startDate: undefined, endDate: undefined })); }}
                               aria-pressed={datePreset === preset.id}
                               className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer ${
                                 datePreset === preset.id
@@ -1563,13 +1619,13 @@ export const AdminDashboard: React.FC = () => {
                           <div className="pt-3 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         <div>
                           <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                            Dari Tanggal
+                            Dibuat dari tanggal (WIB)
                           </label>
                           <input
                             type="date"
-                            value={filters.startDate ?? ''}
+                            value={effectiveFilters.startDate ?? ''}
                             onChange={e => {
-                              setFilters(prev => ({ ...prev, startDate: e.target.value }));
+                              setFilters(prev => ({ ...prev, startDate: e.target.value, endDate: effectiveFilters.endDate }));
                               setDatePreset('custom');
                             }}
                             className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]"
@@ -1577,13 +1633,13 @@ export const AdminDashboard: React.FC = () => {
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                            Sampai Tanggal
+                            Dibuat sampai tanggal (WIB)
                           </label>
                           <input
                             type="date"
-                            value={filters.endDate ?? ''}
+                            value={effectiveFilters.endDate ?? ''}
                             onChange={e => {
-                              setFilters(prev => ({ ...prev, endDate: e.target.value }));
+                              setFilters(prev => ({ ...prev, endDate: e.target.value, startDate: effectiveFilters.startDate }));
                               setDatePreset('custom');
                             }}
                             className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]"
@@ -1591,7 +1647,7 @@ export const AdminDashboard: React.FC = () => {
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                            Rentang Jam Check-In
+                            Rentang jam check-in (WIB)
                           </label>
                           <div className="flex items-center gap-1">
                             <input
@@ -1670,6 +1726,7 @@ export const AdminDashboard: React.FC = () => {
                             onChange={e => setFilters(prev => ({ ...prev, status: e.target.value }))}
                             className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]"
                           >
+                            <option value={FINISHED_STATUS_FILTER}>Selesai (termasuk ditinjau)</option>
                             {STATUS_OPTIONS.map(o => (
                               <option key={o.value} value={o.value}>
                                 {o.label}
@@ -3401,6 +3458,16 @@ export const AdminDashboard: React.FC = () => {
                 <Skeleton className="h-48 w-full rounded-xl" />
               </div>
             )}
+            {!detailLoading && detailError && (
+              <div className="p-6 space-y-4" role="alert">
+                <h2 className="font-bold">Detail laporan gagal dimuat</h2>
+                <p>{detailError}</p>
+                <div className="flex items-center gap-3">
+                  <button type="button" className="px-3 py-2 rounded-lg bg-[var(--accent)] text-white" onClick={() => setSelectedReportId(selectedReportId)}>Coba lagi</button>
+                  <button type="button" className="px-3 py-2 rounded-lg border border-[var(--border-subtle)]" onClick={() => setSelectedReportId(null)}>Tutup</button>
+                </div>
+              </div>
+            )}
             {!detailLoading && selectedReport && (
               <>
                 <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-tertiary)] shrink-0">
@@ -3504,7 +3571,14 @@ export const AdminDashboard: React.FC = () => {
                       </span>
                     </div>
                     {isAdmin && activeCompanyId && <AdminTaskAssignment key={`${selectedReport.id}:${selectedReport.updatedAt}`} report={selectedReport} companyId={activeCompanyId}
-                      onSaved={async () => { setSelectedReport(await fetchAdminReportDetail(selectedReport.id)); await refreshSummaryAndReports(); }} />}
+                      onSaved={async () => {
+                        const ticket = detailSelection;
+                        if (ticket && isDetailCurrent(ticket, selectedReport.id)) {
+                          const report = await fetchAdminReportDetail(ticket.id);
+                          acceptDetailResult(ticket, report);
+                        }
+                        if (ticket?.scope === dashboardScopeRef.current) await refreshSummaryAndReports();
+                      }} />}
                     {selectedReport.teamMembers && selectedReport.teamMembers.length > 0 && (
                       <div className="col-span-2 sm:col-span-4 pt-2 border-t border-[var(--border-subtle)]">
                         <span className="text-[var(--text-muted)] block text-[11px] mb-1">
@@ -3883,7 +3957,7 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   )}
 
-                  {selectedReport.status !== 'REVIEWED' && (
+                  {isReviewableStatus(selectedReport.status) && (
                     <div className="pt-4 border-t border-[var(--border-subtle)]">
                       {!isReviewing ? (
                         <button

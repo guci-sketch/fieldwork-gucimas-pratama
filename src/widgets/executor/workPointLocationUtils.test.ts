@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   formatAccuracyLabel,
   formatWorkPointCoordinates,
-  getWorkPointStorageKey,
   isValidCoordinate,
   mapGeolocationErrorToIndonesian,
   parseWorkPointLocation,
@@ -48,7 +47,6 @@ describe('workPointLocationUtils', () => {
 
     assert.equal(parseWorkPointLocation('not-json'), null);
     assert.equal(parseWorkPointLocation(JSON.stringify({ latitude: 0, longitude: 0 })), null);
-    assert.equal(getWorkPointStorageKey('wr-101'), 'gep_workpoint_coords_wr-101');
   });
 
   it('prioritizes saved manual GPS over check-in and project coordinates', () => {
@@ -72,7 +70,7 @@ describe('workPointLocationUtils', () => {
     const resolvedManual = resolveReportDisplayLocation(baseReport, manualSaved);
     assert.ok(resolvedManual);
     assert.equal(resolvedManual.source, 'MANUAL_GPS');
-    assert.equal(resolvedManual.label, 'Titik Pengerjaan (GPS Tersimpan)');
+    assert.equal(resolvedManual.label, 'Titik Pengerjaan (Pratinjau GPS Lokal)');
     assert.equal(resolvedManual.latitude, -6.241612);
     assert.equal(typeof resolvedManual.distanceToProjectMeters, 'number');
     assert.ok((resolvedManual.distanceToProjectMeters ?? 999) < 30);

@@ -61,7 +61,7 @@ export const TECH_HOME_GUIDE_STEPS: SpotlightStep[] = [
     target: 'quick-actions',
     title: 'Tambah Tugas & Ambil Jadwal Baru',
     description:
-      'Gunakan Tugas Baru jika ada lokasi tambahan mendadak di lapangan. Tekan Sinkron Data untuk menarik jadwal terbaru dari kantor atau mengirim data yang tertunda.',
+      'Gunakan Tugas Baru jika ada lokasi tambahan mendadak di lapangan. Tekan Sinkron Data untuk menarik jadwal terbaru dari kantor. Bukti pekerjaan memerlukan internet; draf lokal dikirim secara manual saat online.',
   },
   {
     id: 'upcoming-jobs',

@@ -6,12 +6,12 @@ import { ADMIN_ROLES } from '../../types.js';
 export async function getReportOrThrow(id: string, companyId: string) {
   const rows = await query(
     `select wr.*, p.project_name, p.client_name, p.address as project_address, p.latitude as project_latitude,
-      p.longitude as project_longitude, p.radius as project_radius, p.scheduled_start_time,
+      p.longitude as project_longitude, p.radius as project_radius, p.scheduled_start_time, p.work_date, p.notes as project_notes,
       p.service_type, p.focus_target, p.target_focus, p.building_area_sqm, p.contract_type, p.warranty_months, p.next_service_date,
-      u.name as executor_name, u.email as executor_email, u.role as executor_role
+      u.name as executor_name, u.email as executor_email, u.role as executor_role, u.is_active as executor_is_active
      from work_reports wr
-     join projects p on p.id = wr.project_id
-     left join users u on u.id = wr.executor_id
+     join projects p on p.id = wr.project_id and p.company_id = wr.company_id
+     left join users u on u.id = wr.executor_id and u.company_id = wr.company_id
      where wr.id = $1 and wr.company_id = $2`,
     [id, companyId]
   );
@@ -21,12 +21,14 @@ export async function getReportOrThrow(id: string, companyId: string) {
 }
 
 export function assertOwnerOrAdmin(user: { role: string; id: string }, report: any) {
-  const assignedTeam = report.executor_role === 'TEKNISI_LAPANGAN' && Array.isArray(report.team_members) && report.team_members.some(
-    (member: any) => member && member.id === user.id && member.isManual !== true
-  );
-  if (!(ADMIN_ROLES as string[]).includes(user.role) && report.executor_id !== user.id && !assignedTeam) {
-    throw new HttpError(403, 'Anda hanya dapat mengakses laporan pekerjaan milik sendiri.');
-  }
+  if ((ADMIN_ROLES as string[]).includes(user.role)) return;
+  const assignedTechnician = user.role === 'TEKNISI_LAPANGAN' && report.executor_role === 'TEKNISI_LAPANGAN' &&
+    report.executor_is_active === true && (report.executor_id === user.id ||
+      (Array.isArray(report.team_members) && report.team_members.some(
+        (member: any) => member && member.id === user.id && (member.isManual == null || member.isManual === false)
+      )));
+  if (!assignedTechnician) throw new HttpError(403, 'Anda hanya dapat mengakses laporan yang ditugaskan kepada Anda.');
+
 }
 
 function mapTreatmentRecord(t: any) {
@@ -66,6 +68,10 @@ function buildReportDto(report: any, photos: any[], events: any[], treatmentRow:
     warrantyMonths: report.warranty_months,
     nextServiceDate: report.next_service_date,
     executorId: report.executor_id,
+    executorRole: report.executor_role,
+    teamMembers: Array.isArray(report.team_members) ? report.team_members : [],
+    workDate: report.work_date,
+    workNotes: report.project_notes ?? report.notes,
     executorName: report.executor_name,
     executorEmail: report.executor_email,
     status: report.status,
@@ -93,12 +99,14 @@ function buildReportDto(report: any, photos: any[], events: any[], treatmentRow:
     customerPhone: report.customer_phone,
     customerFeedback: role && (ADMIN_ROLES as string[]).includes(role) ? report.customer_feedback : undefined, // hanya admin yang melihat masukan customer
     customerSignature: report.customer_signature,
+    technicianSignature: report.technician_signature,
+    technicianSignedAt: report.technician_signed_at,
 
     notes: report.notes,
     createdAt: report.created_at,
     updatedAt: report.updated_at,
     treatmentRecord: mapTreatmentRecord(treatmentRow),
-    photos: photos.map(p => ({
+    photos: photos.filter(p => !p.purged_at).map(p => ({
       id: p.id,
       photoType: p.photo_type,
       photoTag: p.photo_tag,

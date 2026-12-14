@@ -2,12 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppUser, Project, WorkReport } from '@/entities/types';
 import {
-  applyOptimisticOfflineCheckIn,
-  applyOptimisticOfflineCheckOut,
-  applyOptimisticOfflineProgress,
-  applyOptimisticOfflineTreatment,
   clearCachedAuthProfile,
   clearTechnicianDataCache,
+  getDataCacheKey,
   isConnectionSnapshotUnstable,
   isNetworkOfflineError,
   loadCachedAuthProfile,
@@ -172,7 +169,8 @@ test('resolveSyncStatus maps online, unstable, offline, and syncing states clean
   });
   assert.equal(offline.state, 'offline');
   assert.equal(offline.showManualSync, false);
-  assert.match(offline.detail, /cache browser/i);
+  assert.match(offline.detail, /belum terkirim/i);
+  assert.doesNotMatch(offline.detail, /dikirim saat online/i);
 
   const syncing = resolveSyncStatus({
     isOnline: true,
@@ -184,11 +182,17 @@ test('resolveSyncStatus maps online, unstable, offline, and syncing states clean
   assert.equal(syncing.showManualSync, false);
 });
 
-test('technician data read cache saves, loads, strips bulky base64 photos, and clears per user', () => {
+test('read cache is scoped by user and company, strips private fields, signatures and photo URLs', () => {
   const storage = new MemoryStorage();
   const hugeDataUrl = `data:image/jpeg;base64,${'A'.repeat(25_000)}`;
   const reportWithHugePhoto: WorkReport = {
     ...sampleReport,
+    customerFeedback: 'private PIC review',
+    customerName: 'Private name',
+    customerPhone: 'Private phone',
+    customerSignature: 'client signature',
+    technicianSignature: 'tech signature',
+    reviewNotes: 'review notes',
     photos: [
       {
         id: 'p1',
@@ -207,20 +211,30 @@ test('technician data read cache saves, loads, strips bulky base64 photos, and c
     ],
   };
 
-  const savedAt = saveTechnicianDataCache('tech-1', [reportWithHugePhoto], [sampleProject], storage);
+  const savedAt = saveTechnicianDataCache('tech-1', 'comp-1', [reportWithHugePhoto], [sampleProject], storage);
   assert.ok(savedAt);
 
-  const loaded = loadTechnicianDataCache('tech-1', storage);
+  const loaded = loadTechnicianDataCache('tech-1', 'comp-1', storage);
   assert.ok(loaded);
   assert.equal(loaded!.reports.length, 1);
   assert.equal(loaded!.projects.length, 1);
   assert.equal(loaded!.reports[0].photos[0].url, '');
 
   // Other user should not see tech-1 cache
-  assert.equal(loadTechnicianDataCache('tech-2', storage), null);
+  assert.equal(loadTechnicianDataCache('tech-2', 'comp-1', storage), null);
 
-  clearTechnicianDataCache('tech-1', storage);
-  assert.equal(loadTechnicianDataCache('tech-1', storage), null);
+  assert.equal(loadTechnicianDataCache('tech-1', 'comp-2', storage), null);
+  assert.equal(loaded!.reports[0].customerFeedback, null);
+  assert.equal(loaded!.reports[0].customerSignature, null);
+  assert.equal(loaded!.reports[0].technicianSignature, null);
+  assert.equal(loaded!.reports[0].customerName, null);
+  assert.equal(loaded!.reports[0].customerPhone, null);
+  assert.doesNotMatch(storage.getItem(getDataCacheKey('tech-1', 'comp-1'))!, /private PIC review|client signature|tech signature/);
+  const legacyKey = 'fw_tech_data_cache_v1_tech-1';
+  storage.setItem(legacyKey, JSON.stringify({ version: 1, reports: [sampleReport], projects: [] }));
+  clearTechnicianDataCache('tech-1', 'comp-1', storage);
+  assert.ok(storage.getItem(legacyKey));
+  assert.equal(loadTechnicianDataCache('tech-1', 'comp-1', storage), null);
 });
 
 test('auth profile offline cache round-trips and clears cleanly', () => {
@@ -241,75 +255,14 @@ test('auth profile offline cache round-trips and clears cleanly', () => {
   assert.equal(loadCachedAuthProfile('tech-1', storage), null);
 });
 
-test('optimistic offline updates transition a report smoothly through check-in, progress, treatment, and check-out', () => {
-  const dummyBlob = new Blob(['test'], { type: 'image/jpeg' });
-  const checkInList = applyOptimisticOfflineCheckIn(
-    [sampleReport],
-    'rep-1',
-    { photoBlob: dummyBlob, latitude: -6.28, longitude: 107.15, accuracy: 12 },
-    '2026-11-23T02:00:00.000Z'
-  );
-  assert.equal(checkInList[0].status, 'WORKING');
-  assert.equal(checkInList[0].photos.length, 1);
-
-  const progressList = applyOptimisticOfflineProgress(
-    checkInList,
-    'rep-1',
-    { photoBlob: dummyBlob, latitude: -6.28, longitude: 107.15, accuracy: 10, photoTag: 'BEFORE' },
-    '2026-11-23T02:15:00.000Z'
-  );
-  assert.equal(progressList[0].photos.length, 2);
-
-  const treatmentList = applyOptimisticOfflineTreatment(
-    progressList,
-    'rep-1',
-    {
-      applicationMethod: 'SPRAYING',
-      chemicalName: 'Cypermethrin 100 EC',
-      dosage: '10 ml/L',
-      technicianNotes: 'Area gudang selesai disemprot',
-    },
-    '2026-11-23T02:30:00.000Z'
-  );
-  assert.equal(treatmentList[0].treatmentRecord?.chemicalName, 'Cypermethrin 100 EC');
-  assert.equal(treatmentList[0].notes, 'Area gudang selesai disemprot');
-
-  const checkOutList = applyOptimisticOfflineCheckOut(
-    treatmentList,
-    'rep-1',
-    {
-      photoBlob: dummyBlob,
-      latitude: -6.28,
-      longitude: 107.15,
-      accuracy: 8,
-      customerName: 'Pak Hendra',
-      customerPhone: '08123456789',
-    },
-    '2026-11-23T03:00:00.000Z'
-  );
-  assert.equal(checkOutList[0].status, 'COMPLETED');
-  assert.equal(checkOutList[0].customerName, 'Pak Hendra');
-  assert.equal(checkOutList[0].photos.length, 3);
-  assert.equal(checkOutList[0].durationSeconds, 3600);
-});
-
-test('offline outside-radius check-in and check-out remain reviewable', () => {
-  const photoBlob = new Blob(['test'], { type: 'image/jpeg' });
-  const inside = { photoBlob, latitude: -6.28, longitude: 107.15, accuracy: 5 };
-  const outside = { ...inside, latitude: -6.29 };
-  const checkIn = applyOptimisticOfflineCheckIn([sampleReport], 'rep-1', outside)[0];
-  assert.equal(checkIn.checkInValid, false);
-  assert.ok((checkIn.checkInDistance ?? 0) > sampleReport.projectRadius);
-  assert.equal(checkIn.photos[0].isWithinRadius, false);
-  const completed = applyOptimisticOfflineCheckOut([checkIn], 'rep-1', inside)[0];
-  assert.equal(completed.checkOutValid, true);
-  assert.equal(completed.status, 'FLAGGED');
-
-  const validCheckIn = applyOptimisticOfflineCheckIn([sampleReport], 'rep-1', inside)[0];
-  const outsideCheckOut = applyOptimisticOfflineCheckOut([validCheckIn], 'rep-1', outside)[0];
-  assert.equal(outsideCheckOut.checkOutValid, false);
-  assert.equal(outsideCheckOut.status, 'FLAGGED');
-  assert.equal(outsideCheckOut.photos.at(-1)?.isWithinRadius, false);
+test('mismatched cache ownership is rejected and ownerless v1 remains quarantined', () => {
+  const storage = new MemoryStorage();
+  const key = getDataCacheKey('tech-1', 'comp-1');
+  storage.setItem(key, JSON.stringify({ version: 2, ownerUid: 'tech-2', companyId: 'comp-1', reports: [], projects: [], savedAt: new Date().toISOString() }));
+  assert.equal(loadTechnicianDataCache('tech-1', 'comp-1', storage), null);
+  storage.setItem('fw_tech_data_cache_v1_tech-1', JSON.stringify({ version: 1, reports: [sampleReport], projects: [] }));
+  storage.removeItem(key);
+  assert.equal(loadTechnicianDataCache('tech-1', 'comp-1', storage), null);
 });
 
 test('withNetworkTimeout resolves fast responses and rejects stalled connections as network errors', async () => {

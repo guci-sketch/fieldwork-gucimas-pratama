@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Fieldwork \u2014 Operational & Commercial Management Platform (frontend)",
+  "description": "Fieldwork — Operational & Commercial Management Platform (frontend)",
   "scripts": {
     "dev": "tsx backend-src/server.ts",
     "build": "vite build && esbuild backend-src/server.ts --bundle --platform=node --format=cjs --external:pg --external:pg-native --external:express --external:helmet --external:express-rate-limit --external:multer --external:dotenv --external:@supabase/supabase-js --minify --outfile=dist/server.cjs",
@@ -17,7 +17,9 @@
     "test:templates": "bash scripts/build-run.sh scripts/template-test.ts",
     "test:shim": "bash scripts/run-shim-test.sh",
     "test:whitebox": "tsx tests/whitebox.test.ts",
-    "test:blackbox": "tsx tests/blackbox.test.ts"
+    "test:blackbox": "tsx tests/blackbox.test.ts",
+    "test:thesis": "node --import tsx --test $(find src backend-src \\( -name '*.test.ts' -o -name '*.test.tsx' \\) | sort) tests/assignment-access.test.ts tests/dashboard-bento.test.ts tests/haversine.test.ts tests/thesis-haversine.test.ts tests/tenant-boundary.test.ts tests/work-report-guards.test.ts",
+    "test:all": "node --import tsx --test $(find src backend-src tests \\( -name '*.test.ts' -o -name '*.test.tsx' \\) | sort)"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",

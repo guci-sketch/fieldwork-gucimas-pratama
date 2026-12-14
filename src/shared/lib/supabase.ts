@@ -35,3 +35,10 @@ export function createIsolatedSupabaseClient() {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'sb-isolated-signup' },
     });
 }
+
+/** Bind an operation to one already-authenticated actor even if the shared browser session changes. */
+export function createActorSupabaseClient(accessToken: string) {
+    return createClient(supabaseUrl || 'http://localhost:54321', supabaseKey || 'missing-anon-key', {
+        accessToken: async () => accessToken,
+    });
+}

@@ -1,7 +1,5 @@
-import { AppUser, DocumentationPhoto, PhotoTag, Project, WorkReport } from '@/entities/types';
-import type { EvidencePayload, TreatmentInput } from '@/shared/api/workReports';
-import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/geo';
-import { locationNeedsReview, reviewRequired } from '@/shared/utils/locationReview';
+import type { AppUser, Project, WorkReport } from '@/entities/types';
+import { technicianNamespace } from '@/shared/utils/offlineQueuePolicy';
 
 export type SyncConnectivityState = 'online' | 'unstable' | 'offline' | 'syncing';
 
@@ -29,18 +27,19 @@ export interface SyncStatusDescriptor {
 }
 
 export interface TechnicianDataCacheSnapshot {
-  version: 1;
+  version: 2;
+  ownerUid: string;
+  companyId: string;
   savedAt: string;
   reports: WorkReport[];
   projects: Project[];
 }
 
-const DATA_CACHE_PREFIX = 'fw_tech_data_cache_v1_';
+const DATA_CACHE_PREFIX = 'fw_tech_data_cache_v2:';
 const AUTH_PROFILE_CACHE_PREFIX = 'fw_auth_profile_cache_v1_';
-const MAX_INLINE_PHOTO_CACHE_CHARS = 20_000;
 
-export function getDataCacheKey(uid: string): string {
-  return `${DATA_CACHE_PREFIX}${uid}`;
+export function getDataCacheKey(uid: string, companyId: string): string {
+  return `${DATA_CACHE_PREFIX}${technicianNamespace(uid, companyId)}`;
 }
 
 export function getAuthProfileCacheKey(uid: string): string {
@@ -175,8 +174,8 @@ export function resolveSyncStatus(input: SyncStatusInput): SyncStatusDescriptor 
       shortLabel: 'Offline',
       detail:
         pendingCount > 0
-          ? `${pendingCount} data disimpan di cache browser. Dikirim saat online.`
-          : 'Mode offline · Data disimpan dulu ke cache browser.',
+          ? `${pendingCount} data lama belum terkirim. Hubungi Admin jika perlu.`
+          : 'Mode offline · Draf lokal saja; kirim secara manual saat online.',
       showManualSync: false,
     };
   }
@@ -188,7 +187,7 @@ export function resolveSyncStatus(input: SyncStatusInput): SyncStatusDescriptor 
       shortLabel: 'Sinkron...',
       detail:
         pendingCount > 0
-          ? `Mengirim ${pendingCount} data dari cache browser ke server...`
+          ? `Memuat ulang jadwal. ${pendingCount} data lama tidak dikirim otomatis.`
           : 'Memuat ulang jadwal dan laporan terbaru...',
       showManualSync: false,
     };
@@ -198,8 +197,8 @@ export function resolveSyncStatus(input: SyncStatusInput): SyncStatusDescriptor 
     const label = pendingCount > 0 ? `Tidak Stabil · ${pendingCount}` : 'Tidak Stabil';
     const detail =
       pendingCount > 0
-        ? `Koneksi tidak stabil · ${pendingCount} data di cache browser.`
-        : 'Koneksi tidak stabil · Data aman di cache browser.';
+        ? `Koneksi tidak stabil · ${pendingCount} data lama belum terkirim.`
+        : 'Koneksi tidak stabil · Periksa hasil pengiriman sebelum mencoba lagi.';
     return {
       state: 'unstable',
       label,
@@ -213,7 +212,7 @@ export function resolveSyncStatus(input: SyncStatusInput): SyncStatusDescriptor 
     state: 'online',
     label: 'Online',
     shortLabel: 'Online',
-    detail: syncedTime ? `Tersinkron pukul ${syncedTime}` : 'Koneksi stabil & data tersinkron',
+    detail: syncedTime ? `Tersinkron pukul ${syncedTime}` : 'Koneksi tersedia; muat ulang untuk memastikan data terbaru.',
     showManualSync: false,
   };
 }
@@ -229,74 +228,75 @@ function getStorage(storage?: Storage | null): Storage | null {
 }
 
 /**
- * Strip inline data-URL foto yang sangat besar agar snapshot cache baca tetap ringan (< 5MB localStorage),
- * sementara blob asli tetap aman di IndexedDB offlineQueue.
+ * Read-only snapshot of server data; omit private PIC/risk notes, signatures and
+ * any inline or signed photo URLs. No optimistic local attendance/treatment.
  */
 function sanitizeReportsForReadCache(reports: WorkReport[]): WorkReport[] {
   return reports.map(rep => ({
     ...rep,
-    photos: (rep.photos || []).map(p => ({
+    customerFeedback: null,
+    customerSignature: null,
+    customerName: null,
+    customerPhone: null,
+    technicianSignature: null,
+    reviewNotes: null,
+    riskEvents: [],
+    photos: (rep.photos || []).filter(p => !p.id.startsWith('offline-photo-')).map(p => ({
       ...p,
-      url:
-        typeof p.url === 'string' && p.url.startsWith('data:') && p.url.length > MAX_INLINE_PHOTO_CACHE_CHARS
-          ? ''
-          : p.url,
+      metadata: {},
+      pdfSnapshotUrl: null,
+      url: '',
     })),
   }));
 }
 
 export function saveTechnicianDataCache(
   uid: string,
+  companyId: string,
   reports: WorkReport[],
   projects: Project[],
   storage?: Storage | null
 ): string | null {
   const store = getStorage(storage);
-  if (!store || !uid) return null;
+  if (!store || !uid || !companyId) return null;
   const savedAt = new Date().toISOString();
   const payload: TechnicianDataCacheSnapshot = {
-    version: 1,
+    version: 2,
+    ownerUid: uid,
+    companyId,
     savedAt,
     reports: sanitizeReportsForReadCache(reports),
     projects,
   };
   try {
-    store.setItem(getDataCacheKey(uid), JSON.stringify(payload));
+    store.setItem(getDataCacheKey(uid, companyId), JSON.stringify(payload));
     return savedAt;
   } catch {
-    // Jika kuota ketat, simpan versi minimal (tanpa URL foto inline)
-    try {
-      const compact: TechnicianDataCacheSnapshot = {
-        version: 1,
-        savedAt,
-        reports: reports.map(r => ({ ...r, photos: (r.photos || []).map(p => ({ ...p, url: '' })) })),
-        projects,
-      };
-      store.setItem(getDataCacheKey(uid), JSON.stringify(compact));
-      return savedAt;
-    } catch {
-      return null;
-    }
+    // Return no timestamp: caller must not claim the snapshot was persisted.
+    return null;
   }
 }
 
 export function loadTechnicianDataCache(
   uid: string,
+  companyId: string,
   storage?: Storage | null
 ): TechnicianDataCacheSnapshot | null {
   const store = getStorage(storage);
-  if (!store || !uid) return null;
+  if (!store || !uid || !companyId) return null;
   try {
-    const raw = store.getItem(getDataCacheKey(uid));
+    const raw = store.getItem(getDataCacheKey(uid, companyId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<TechnicianDataCacheSnapshot>;
-    if (!parsed || !Array.isArray(parsed.reports) || !Array.isArray(parsed.projects)) {
-      return null;
-    }
+    if (!parsed || parsed.version !== 2 || parsed.ownerUid !== uid || parsed.companyId !== companyId
+        || !Array.isArray(parsed.reports) || !Array.isArray(parsed.projects)
+        || typeof parsed.savedAt !== 'string' || !Number.isFinite(Date.parse(parsed.savedAt))) return null;
     return {
-      version: 1,
-      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : new Date().toISOString(),
-      reports: parsed.reports,
+      version: 2,
+      ownerUid: uid,
+      companyId,
+      savedAt: parsed.savedAt,
+      reports: sanitizeReportsForReadCache(parsed.reports),
       projects: parsed.projects,
     };
   } catch {
@@ -304,22 +304,13 @@ export function loadTechnicianDataCache(
   }
 }
 
-export function clearTechnicianDataCache(uid?: string | null, storage?: Storage | null): void {
+export function clearTechnicianDataCache(uid?: string | null, companyId?: string | null, storage?: Storage | null): void {
   const store = getStorage(storage);
-  if (!store) return;
+  if (!store || !uid || !companyId) return;
   try {
-    if (uid) {
-      store.removeItem(getDataCacheKey(uid));
-      return;
-    }
-    const keys: string[] = [];
-    for (let i = 0; i < store.length; i++) {
-      const k = store.key(i);
-      if (k && k.startsWith(DATA_CACHE_PREFIX)) keys.push(k);
-    }
-    keys.forEach(k => store.removeItem(k));
+    store.removeItem(getDataCacheKey(uid, companyId));
   } catch {
-    // ignore storage errors
+    // Preserve everything else, including unknown-owner legacy snapshots.
   }
 }
 
@@ -366,152 +357,3 @@ export function clearCachedAuthProfile(uid?: string | null, storage?: Storage | 
   }
 }
 
-// ─── Optimistic Offline Report Updates ───────────────────────────────────────
-
-function buildLocalOfflinePhoto(
-  photoType: DocumentationPhoto['photoType'],
-  evidence: EvidencePayload,
-  nowIso: string,
-  photoTag?: PhotoTag | null,
-  previewUrl = '',
-  location?: { distance: number; valid: boolean }
-): DocumentationPhoto {
-  return {
-    id: `offline-photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    photoType,
-    photoTag: photoTag ?? evidence.photoTag ?? null,
-    latitude: evidence.latitude,
-    longitude: evidence.longitude,
-    accuracy: evidence.accuracy,
-    distanceToProject: location?.distance ?? null,
-    isWithinRadius: location?.valid ?? null,
-    capturedAt: evidence.capturedAt || nowIso,
-    metadata: { caption: 'Tersimpan sementara di cache browser' },
-    purgedAt: null,
-    url: previewUrl,
-  };
-}
-
-function localEvidenceLocation(rep: WorkReport, evidence: EvidencePayload, useCheckInFallback = false) {
-  const hasAnchor = Boolean(rep.projectLatitude && rep.projectLongitude);
-  const lat = hasAnchor ? rep.projectLatitude : (useCheckInFallback ? rep.checkInLatitude ?? evidence.latitude : evidence.latitude);
-  const lng = hasAnchor ? rep.projectLongitude : (useCheckInFallback ? rep.checkInLongitude ?? evidence.longitude : evidence.longitude);
-  return {
-    distance: Math.round(calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, lat, lng) * 100) / 100,
-    valid: isWithinRadius(evidence.latitude, evidence.longitude, lat, lng, rep.projectRadius, evidence.accuracy),
-  };
-}
-
-export function applyOptimisticOfflineCheckIn(
-  reports: WorkReport[],
-  reportId: string,
-  evidence: EvidencePayload,
-  nowIso: string = new Date().toISOString(),
-  previewUrl = ''
-): WorkReport[] {
-  return reports.map(rep => {
-    if (rep.id !== reportId) return rep;
-    const location = localEvidenceLocation(rep, evidence);
-    const photo = buildLocalOfflinePhoto('CHECK_IN', evidence, nowIso, evidence.photoTag ?? null, previewUrl, location);
-    const nonCheckIn = (rep.photos || []).filter(p => p.photoType !== 'CHECK_IN');
-    return {
-      ...rep,
-      status: 'WORKING',
-      checkInAt: rep.checkInAt || nowIso,
-      checkInLatitude: evidence.latitude,
-      checkInLongitude: evidence.longitude,
-      checkInAccuracy: evidence.accuracy,
-      checkInDistance: location.distance,
-      checkInValid: location.valid,
-      photos: [photo, ...nonCheckIn],
-      updatedAt: nowIso,
-    };
-  });
-}
-
-export function applyOptimisticOfflineProgress(
-  reports: WorkReport[],
-  reportId: string,
-  evidence: EvidencePayload,
-  nowIso: string = new Date().toISOString(),
-  previewUrl = ''
-): WorkReport[] {
-  return reports.map(rep => {
-    if (rep.id !== reportId) return rep;
-    const photo = buildLocalOfflinePhoto('PROGRESS', evidence, nowIso, evidence.photoTag ?? 'BEFORE', previewUrl, localEvidenceLocation(rep, evidence, true));
-    return {
-      ...rep,
-      photos: [...(rep.photos || []), photo],
-      updatedAt: nowIso,
-    };
-  });
-}
-
-export function applyOptimisticOfflineTreatment(
-  reports: WorkReport[],
-  reportId: string,
-  input: TreatmentInput,
-  nowIso: string = new Date().toISOString()
-): WorkReport[] {
-  return reports.map(rep => {
-    if (rep.id !== reportId) return rep;
-    return {
-      ...rep,
-      treatmentRecord: {
-        applicationMethod: input.applicationMethod,
-        chemicalName: input.chemicalName,
-        activeIngredient: input.activeIngredient ?? null,
-        dosage: input.dosage,
-        treatmentAreaSqm: input.treatmentAreaSqm ?? null,
-        drillingPointsCount: input.drillingPointsCount ?? null,
-        fumigantType: input.fumigantType ?? null,
-        gasConcentrationPpm: input.gasConcentrationPpm ?? null,
-        sealingStartedAt: input.sealingStartedAt ?? null,
-        aerationCompletedAt: input.aerationCompletedAt ?? null,
-        safetyNotes: input.safetyNotes ?? null,
-        technicianNotes: input.technicianNotes ?? null,
-      },
-      teamMembers: input.teamMembers ?? rep.teamMembers,
-      notes: input.technicianNotes ?? rep.notes,
-      updatedAt: nowIso,
-    };
-  });
-}
-
-export function applyOptimisticOfflineCheckOut(
-  reports: WorkReport[],
-  reportId: string,
-  evidence: EvidencePayload,
-  nowIso: string = new Date().toISOString(),
-  previewUrl = ''
-): WorkReport[] {
-  return reports.map(rep => {
-    if (rep.id !== reportId) return rep;
-    const location = localEvidenceLocation(rep, evidence, true);
-    const photo = buildLocalOfflinePhoto('CHECK_OUT', evidence, nowIso, evidence.photoTag ?? 'AFTER', previewUrl, location);
-    const checkInMs = rep.checkInAt ? new Date(rep.checkInAt).getTime() : new Date(nowIso).getTime() - 3600_000;
-    const durationSeconds = Math.max(60, Math.round((new Date(nowIso).getTime() - checkInMs) / 1000));
-    const riskScore = (rep.checkInValid ? 0 : 30) + (location.valid ? 0 : 30) + (rep.treatmentRecord ? 0 : 20);
-    const needsReview = locationNeedsReview(rep.checkInValid, location.valid);
-    return {
-      ...rep,
-      status: reviewRequired(riskScore >= 40, rep.checkInValid, location.valid) ? 'FLAGGED' : 'COMPLETED',
-      checkOutAt: nowIso,
-      checkOutLatitude: evidence.latitude,
-      checkOutLongitude: evidence.longitude,
-      checkOutAccuracy: evidence.accuracy,
-      checkOutDistance: location.distance,
-      checkOutValid: location.valid,
-      riskScore,
-      riskLevel: riskScore >= 60 ? 'HIGH_RISK' : riskScore >= 40 || needsReview ? 'REVIEW' : riskScore >= 20 ? 'LOW_RISK' : 'NORMAL',
-      durationSeconds,
-      customerName: evidence.customerName ?? rep.customerName,
-      customerPhone: evidence.customerPhone ?? rep.customerPhone,
-      customerFeedback: evidence.customerFeedback ?? rep.customerFeedback,
-      customerSignature: evidence.customerSignature ?? rep.customerSignature,
-      technicianSignature: evidence.technicianSignature ?? rep.technicianSignature,
-      photos: [...(rep.photos || []), photo],
-      updatedAt: nowIso,
-    };
-  });
-}

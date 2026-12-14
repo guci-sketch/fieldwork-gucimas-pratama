@@ -17,7 +17,6 @@ import {
   MapPin,
   MessageCircle,
   Phone,
-  RefreshCw,
   ShieldCheck,
   UserCheck,
   Users,
@@ -37,15 +36,12 @@ import {
   getInitials,
   getServiceLabel,
   getTechnicianTeamList,
-  getTechSigStorageKey,
-  getTechSigTimeStorageKey,
   isSampleCompleteReport,
   isTermiteService,
 } from './techLiteUtils';
 import { ConfirmActionModal, useConfirmAction } from './ConfirmActionModal';
 import { WorkPointMiniMap } from './WorkPointMiniMap';
 import {
-  loadWorkPointLocation,
   resolveReportDisplayLocation,
 } from './workPointLocationUtils';
 
@@ -80,7 +76,7 @@ function buildFormalWaMessage(report: WorkReport): string {
     month: 'long',
     year: 'numeric',
   });
-  const parsed = parsePestFindingsFromNotes(report.treatmentRecord?.technicianNotes);
+  const parsed = parsePestFindingsFromNotes(report.treatmentRecord?.technicianNotes || report.notes);
   const recipient = report.customerName ? `Bapak/Ibu ${report.customerName}` : 'Bapak/Ibu Pengelola Lokasi';
   const summaryNote = parsed.cleanNotes ? `\nCatatan lapangan: ${parsed.cleanNotes}` : '';
 
@@ -127,27 +123,24 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   technicianName,
   technicianNip,
   pendingQueueCount,
-  isSyncing,
   isHistoryDetail = false,
   onOpenGuide,
-  onSyncNow,
   onViewPhoto,
   onBack,
 }) => {
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [pdfNotice, setPdfNotice] = useState<string | null>(null);
   const [copiedWa, setCopiedWa] = useState(false);
-  const [savedToOutboxNotice, setSavedToOutboxNotice] = useState(false);
   const { confirmRequest, confirmAction, closeConfirm } = useConfirmAction();
 
   const isTermite = isTermiteService(report.serviceType);
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
-  const hasOutboxPending = pendingQueueCount > 0 || isOffline;
+  const hasOutboxPending = isOffline;
 
   const woCode = formatWoCode(report.id);
   const parsed = useMemo(
-    () => parsePestFindingsFromNotes(report.treatmentRecord?.technicianNotes),
-    [report.treatmentRecord?.technicianNotes]
+    () => parsePestFindingsFromNotes(report.treatmentRecord?.technicianNotes || report.notes),
+    [report.treatmentRecord?.technicianNotes, report.notes]
   );
 
   const severityLabel = extractSeverityFromFindings(parsed.findings);
@@ -155,30 +148,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const teamList = useMemo(() => getTechnicianTeamList(report), [report]);
   const isSoloTech = teamList.length <= 1;
 
-  // Read cached technician signature from device storage if signed on this device
-  const localTechSig = useMemo(() => {
-    try {
-      return localStorage.getItem(getTechSigStorageKey(report.id)) || '';
-    } catch {
-      return '';
-    }
-  }, [report.id]);
-
-  const resolvedTechSig = localTechSig || report.technicianSignature || '';
+  // A completed report must use confirmed server evidence, not unsubmitted local signatures/GPS.
+  const resolvedTechSig = report.technicianSignature || '';
   const isSampleReport = isSampleCompleteReport(report.id);
-
-  const localTechSigAt = useMemo(() => {
-    try {
-      return localStorage.getItem(getTechSigTimeStorageKey(report.id)) || '';
-    } catch {
-      return '';
-    }
-  }, [report.id]);
-
-  const displayLocation = useMemo(
-    () => resolveReportDisplayLocation(report, loadWorkPointLocation(report.id)),
-    [report]
-  );
+  const displayLocation = useMemo(() => resolveReportDisplayLocation(report), [report]);
 
   const waText = buildFormalWaMessage(report);
   const waPhone = normalizeWaPhone(report.customerPhone);
@@ -203,6 +176,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const techInitials = getInitials(displayTechName);
 
   const handleDownloadPdf = async () => {
+    if (!navigator.onLine) {
+      setPdfNotice('Hubungkan internet untuk memeriksa foto dan tanda tangan di server sebelum mengunduh.');
+      return;
+    }
     setDownloadingPdf(true);
     setPdfNotice(null);
     try {
@@ -319,11 +296,11 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-[13.5px] font-bold text-[var(--tl-text)]">
-                {hasOutboxPending ? 'Tersimpan di Antrean Offline' : 'Laporan Selesai & Disahkan'}
+                {hasOutboxPending ? 'Salinan Laporan · Offline' : report.status === 'FLAGGED' ? 'Laporan Masuk Tinjauan' : 'Laporan Selesai'}
               </h2>
               <p className="text-[12px] text-[var(--tl-text-variant)] mt-0.5 leading-snug">
                 {hasOutboxPending
-                  ? 'Data aman tersimpan di HP. Kirim ulang otomatis saat sinyal kembali.'
+                  ? 'Salinan baca terakhir dari server; hubungkan internet untuk memeriksa data terbaru.'
                   : 'Berita Acara siap diunduh sebagai PDF atau dibagikan ke PIC via WhatsApp.'}
               </p>
             </div>
@@ -549,10 +526,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                       className="max-h-full max-w-full object-contain"
                     />
                   ) : (
-                    <div className="flex flex-col items-center justify-center text-emerald-700 gap-0.5">
-                      <BadgeCheck size={18} />
-                      <span className="text-[9.5px] font-bold tracking-wide uppercase">Terverifikasi</span>
-                    </div>
+                    <span className="text-[10px] text-slate-500 text-center">Tanda tangan tidak tersedia</span>
                   )}
                 </div>
                 <div className="min-w-0">
@@ -560,7 +534,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                     {displayTechName}
                   </strong>
                   <span className="block text-[10px] font-mono text-[var(--tl-text-variant)]">
-                    {formatTimeWib(localTechSigAt || report.checkOutAt || report.updatedAt)}
+                    {resolvedTechSig && report.technicianSignedAt ? formatTimeWib(report.technicianSignedAt) : "—"}
                   </span>
                 </div>
               </div>
@@ -578,10 +552,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                       className="max-h-full max-w-full object-contain"
                     />
                   ) : (
-                    <div className="flex flex-col items-center justify-center text-emerald-700 gap-0.5">
-                      <BadgeCheck size={18} />
-                      <span className="text-[9.5px] font-bold tracking-wide uppercase">Disahkan PIC</span>
-                    </div>
+                    <span className="text-[10px] text-slate-500 text-center">Tanda tangan tidak tersedia</span>
                   )}
                 </div>
                 <div className="min-w-0">
@@ -589,7 +560,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                     {report.customerName || 'Perwakilan Lokasi'}
                   </strong>
                   <span className="block text-[10px] font-mono text-[var(--tl-text-variant)]">
-                    {formatTimeWib(report.checkOutAt || report.updatedAt)}
+                    {report.customerSignature && report.checkOutAt ? formatTimeWib(report.checkOutAt) : "—"}
                   </span>
                 </div>
               </div>
@@ -703,34 +674,9 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
           </div>
         </section>
 
-        {/* Offline Queue Retry Card */}
-        {hasOutboxPending && (
-          <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-4 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <strong className="block text-xs font-bold text-amber-900 dark:text-amber-200">
-                Antrean Offline ({Math.max(1, pendingQueueCount)})
-              </strong>
-              <small className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                {savedToOutboxNotice
-                  ? 'Pengingat kirim ulang aktif saat sinyal pulih.'
-                  : 'Kirim ulang sekarang jika sinyal sudah stabil.'}
-              </small>
-            </div>
-            <button
-              type="button"
-              disabled={isSyncing}
-              onClick={() => {
-                if (isOffline) {
-                  setSavedToOutboxNotice(true);
-                } else {
-                  onSyncNow();
-                }
-              }}
-              className="min-h-[40px] px-3.5 rounded-xl bg-amber-600 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
-            >
-              <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
-              {isOffline ? 'Simpan Antrean' : isSyncing ? 'Mengirim...' : 'Kirim Ulang'}
-            </button>
+        {isOffline && (
+          <div role="status" className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-4 text-xs text-amber-900 dark:text-amber-200">
+            Koneksi terputus. Tidak ada pengiriman otomatis dari perangkat. Periksa status laporan di server saat online.
           </div>
         )}
 
@@ -760,12 +706,12 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
         <button
           type="button"
           data-testid="detail-download-pdf-btn"
-          disabled={downloadingPdf}
+          disabled={downloadingPdf || isOffline}
           onClick={() =>
             confirmAction({
               tone: 'primary',
-              title: 'Unduh Salinan PDF (Offline)?',
-              description: 'Laporan kerja lengkap beserta bukti foto dan tanda tangan akan disimpan langsung ke perangkat Anda sebagai file PDF offline.',
+              title: 'Unduh Salinan PDF?',
+              description: 'Salinan laporan beserta foto dan tanda tangan yang tersedia akan diunduh ke perangkat.',
               details: [
                 { label: 'Nomor WO', value: woCode },
                 { label: 'Lokasi', value: report.projectName },
@@ -778,12 +724,13 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
           className="w-full min-h-[46px] px-4 rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-xs font-bold flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
         >
           <Download size={16} />
-          <span>{downloadingPdf ? 'Menyiapkan PDF Offline...' : 'Unduh Salinan PDF (Offline)'}</span>
+          <span>{downloadingPdf ? 'Menyiapkan PDF...' : 'Unduh Salinan PDF'}</span>
         </button>
 
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
+            disabled={isOffline}
             onClick={() =>
               confirmAction({
                 tone: 'primary',
@@ -806,6 +753,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
 
           <button
             type="button"
+            disabled={isOffline}
             onClick={handleCopyWaDraft}
             className="min-h-[42px] px-3 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-text)] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
           >

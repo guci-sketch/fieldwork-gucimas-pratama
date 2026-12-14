@@ -1,8 +1,8 @@
-import { supabase } from '@/shared/lib/supabase';
+import { supabase, createActorSupabaseClient } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/geo';
-import { requireUsableLocation, requireProjectAnchor } from '@/shared/utils/locationEvidence';
-import { locationNeedsReview, reviewRequired } from '@/shared/utils/locationReview';
+import { isUsableLocation } from '@/shared/utils/locationEvidence';
+import { commitAttendance, isEvidenceImage, requireOnlineEvidence, type AttendanceAction } from './attendanceCommit';
 import { isAssignedTechnician } from '@/shared/utils/taskAccess';
 import { syncCompanyProjectsAndReports } from './projects';
 import {
@@ -18,6 +18,8 @@ import {
   WorkReport,
   WorkReportStatus,
 } from '@/entities/types';
+
+export { AttendanceStateUnknownError } from './attendanceCommit';
 
 export const MAX_PHOTOS_PER_REPORT = 6;
 export const MAX_PROGRESS_PHOTOS_PER_REPORT = 4;
@@ -144,7 +146,7 @@ export function mapDbWorkReportFull(row: any): WorkReport {
       capturedAt: p.captured_at || p.created_at,
       metadata: p.metadata || {},
       purgedAt: p.purged_at ?? null,
-      url: typeof p.storage_path === 'string' && p.storage_path.startsWith('data:')
+      url: isEvidenceImage(p.storage_path)
         ? p.storage_path
         : `/api/photos/${p.id}/file`,
     }));
@@ -219,64 +221,111 @@ export function mapDbWorkReportFull(row: any): WorkReport {
   };
 }
 
-const REPORT_SELECT_FULL = `
-  *,
-  projects(*),
-  users!work_reports_executor_id_fkey(id, name, email, role),
-  treatment_records(*),
-  documentation_photos(*),
-  risk_events(*)
-`;
-
-// Query ringan untuk daftar laporan (tanpa menarik payload Base64 storage_path massal -> hemat ~85% Supabase Egress)
-const REPORT_SELECT_LIST = `
+// Explicit technician projection intentionally excludes PIC feedback. RLS is still the security boundary.
+const REPORT_COLUMNS = `
   id, company_id, project_id, executor_id, status,
   check_in_at, check_in_latitude, check_in_longitude, check_in_accuracy, check_in_distance, check_in_valid,
   check_out_at, check_out_latitude, check_out_longitude, check_out_accuracy, check_out_distance, check_out_valid,
   duration_seconds, risk_score, risk_level, reviewed_by, reviewed_at, review_notes,
-  customer_name, customer_phone, customer_feedback, notes, team_members, created_at, updated_at,
+  customer_name, customer_phone, notes, team_members, created_at, updated_at,
   projects(*),
-  users!work_reports_executor_id_fkey(id, name, email, role),
+  users!work_reports_executor_id_fkey(id, name, email, role, is_active, company_id),
   treatment_records(*),
-  documentation_photos(id, photo_type, photo_tag, latitude, longitude, accuracy, distance_to_project, is_within_radius, captured_at, created_at, purged_at, metadata),
   risk_events(*)
 `;
+const selectFull = (canReadFeedback: boolean) => `${REPORT_COLUMNS}, customer_signature, technician_signature, technician_signed_at, documentation_photos(*)${canReadFeedback ? ',customer_feedback' : ''}`;
+const selectList = (canReadFeedback: boolean) => `${REPORT_COLUMNS}, documentation_photos(id, photo_type, photo_tag, latitude, longitude, accuracy, distance_to_project, is_within_radius, captured_at, created_at, purged_at, metadata)${canReadFeedback ? ',customer_feedback' : ''}`;
+
+type Actor = Awaited<ReturnType<typeof getActor>>;
+const canReadFeedback = (role: string) => ['ADMIN', 'SUPERADMIN', 'MASTER_SUPER_ADMIN'].includes(role);
+function actorScope(state: ReturnType<typeof useAuthStore.getState>) {
+  return [state.user?.uid, state.user?.role, state.user?.isActive,
+    state.user?.role === 'MASTER_SUPER_ADMIN' ? state.activeCompanyId : state.user?.companyId].join(':');
+}
+let actorEpoch = 0;
+useAuthStore.subscribe((next, prev) => {
+  if (actorScope(next) !== actorScope(prev)) actorEpoch++;
+});
+async function getActor() {
+  const st = useAuthStore.getState();
+  const user = st.user;
+  const epoch = actorEpoch;
+  const companyId = user?.role === 'MASTER_SUPER_ADMIN' ? st.activeCompanyId : user?.companyId;
+  if (!user || !user.isActive || !companyId) throw new Error('Sesi pengguna atau perusahaan tidak ditemukan.');
+  const ensureActor = () => {
+    const next = useAuthStore.getState();
+    if (epoch !== actorEpoch || !next.user || !next.user.isActive || next.user.uid !== user.uid || next.user.role !== user.role ||
+        (next.user.role === 'MASTER_SUPER_ADMIN' ? next.activeCompanyId : next.user.companyId) !== companyId) {
+      throw new Error('Sesi pengguna berubah. Buka kembali tugas dengan akun yang sesuai.');
+    }
+  };
+  const { data, error } = await supabase.auth.getSession();
+  ensureActor();
+  if (error || !data.session || data.session.user.id !== user.uid) throw new Error('Sesi tidak valid. Silakan masuk kembali.');
+  return { user, companyId, ensureActor, client: createActorSupabaseClient(data.session.access_token) };
+}
+
+async function loadReport(id: string, actor: Actor): Promise<WorkReport> {
+  actor.ensureActor();
+  const { data, error } = await actor.client.from('work_reports')
+    .select(selectFull(canReadFeedback(actor.user.role)))
+    .eq('id', id).eq('company_id', actor.companyId).single();
+  actor.ensureActor();
+  if (error || !data || (data as any).id !== id || (data as any).projects?.company_id !== actor.companyId) {
+    throw new Error(error?.message || 'Laporan kerja atau proyek tidak ditemukan di perusahaan ini.');
+  }
+  const report = mapDbWorkReportFull(data);
+  const executor = (data as any).users;
+  if (actor.user.role === 'TEKNISI_LAPANGAN' &&
+      (!isAssignedTechnician(report, actor.user.uid) || executor?.role !== 'TEKNISI_LAPANGAN' ||
+      executor?.is_active !== true || executor?.company_id !== actor.companyId)) {
+    throw new Error('Tugas belum ditetapkan kepada Anda. Hubungi Admin.');
+  }
+  return report;
+}
 
 /**
  * Mengambil laporan; teknisi hanya meminta tugas penanggung jawab atau anggota tim.
  * Filter ini bukan pengganti RLS database.
  */
 export async function fetchMyWorkReports(): Promise<WorkReport[]> {
-  await syncCompanyProjectsAndReports();
-  const st = useAuthStore.getState();
-  const uid = st.user?.uid;
-  const companyId = st.user?.companyId;
-  if (!uid) return [];
-
-  const makeQuery = () => {
-    let query = supabase.from('work_reports').select(REPORT_SELECT_LIST)
-      .order('created_at', { ascending: false }).limit(60);
-    if (companyId) query = query.eq('company_id', companyId);
-    return query;
+  const actor = await getActor();
+  const { user, companyId, client, ensureActor } = actor;
+  const uid = user.uid;
+  if (user.role !== 'TEKNISI_LAPANGAN') {
+    await syncCompanyProjectsAndReports();
+    ensureActor();
+  }
+  const isTechnician = user.role === 'TEKNISI_LAPANGAN';
+  // Stable pagination avoids truncating Arsip after the first 60 reports.
+  const pageSize = 200;
+  const loadPages = async (filter: 'owner' | 'team' | 'all') => {
+    const rows: any[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      ensureActor();
+      let query = client.from('work_reports').select(selectList(canReadFeedback(user.role)))
+        .eq('company_id', companyId).order('created_at', { ascending: false }).order('id', { ascending: false });
+      if (filter === 'owner') query = query.eq('executor_id', uid);
+      if (filter === 'team') query = query.contains('team_members', [{ id: uid }]);
+      const { data, error } = await query.range(offset, offset + pageSize - 1);
+      ensureActor();
+      if (error) throw new Error(error.message);
+      rows.push(...(data || []));
+      if ((data || []).length < pageSize) return rows;
+    }
   };
   let all: WorkReport[];
-  if (st.user?.role === 'TEKNISI_LAPANGAN') {
-    if (!companyId) throw new Error('Sesi perusahaan tidak ditemukan.');
-    const [ownerResult, teamResult] = await Promise.all([
-      makeQuery().eq('executor_id', uid),
-      makeQuery().contains('team_members', [{ id: uid }]),
-    ]);
-    if (ownerResult.error || teamResult.error) throw new Error(ownerResult.error?.message || teamResult.error?.message || 'Gagal memuat tugas.');
+  if (isTechnician) {
+    const [ownerRows, teamRows] = await Promise.all([loadPages('owner'), loadPages('team')]);
     const unique = new Map<string, WorkReport>();
-    for (const row of [...(ownerResult.data || []), ...(teamResult.data || [])]) {
+    for (const row of [...ownerRows, ...teamRows]) {
       const report = mapDbWorkReportFull(row);
-      if (isAssignedTechnician(report, uid)) unique.set(report.id, report);
+      if (row.projects?.company_id === companyId && row.users?.company_id === companyId && row.users?.is_active === true &&
+          row.users?.role === 'TEKNISI_LAPANGAN' && isAssignedTechnician(report, uid)) unique.set(report.id, report);
     }
     all = [...unique.values()];
   } else {
-    const { data, error } = await makeQuery();
-    if (error) throw new Error(error.message);
-    all = (data || []).map(mapDbWorkReportFull);
+    all = (await loadPages('all')).filter(row => row.projects?.company_id === companyId).map(mapDbWorkReportFull);
   }
 
   // Urutkan tugas penanggung jawab di atas tugas anggota tim bila status sama.
@@ -291,180 +340,59 @@ export async function fetchMyWorkReports(): Promise<WorkReport[]> {
 }
 
 export async function fetchWorkReport(id: string): Promise<WorkReport> {
-  const { data, error } = await supabase
-    .from('work_reports')
-    .select(REPORT_SELECT_FULL)
-    .eq('id', id)
-    .single();
-
-  if (error || !data) throw new Error(error?.message || 'Laporan kerja tidak ditemukan.');
-  const report = mapDbWorkReportFull(data);
-  const user = useAuthStore.getState().user;
-  if (user?.role === 'TEKNISI_LAPANGAN' && !isAssignedTechnician(report, user.uid)) {
-    throw new Error('Tugas belum ditetapkan kepada Anda. Hubungi Admin.');
-  }
-  return report;
+  return loadReport(id, await getActor());
 }
 
-/**
- * Memastikan proyek memiliki baris `work_reports` di Supabase sebelum memulai Check-in GPS.
- */
+/** Existing reports only. Creation/claim is an explicit project assignment workflow. */
 export async function ensureWorkReportForProject(projectId: string): Promise<WorkReport> {
-  const { data: existing } = await supabase
-    .from('work_reports')
-    .select(REPORT_SELECT_FULL)
-    .eq('project_id', projectId)
-    .maybeSingle();
+  const actor = await getActor();
+  const { data, error } = await actor.client.from('work_reports').select('id')
+    .eq('project_id', projectId).eq('company_id', actor.companyId).maybeSingle();
+  actor.ensureActor();
+  if (error || !data) throw new Error(error?.message || 'Tugas belum ditetapkan. Gunakan alur penugasan atau ambil tugas.');
+  return loadReport(data.id, actor);
+}
 
-  if (existing) {
-    return mapDbWorkReportFull(existing);
-  }
-
-  const st = useAuthStore.getState();
-  const { data: proj } = await supabase
-    .from('projects')
-    .select('*')
-    .eq('id', projectId)
-    .single();
-
-  if (!proj) {
-    throw new Error('Data proyek tidak ditemukan di database.');
-  }
-
-  const { data: created, error } = await supabase
-    .from('work_reports')
-    .insert({
-      company_id: proj.company_id || st.user?.companyId,
-      project_id: proj.id,
-      executor_id: st.user?.uid || proj.created_by,
-      status: 'READY',
-      customer_name: proj.client_name || proj.project_name,
-      notes: proj.notes ?? null,
-    })
-    .select(REPORT_SELECT_FULL)
-    .single();
-
-  if (error || !created) {
-    throw new Error(error?.message || 'Gagal menyiapkan laporan kerja untuk proyek ini.');
-  }
-
-  return mapDbWorkReportFull(created);
+async function attendance(reportId: string, action: AttendanceAction, evidence: EvidencePayload): Promise<WorkReport> {
+  requireOnlineEvidence(evidence);
+  const actor = await getActor();
+  if (actor.user.role !== 'TEKNISI_LAPANGAN') throw new Error('Hanya teknisi yang dapat melakukan presensi.');
+  return commitAttendance(reportId, action, evidence, {
+    fetchReport: id => loadReport(id, actor),
+    compress: compressBlobToDataUrl,
+    ensureActor: actor.ensureActor,
+    rpc: args => actor.client.rpc('fieldwork_commit_attendance', args),
+  });
 }
 
 export async function checkIn(reportId: string, evidence: EvidencePayload): Promise<WorkReport> {
-  requireUsableLocation(evidence);
-  const current = await fetchWorkReport(reportId);
-  const st = useAuthStore.getState();
-  if (st.user?.role === 'TEKNISI_LAPANGAN' && !isAssignedTechnician(current, st.user.uid)) {
-    throw new Error('Tugas belum ditetapkan kepada Anda. Hubungi Admin.');
-  }
-  const activeExecutorId = current.executorId || st.user?.uid;
-
-  // Auto-anchor is disabled until the server can persist a mandatory-review marker atomically.
-  requireProjectAnchor(current.projectLatitude, current.projectLongitude);
-  const dist = Math.round(
-    calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, current.projectLatitude, current.projectLongitude) * 100
-  ) / 100;
-  const valid = isWithinRadius(
-    evidence.latitude,
-    evidence.longitude,
-    current.projectLatitude,
-    current.projectLongitude,
-    current.projectRadius,
-    evidence.accuracy
-  );
-
-  const nowIso = evidence.capturedAt || new Date().toISOString();
-  const dataUrl = await compressBlobToDataUrl(evidence.photoBlob);
-
-  // Cegah duplikasi foto CHECK_IN (CIN) beruntun pada laporan kerja yang sama
-  const existingCheckInPhotos = current.photos.filter(p => p.photoType === 'CHECK_IN');
-  if (existingCheckInPhotos.length > 0) {
-    const primaryCinId = existingCheckInPhotos[0].id;
-    const { data: updatedPhoto, error: photoUpdateError } = await supabase
-      .from('documentation_photos')
-      .update({
-        storage_path: dataUrl,
-        latitude: evidence.latitude,
-        longitude: evidence.longitude,
-        accuracy: evidence.accuracy,
-        distance_to_project: dist,
-        is_within_radius: valid,
-        captured_at: nowIso,
-        metadata: { projectName: current.projectName, executorName: st.user?.name || current.executorName },
-      })
-      .eq('id', primaryCinId).select('id').maybeSingle();
-    if (photoUpdateError) throw new Error(`Gagal menyimpan foto check-in: ${photoUpdateError.message}`);
-    if (!updatedPhoto) throw new Error('Foto check-in tidak tersimpan. Periksa akses tugas dan coba lagi.');
-
-  } else {
-    const { data: insertedPhoto, error: photoErr } = await supabase.from('documentation_photos').insert({
-      work_report_id: reportId,
-      photo_type: 'CHECK_IN',
-      photo_tag: evidence.photoTag ?? null,
-      storage_path: dataUrl,
-      latitude: evidence.latitude,
-      longitude: evidence.longitude,
-      accuracy: evidence.accuracy,
-      distance_to_project: dist,
-      is_within_radius: valid,
-      captured_at: nowIso,
-      metadata: { projectName: current.projectName, executorName: st.user?.name || current.executorName },
-    }).select('id').maybeSingle();
-    if (photoErr) throw new Error(photoErr.message);
-    if (!insertedPhoto) throw new Error('Foto check-in tidak tersimpan. Periksa akses tugas dan coba lagi.');
-  }
-
-  // Commit status only after the required photo was saved.
-  const { data: checkedInRow, error: upErr } = await supabase
-    .from('work_reports')
-    .update({
-      executor_id: activeExecutorId,
-      status: 'WORKING',
-      check_in_at: current.checkInAt || nowIso,
-      check_in_latitude: evidence.latitude,
-      check_in_longitude: evidence.longitude,
-      check_in_accuracy: evidence.accuracy,
-      check_in_distance: dist,
-      check_in_valid: valid,
-      notes: evidence.notes || current.notes,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', reportId).select('id').maybeSingle();
-
-  if (upErr) throw new Error(upErr.message);
-  if (!checkedInRow) throw new Error('Check-in tidak tersimpan. Periksa akses tugas dan coba lagi.');
-
-
-  return fetchWorkReport(reportId);
+  return attendance(reportId, 'CHECK_IN', evidence);
 }
 
 export async function addProgressPhoto(reportId: string, evidence: EvidencePayload): Promise<WorkReport> {
-  requireUsableLocation(evidence);
-  const current = await fetchWorkReport(reportId);
-  const hasAnchor = Boolean(
-    current.projectLatitude &&
-    current.projectLongitude &&
-    !(current.projectLatitude === 0 && current.projectLongitude === 0)
-  );
-  const targetLat = hasAnchor ? current.projectLatitude : (current.checkInLatitude ?? evidence.latitude);
-  const targetLng = hasAnchor ? current.projectLongitude : (current.checkInLongitude ?? evidence.longitude);
-
-  const dist = Math.round(
-    calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, targetLat, targetLng) * 100
-  ) / 100;
-  const valid = isWithinRadius(
-    evidence.latitude,
-    evidence.longitude,
-    targetLat,
-    targetLng,
-    current.projectRadius,
-    evidence.accuracy
-  );
-  const nowIso = evidence.capturedAt || new Date().toISOString();
+  requireOnlineEvidence(evidence);
+  const actor = await getActor();
+  if (actor.user.role !== 'TEKNISI_LAPANGAN') throw new Error('Hanya teknisi yang dapat mengunggah foto progres.');
+  const current = await loadReport(reportId, actor);
+  if (current.status !== 'WORKING' || !current.checkInAt) throw new Error('Foto progres hanya dapat ditambahkan ketika pekerjaan berlangsung.');
+  if (current.photos.filter(p => p.photoType === 'PROGRESS').length >= MAX_PROGRESS_PHOTOS_PER_REPORT) {
+    throw new Error('Batas foto progres telah tercapai.');
+  }
+  const reference = current.photos.find(photo => photo.photoType === 'CHECK_IN')?.metadata as Record<string, unknown> | undefined;
+  const hasCapturedReference = isUsableLocation(reference?.referenceLat, reference?.referenceLon, 1);
+  const provisional = current.riskEvents.some(e => e.eventType === 'PROVISIONAL_PIN') || reference?.anchorProvisional === true ||
+    (!hasCapturedReference && !isUsableLocation(current.projectLatitude, current.projectLongitude, 1));
+  const targetLat = provisional ? current.checkInLatitude : hasCapturedReference ? Number(reference?.referenceLat) : current.projectLatitude;
+  const targetLng = provisional ? current.checkInLongitude : hasCapturedReference ? Number(reference?.referenceLon) : current.projectLongitude;
+  const radius = typeof reference?.referenceRadius === 'number' && reference.referenceRadius > 0 ? reference.referenceRadius : current.projectRadius;
+  if (!isUsableLocation(targetLat, targetLng, 1)) throw new Error('Referensi lokasi laporan belum valid. Hubungi Admin.');
+  const dist = Math.round(calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, targetLat!, targetLng!) * 100) / 100;
+  const valid = !provisional && isWithinRadius(evidence.latitude, evidence.longitude, targetLat!, targetLng!, radius, evidence.accuracy);
   const dataUrl = await compressBlobToDataUrl(evidence.photoBlob);
-
-  const { error } = await supabase.from('documentation_photos').insert({
+  if (!isEvidenceImage(dataUrl)) throw new Error('Foto tidak valid atau terlalu besar.');
+  actor.ensureActor();
+  requireOnlineEvidence(evidence);
+  const { error, data } = await actor.client.from('documentation_photos').insert({
     work_report_id: reportId,
     photo_type: 'PROGRESS',
     photo_tag: evidence.photoTag ?? 'BEFORE',
@@ -474,128 +402,41 @@ export async function addProgressPhoto(reportId: string, evidence: EvidencePaylo
     accuracy: evidence.accuracy,
     distance_to_project: dist,
     is_within_radius: valid,
-    captured_at: nowIso,
-    metadata: { projectName: current.projectName, executorName: current.executorName, caption: evidence.notes ?? null },
-  });
-
-  if (error) throw new Error(error.message);
-  return fetchWorkReport(reportId);
+    captured_at: new Date().toISOString(),
+    metadata: { projectName: current.projectName, executorName: actor.user.name, caption: evidence.notes ?? null, provisional },
+  }).select('id').maybeSingle();
+  actor.ensureActor();
+  if (error || !data?.id) throw new Error(error?.message || 'Foto progres belum terkonfirmasi. Muat ulang laporan.');
+  return loadReport(reportId, actor);
 }
 
 export async function checkOut(reportId: string, evidence: EvidencePayload): Promise<WorkReport> {
-  requireUsableLocation(evidence);
-  const current = await fetchWorkReport(reportId);
-  if (current.checkOutAt) throw new Error('Pekerjaan sudah memiliki check-out. Muat ulang untuk memeriksa statusnya.');
-  if (!current.checkInAt) throw new Error('Check-in harus tersimpan sebelum check-out.');
-  if (!(evidence.customerSignature || current.customerSignature)) {
-    throw new Error('Tanda tangan PIC wajib diisi sebelum pekerjaan diselesaikan.');
-  }
-  if (!(evidence.technicianSignature || current.technicianSignature)) {
-    throw new Error('Tanda tangan teknisi wajib diisi sebelum pekerjaan diselesaikan.');
-  }
-  const hasAnchor = Boolean(
-    current.projectLatitude &&
-    current.projectLongitude &&
-    !(current.projectLatitude === 0 && current.projectLongitude === 0)
-  );
-  const targetLat = hasAnchor ? current.projectLatitude : (current.checkInLatitude ?? evidence.latitude);
-  const targetLng = hasAnchor ? current.projectLongitude : (current.checkInLongitude ?? evidence.longitude);
-
-  const dist = Math.round(
-    calculatePreciseDistanceMeters(evidence.latitude, evidence.longitude, targetLat, targetLng) * 100
-  ) / 100;
-  const valid = isWithinRadius(
-    evidence.latitude,
-    evidence.longitude,
-    targetLat,
-    targetLng,
-    current.projectRadius,
-    evidence.accuracy
-  );
-  const nowIso = evidence.capturedAt || new Date().toISOString();
-  const checkInMs = new Date(current.checkInAt).getTime();
-  if (!Number.isFinite(checkInMs)) throw new Error('Waktu check-in tidak valid. Hubungi Admin.');
-  const durationSeconds = Math.max(60, Math.round((new Date(nowIso).getTime() - checkInMs) / 1000));
-  const dataUrl = await compressBlobToDataUrl(evidence.photoBlob);
-
-  let riskScore = 0;
-  if (!current.checkInValid) riskScore += 30;
-  if (!valid) riskScore += 30;
-  if (!current.treatmentRecord) riskScore += 20;
-  const requiresLocationReview = locationNeedsReview(current.checkInValid, valid);
-  const riskLevel: RiskLevel =
-    riskScore >= 60 ? 'HIGH_RISK' : riskScore >= 40 || requiresLocationReview ? 'REVIEW' : riskScore >= 20 ? 'LOW_RISK' : 'NORMAL';
-  const nextStatus: WorkReportStatus = reviewRequired(riskScore >= 40, current.checkInValid, valid) ? 'FLAGGED' : 'COMPLETED';
-
-  const checkOutPhoto = {
-    work_report_id: reportId,
-    photo_type: 'CHECK_OUT',
-    photo_tag: evidence.photoTag ?? 'AFTER',
-    storage_path: dataUrl,
-    latitude: evidence.latitude,
-    longitude: evidence.longitude,
-    accuracy: evidence.accuracy,
-    distance_to_project: dist,
-    is_within_radius: valid,
-    captured_at: nowIso,
-    metadata: { projectName: current.projectName, executorName: current.executorName },
-  };
-  // An earlier attempt may have saved the photo before the report update failed.
-  // Reuse that photo for a sequential retry; cross-device races still require a DB constraint.
-  const existingCheckOutPhoto = current.photos.find(p => p.photoType === 'CHECK_OUT');
-  const photoWrite = existingCheckOutPhoto
-    ? supabase.from('documentation_photos').update(checkOutPhoto).eq('id', existingCheckOutPhoto.id)
-    : supabase.from('documentation_photos').insert(checkOutPhoto);
-  const { data: storedPhoto, error: checkOutPhotoError } = await photoWrite.select('id').maybeSingle();
-  if (checkOutPhotoError) throw new Error(`Gagal menyimpan foto check-out: ${checkOutPhotoError.message}`);
-  if (!storedPhoto) throw new Error('Foto check-out tidak tersimpan. Periksa akses tugas dan coba lagi.');
-
-  const updatePayload: Record<string, any> = {
-    status: nextStatus,
-    check_out_at: nowIso,
-    check_out_latitude: evidence.latitude,
-    check_out_longitude: evidence.longitude,
-    check_out_accuracy: evidence.accuracy,
-    check_out_distance: dist,
-    check_out_valid: valid,
-    duration_seconds: durationSeconds,
-    risk_score: riskScore,
-    risk_level: riskLevel,
-    customer_name: evidence.customerName ?? current.customerName,
-    customer_phone: evidence.customerPhone ?? current.customerPhone,
-    customer_feedback: evidence.customerFeedback ?? current.customerFeedback,
-    customer_signature: evidence.customerSignature ?? current.customerSignature,
-    notes: evidence.notes ?? current.notes,
-    updated_at: new Date().toISOString(),
-  };
-
-  if (evidence.technicianSignature || current.technicianSignature) {
-    updatePayload.technician_signature = evidence.technicianSignature ?? current.technicianSignature;
-    updatePayload.technician_signed_at = evidence.technicianSignature
-      ? new Date().toISOString()
-      : current.technicianSignedAt;
-  }
-
-  const { data: checkedOutRow, error: upErr } = await supabase
-    .from('work_reports')
-    .update(updatePayload)
-    .eq('id', reportId).select('id').maybeSingle();
-
-  if (upErr) throw new Error(upErr.message);
-  if (!checkedOutRow) throw new Error('Check-out tidak tersimpan. Periksa akses tugas dan coba lagi.');
-  return fetchWorkReport(reportId);
+  return attendance(reportId, 'CHECK_OUT', evidence);
 }
 
 export async function submitTreatment(reportId: string, input: TreatmentInput): Promise<WorkReport> {
-  if (input.teamMembers && useAuthStore.getState().user?.role === 'TEKNISI_LAPANGAN') {
-    throw new Error('Perubahan anggota tim hanya dapat dilakukan oleh Admin.');
+  const actor = await getActor();
+  if (input.teamMembers) throw new Error('Atur anggota tim melalui penugasan Admin, bukan melalui lembar treatment.');
+  if (actor.user.role !== 'TEKNISI_LAPANGAN') throw new Error('Hanya teknisi yang ditugaskan dapat mengisi lembar treatment.');
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('Simpan sebagai draf lokal dan hubungkan internet sebelum mengirim treatment.');
+  if (typeof input.chemicalName !== 'string' || input.chemicalName.trim().length < 2 ||
+      typeof input.dosage !== 'string' || !input.dosage.trim()) {
+    throw new Error('Nama bahan dan dosis treatment wajib diisi sesuai hasil pekerjaan.');
   }
+  if ([input.treatmentAreaSqm, input.drillingPointsCount, input.gasConcentrationPpm].some(value =>
+    value != null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) ||
+    (input.drillingPointsCount != null && !Number.isInteger(input.drillingPointsCount))) {
+    throw new Error('Nilai pengukuran atau jumlah titik treatment tidak valid.');
+  }
+  const current = await loadReport(reportId, actor);
+  if (current.status !== 'WORKING' || !current.checkInAt) throw new Error('Treatment hanya dapat diisi selama pekerjaan berlangsung.');
+  actor.ensureActor();
   const payload = {
     work_report_id: reportId,
     application_method: input.applicationMethod,
-    chemical_name: input.chemicalName,
+    chemical_name: input.chemicalName.trim(),
     active_ingredient: input.activeIngredient ?? null,
-    dosage: input.dosage,
+    dosage: input.dosage.trim(),
     treatment_area_sqm: input.treatmentAreaSqm ?? null,
     drilling_points_count: input.drillingPointsCount ?? null,
     fumigant_type: input.fumigantType ?? null,
@@ -607,57 +448,46 @@ export async function submitTreatment(reportId: string, input: TreatmentInput): 
     updated_at: new Date().toISOString(),
   };
 
-  const { error } = await supabase
+  const { error, data } = await actor.client
     .from('treatment_records')
-    .upsert(payload, { onConflict: 'work_report_id' });
-
-  if (error) throw new Error(error.message);
-
-  if (input.teamMembers) {
-    await supabase
-      .from('work_reports')
-      .update({ team_members: input.teamMembers, updated_at: new Date().toISOString() })
-      .eq('id', reportId);
-  }
-
-  return fetchWorkReport(reportId);
+    .upsert(payload, { onConflict: 'work_report_id' }).select('work_report_id').maybeSingle();
+  actor.ensureActor();
+  if (error || data?.work_report_id !== reportId) throw new Error(error?.message || 'Treatment belum terkonfirmasi. Muat ulang laporan.');
+  return loadReport(reportId, actor);
 }
 
 export async function updateWorkReportTeam(reportId: string, teamMembers: TeamMemberEntry[]): Promise<WorkReport> {
-  const role = useAuthStore.getState().user?.role;
-  if (role !== 'ADMIN' && role !== 'SUPERADMIN') throw new Error('Perubahan anggota tim hanya dapat dilakukan oleh Admin.');
-  const { data, error } = await supabase
-    .from('work_reports')
+  const actor = await getActor();
+  if (!['ADMIN', 'SUPERADMIN', 'MASTER_SUPER_ADMIN'].includes(actor.user.role)) throw new Error('Perubahan anggota tim hanya dapat dilakukan oleh Admin.');
+  await loadReport(reportId, actor);
+  actor.ensureActor();
+  const { data, error } = await actor.client.from('work_reports')
     .update({ team_members: teamMembers, updated_at: new Date().toISOString() })
-    .eq('id', reportId).select('id').maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!data) throw new Error('Tim belum tersimpan. Periksa akses tugas.');
-  return fetchWorkReport(reportId);
+    .eq('id', reportId).eq('company_id', actor.companyId).select('id').maybeSingle();
+  actor.ensureActor();
+  if (error || data?.id !== reportId) throw new Error(error?.message || 'Tim belum tersimpan. Periksa akses tugas.');
+  return loadReport(reportId, actor);
 }
 
 export type { TreatmentRecord };
 
 export async function reportFieldIssueToDb(reportId: string, issueType: string, note: string): Promise<void> {
-  if (!reportId) return;
-  const cleanNote = note.trim() || 'Membutuhkan tindak lanjut koordinasi Admin/Supervisor.';
-  await supabase.from('risk_events').insert({
-    work_report_id: reportId,
-    event_type: 'FIELD_ISSUE_ESCALATION',
-    points: 40,
-    severity: 'HIGH',
-    title: `Kendala Lapangan: ${issueType}`,
-    description: cleanNote,
-    expected_value: 'Operasional Normal',
-    actual_value: issueType,
+  if (!reportId || !issueType.trim()) throw new Error('Laporan dan jenis kendala wajib diisi.');
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('Hubungkan internet sebelum melaporkan kendala lapangan.');
+  const actor = await getActor();
+  if (actor.user.role !== 'TEKNISI_LAPANGAN') throw new Error('Hanya teknisi yang dapat melaporkan kendala lapangan.');
+  const current = await loadReport(reportId, actor);
+  if (!['READY', 'WORKING', 'FLAGGED'].includes(current.status)) throw new Error('Kendala tidak dapat dilaporkan pada status saat ini.');
+  actor.ensureActor();
+  const { data, error } = await actor.client.rpc('fieldwork_report_field_issue', {
+    p_report_id: reportId,
+    p_issue_type: issueType.trim(),
+    p_note: note.trim() || 'Membutuhkan tindak lanjut koordinasi Admin/Supervisor.',
   });
-  await supabase
-    .from('work_reports')
-    .update({
-      status: 'FLAGGED',
-      risk_score: 40,
-      risk_level: 'REVIEW',
-      notes: `[KENDALA LAPANGAN: ${issueType}] ${cleanNote}`,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', reportId);
+  actor.ensureActor();
+  if (error || data !== reportId) throw new Error(error?.message || 'Kendala belum terkonfirmasi. Muat ulang laporan.');
+  const updated = await loadReport(reportId, actor);
+  if (updated.status !== 'FLAGGED' || !updated.riskEvents.some(e => e.eventType === 'FIELD_ISSUE_ESCALATION')) {
+    throw new Error('Status kendala belum terkonfirmasi. Muat ulang laporan.');
+  }
 }

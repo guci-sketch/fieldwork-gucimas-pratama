@@ -47,7 +47,7 @@ import {
 } from './workHistoryUtils';
 import { HistoryDateRangePicker } from './HistoryDateRangePicker';
 import { formatDateRangeSummary } from './dateRangePickerUtils';
-import { isValidCoordinate, loadWorkPointLocation } from './workPointLocationUtils';
+import { isValidCoordinate } from './workPointLocationUtils';
 
 interface WorkHistoryPanelProps {
   completedJobs: WorkReport[];
@@ -529,8 +529,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                             const isTermite = isTermiteService(rep.serviceType);
                             const completedTime = formatTimeWib(rep.checkOutAt || rep.createdAt);
                             const hasGpsTag =
-                              Boolean(loadWorkPointLocation(rep.id)) ||
-                              isValidCoordinate(rep.checkInLatitude, rep.checkInLongitude);
+                                                            isValidCoordinate(rep.checkInLatitude, rep.checkInLongitude);
                             const statusMeta = getHistoryStatusMeta(rep.status);
 
                             return (

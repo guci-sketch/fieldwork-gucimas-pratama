@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { query } from '../../db/pool.js';
 import { asyncHandler, HttpError } from '../../utils/asyncHandler.js';
-import { requireAuth, withTenant, isAdminRole } from '../../middleware/auth.js';
+import { requireAuth, withTenant } from '../../middleware/auth.js';
+import { assertOwnerOrAdmin } from '../workReports/reportMapper.js';
 import { readPhoto } from './storage.js';
 import { uuidParam } from '../../utils/validate.js';
 
@@ -19,16 +20,16 @@ photoRouter.get(
   '/:id/file',
   asyncHandler(async (req, res) => {
     const rows = await query(
-      `select dp.storage_path, dp.purged_at, wr.executor_id from documentation_photos dp
+      `select dp.storage_path, dp.purged_at, wr.executor_id, wr.team_members, u.role as executor_role, u.is_active as executor_is_active from documentation_photos dp
        join work_reports wr on wr.id = dp.work_report_id
+       join projects p on p.id = wr.project_id and p.company_id = wr.company_id
+       left join users u on u.id = wr.executor_id and u.company_id = wr.company_id
        where dp.id = $1 and wr.company_id = $2`,
       [req.params.id, req.user!.companyId]
     );
     const photo = rows[0];
     if (!photo) throw new HttpError(404, 'Foto tidak ditemukan.');
-    if (!isAdminRole(req.user!.role) && photo.executor_id !== req.user!.id) {
-      throw new HttpError(403, 'Anda tidak memiliki akses ke foto ini.');
-    }
+    assertOwnerOrAdmin(req.user!, photo);
     if (photo.purged_at) {
       // 410 Gone: the record still exists (see /admin/photos/purge) — only
       // the file was removed by the retention job. Distinct from 404 so the
@@ -36,11 +37,17 @@ photoRouter.get(
       throw new HttpError(410, 'File foto ini telah dihapus sesuai kebijakan retensi penyimpanan.');
     }
 
-    const buffer = await readPhoto(photo.storage_path);
-    res.setHeader('Content-Type', 'image/jpeg');
+    const encoded = typeof photo.storage_path === 'string'
+      ? /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(photo.storage_path)
+      : null;
+    if (!encoded && (!photo.storage_path || photo.storage_path.startsWith('data:'))) {
+      throw new HttpError(410, 'Format atau isi foto tidak tersedia.');
+    }
+    const buffer = encoded ? Buffer.from(encoded[2], 'base64') : await readPhoto(photo.storage_path);
+    res.setHeader('Content-Type', encoded ? encoded[1] : 'image/jpeg');
     // Cegah browser menebak tipe konten dari byte (file diunggah pengguna).
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.send(buffer);
   })
 );

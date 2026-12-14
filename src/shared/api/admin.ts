@@ -4,6 +4,7 @@ import { useAuthStore } from '@/app/store/authStore';
 import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
 import { fetchWorkReport } from './workReports';
 import { ApiError } from './client';
+import { fetchReportPageRows, isReviewableStatus, reportCheckInTimeMatches, reportDateBounds, reportStatusesForFilter } from './adminReportFilters';
 import {
   aggregateOperationalSummaryFromRows,
   DEFAULT_SUMMARY_WINDOW_DAYS,
@@ -77,51 +78,70 @@ export async function fetchAdminReports(filters: Partial<ReportFilters>): Promis
   page: number;
   totalPages: number;
 }> {
-  await syncCompanyProjectsAndReports();
   const companyId = getTargetCompanyId();
+  const userId = useAuthStore.getState().user?.uid;
+  if (!companyId || !userId) throw new ApiError(403, 'Perusahaan aktif belum tersedia.');
+  await syncCompanyProjectsAndReports();
+  if (getTargetCompanyId() !== companyId || useAuthStore.getState().user?.uid !== userId)
+    throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
   const page = Math.max(1, filters.page ?? 1);
   const limit = Math.max(1, filters.limit ?? 20);
 
-  let q = supabase
-    .from('work_reports')
-    .select(
-      `
-      id,
-      status,
-      check_in_at,
-      check_out_at,
-      duration_seconds,
-      risk_score,
-      risk_level,
-      check_in_valid,
-      check_out_valid,
-      check_in_distance,
-      check_out_distance,
-      created_at,
-      executor_id,
-      project_id,
-      projects(id, project_name, client_name, address, service_type, focus_target, target_focus),
-      users!work_reports_executor_id_fkey(id, name),
-      treatment_records(application_method, chemical_name, dosage)
-    `
-    )
-    .order('created_at', { ascending: false });
+  const makeQuery = () => {
+    let q = supabase
+      .from('work_reports')
+      .select(
+        `
+        id,
+        status,
+        check_in_at,
+        check_out_at,
+        duration_seconds,
+        risk_score,
+        risk_level,
+        check_in_valid,
+        check_out_valid,
+        check_in_distance,
+        check_out_distance,
+        created_at,
+        executor_id,
+        project_id,
+        projects(id, project_name, client_name, address, service_type, focus_target, target_focus),
+        users!work_reports_executor_id_fkey(id, name),
+        treatment_records(application_method, chemical_name, dosage)
+      `, { count: 'exact' }
+      )
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
 
-  if (companyId) q = q.eq('company_id', companyId);
-  if (filters.executorId && filters.executorId !== 'ALL') q = q.eq('executor_id', filters.executorId);
-  if (filters.projectId && filters.projectId !== 'ALL') q = q.eq('project_id', filters.projectId);
-  if (filters.riskLevel && filters.riskLevel !== 'ALL') q = q.eq('risk_level', filters.riskLevel);
-  if (filters.status && filters.status !== 'ALL') q = q.eq('status', filters.status);
-  if (filters.startDate) q = q.gte('created_at', `${filters.startDate}T00:00:00Z`);
-  if (filters.endDate) q = q.lte('created_at', `${filters.endDate}T23:59:59Z`);
+    q = q.eq('company_id', companyId);
+    if (filters.executorId && filters.executorId !== 'ALL') q = q.eq('executor_id', filters.executorId);
+    if (filters.projectId && filters.projectId !== 'ALL') q = q.eq('project_id', filters.projectId);
+    if (filters.riskLevel && filters.riskLevel !== 'ALL') q = q.eq('risk_level', filters.riskLevel);
+    const statuses = reportStatusesForFilter(filters.status);
+    if (statuses) q = q.in('status', statuses);
+    const dates = reportDateBounds(filters.startDate, filters.endDate);
+    if (dates.from) q = q.gte('created_at', dates.from);
+    if (dates.before) q = q.lt('created_at', dates.before);
 
-  const { data, error } = await q;
-  if (error) {
-    throw toHumanReadableApiError(
-      error,
-      'Daftar laporan lapangan belum dapat dimuat. Periksa koneksi Anda lalu coba lagi.'
-    );
-  }
+    return q;
+  };
+
+  // Paginate on the server for status drill-downs. If a local-search/service
+  // filter is active, fetch every matching database page before filtering.
+  const localFiltering = Boolean(filters.search?.trim() || filters.timeStart || filters.timeEnd ||
+    (filters.serviceType && filters.serviceType !== 'ALL'));
+  const { rows: data, totalCount: exactCount } = await fetchReportPageRows(async (from, to) => {
+    const { data: rows, error, count } = await makeQuery().range(from, to);
+    if (error) {
+      throw toHumanReadableApiError(error,
+        'Daftar laporan lapangan belum dapat dimuat. Periksa koneksi Anda lalu coba lagi.');
+    }
+    if (count == null) throw new ApiError(500, 'Jumlah laporan belum dapat dipastikan.');
+    if (getTargetCompanyId() !== companyId || useAuthStore.getState().user?.uid !== userId)
+      throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
+    return { rows: rows ?? [], totalCount: count };
+  }, { page, limit, localFiltering });
 
   let items: WorkReportListItem[] = (data || []).map((row: any) => {
     const p = row.projects || {};
@@ -177,9 +197,13 @@ export async function fetchAdminReports(filters: Partial<ReportFilters>): Promis
     );
   }
 
-  const totalCount = items.length;
+  if (filters.timeStart || filters.timeEnd) {
+    items = items.filter(item => reportCheckInTimeMatches(item.checkInAt, filters.timeStart, filters.timeEnd));
+  }
+
+  const totalCount = localFiltering ? items.length : exactCount;
   const totalPages = Math.max(1, Math.ceil(totalCount / limit));
-  const paged = items.slice((page - 1) * limit, page * limit);
+  const paged = localFiltering ? items.slice((page - 1) * limit, page * limit) : items;
 
   return {
     reports: paged,
@@ -190,8 +214,26 @@ export async function fetchAdminReports(filters: Partial<ReportFilters>): Promis
   };
 }
 
+async function requireAdminReportScope(id: string): Promise<{ status: string; isCurrent: () => boolean }> {
+  const companyId = getTargetCompanyId();
+  const user = useAuthStore.getState().user;
+  if (!companyId || !user || !['ADMIN', 'SUPERADMIN', 'MASTER_SUPER_ADMIN'].includes(user.role)) {
+    throw new ApiError(403, 'Akses laporan admin tidak tersedia.');
+  }
+  const isCurrent = () => getTargetCompanyId() === companyId &&
+    useAuthStore.getState().user?.uid === user.uid;
+  const { data, error } = await supabase.from('work_reports').select('id,status')
+    .eq('company_id', companyId).eq('id', id).maybeSingle();
+  if (error) throw toHumanReadableApiError(error, 'Detail laporan belum dapat dimuat.');
+  if (!data || !isCurrent()) throw new ApiError(403, 'Laporan tidak tersedia di perusahaan aktif.');
+  return { status: data.status, isCurrent };
+}
+
 export async function fetchAdminReportDetail(id: string): Promise<WorkReport> {
-  return fetchWorkReport(id);
+  const scope = await requireAdminReportScope(id);
+  const report = await fetchWorkReport(id);
+  if (!scope.isCurrent() || report.id !== id) throw new ApiError(403, 'Identitas laporan atau sesi telah berubah.');
+  return report;
 }
 
 /**
@@ -382,13 +424,18 @@ export async function resetRiskConfig(): Promise<RiskConfig> {
 }
 
 export async function reviewReport(id: string, notes: string): Promise<WorkReport> {
+  const scope = await requireAdminReportScope(id);
+  if (!isReviewableStatus(scope.status) || !notes.trim())
+    throw new ApiError(400, 'Hanya laporan selesai atau perlu ditinjau yang dapat diverifikasi dengan catatan.');
+  if (!scope.isCurrent()) throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
   const { error } = await supabase.rpc('process_status_approval', {
     p_report_id: id,
     p_status: 'REVIEWED',
     p_notes: notes,
   });
-  if (error) throw new Error(error.message);
-  return fetchWorkReport(id);
+  if (error) throw toHumanReadableApiError(error, 'Verifikasi laporan gagal disimpan.');
+  if (!scope.isCurrent()) throw new ApiError(403, 'Sesi telah berubah. Muat ulang laporan untuk melihat hasil verifikasi.');
+  return fetchAdminReportDetail(id);
 }
 
 export async function downloadReportsCsv(filters: Partial<ReportFilters>): Promise<void> {

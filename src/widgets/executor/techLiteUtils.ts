@@ -157,14 +157,6 @@ export function getTechnicianTeamList(
   return [{ name: report.executorName || 'Teknisi Lapangan', role: 'Teknisi Pelaksana' }];
 }
 
-export function getTechSigStorageKey(reportId: string): string {
-  return `fw_tech_sig_${reportId}`;
-}
-
-export function getTechSigTimeStorageKey(reportId: string): string {
-  return `fw_tech_sig_at_${reportId}`;
-}
-
 /** Show today's ready work first; keep older unfinished work in its date bucket. */
 export function selectHomeSchedule<T extends { id: string; status: string; scheduledStartTime?: string | null }>(
   reports: T[], getDate: (report: T) => string | null | undefined, referenceDate: Date = new Date(),

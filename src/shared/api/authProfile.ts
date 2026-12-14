@@ -1,19 +1,18 @@
 import type { AppUser } from '@/entities/types';
 import { supabase } from '@/shared/lib/supabase';
-import { mapDbRole, USER_PROFILE_COLUMNS } from '@/shared/lib/roles';
+import { isUserRole, USER_PROFILE_COLUMNS } from '@/shared/lib/roles';
 import {
     acceptInvite,
     completeInviteRegistration,
     readPendingInvite,
     clearPendingInvite,
-    repairPendingInviteUser,
 } from '@/shared/api/inviteService';
 
 /** Status perusahaan yang boleh memakai aplikasi. TRIAL ikut diizinkan — masa percobaan memang untuk dipakai. */
 const ALLOWED_COMPANY_STATUS = ['ACTIVE', 'TRIAL'];
 
 /** `user` terisi bila sukses; bila gagal `user` null dan `message` berisi alasan yang aman ditampilkan. */
-export interface ProfileResult { user: AppUser | null; message: string | null }
+export interface ProfileResult { user: AppUser | null; message: string | null; retryable?: boolean }
 
 /**
  * Memuat profil pengguna + memvalidasi akun & langganan perusahaan.
@@ -23,9 +22,11 @@ export interface ProfileResult { user: AppUser | null; message: string | null }
 export async function fetchAppUser(uid: string): Promise<ProfileResult> {
     let { data: u, error } = await supabase.from('users').select(USER_PROFILE_COLUMNS).eq('id', uid).maybeSingle();
     if (!error && !u) {
-        const pending = readPendingInvite();
+        const storedPending = readPendingInvite();
         const { data: authUserRes } = await supabase.auth.getUser();
         const authUser = authUserRes?.user;
+        if (authUser?.id !== uid) return { user: null, message: 'Sesi akun berubah. Silakan masuk kembali.', retryable: true };
+        const pending = storedPending?.email?.trim().toLowerCase() === authUser.email?.trim().toLowerCase() ? storedPending : null;
         const meta = (authUser?.user_metadata || {}) as Record<string, any>;
         const tokenFromMetaOrPending = pending?.token || meta.invite_token || '';
         const nameFromMetaOrPending = pending?.name || meta.full_name || meta.name || authUser?.email?.split('@')[0] || 'User';
@@ -55,23 +56,20 @@ export async function fetchAppUser(uid: string): Promise<ProfileResult> {
                     return { user: null, message: e instanceof Error ? e.message : 'Undangan tidak dapat diselesaikan.' };
                 }
             }
-        } else if (emailFromAuth) {
-            // Coba auto-repair jika user mendaftar dengan undangan sebelumnya tetapi localStorage sudah bersih
-            const repaired = await repairPendingInviteUser(emailFromAuth);
-            if (repaired) {
-                ({ data: u, error } = await supabase.from('users').select(USER_PROFILE_COLUMNS).eq('id', uid).maybeSingle());
-            }
         }
     }
-    if (error || !u) return { user: null, message: 'Data akun tidak ditemukan di sistem. Pastikan Anda mendaftar melalui tautan undangan resmi.' };
+    if (error) return { user: null, message: 'Profil akun belum dapat dimuat. Periksa koneksi lalu coba lagi.', retryable: true };
+    if (!u) return { user: null, message: 'Data akun tidak ditemukan di sistem. Pastikan Anda mendaftar melalui tautan undangan resmi.' };
     if (!u.is_active) return { user: null, message: 'Akun Anda sedang ditangguhkan (suspended). Hubungi administrator.' };
 
-    const role = mapDbRole(u.role);
+    if (!isUserRole(u.role)) return { user: null, message: "Role akun tidak didukung." };
+    const role = u.role;
     if (role !== 'MASTER_SUPER_ADMIN') {
         if (!u.company_id) {
             return { user: null, message: 'Akun belum terhubung ke perusahaan mana pun.' };
         }
-        const { data: company } = await supabase.from('companies').select('status').eq('id', u.company_id).maybeSingle();
+        const { data: company, error: companyError } = await supabase.from('companies').select('status').eq('id', u.company_id).maybeSingle();
+        if (companyError) return { user: null, message: 'Status perusahaan belum dapat dimuat. Periksa koneksi lalu coba lagi.', retryable: true };
         if (!company || !ALLOWED_COMPANY_STATUS.includes(company.status)) {
             return { user: null, message: 'Langganan perusahaan Anda sedang ditangguhkan (suspended) atau berakhir.' };
         }

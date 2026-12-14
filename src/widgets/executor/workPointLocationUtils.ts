@@ -25,10 +25,6 @@ export interface ReportLocationLike {
   projectLongitude?: number | null;
 }
 
-export function getWorkPointStorageKey(reportId: string): string {
-  return `gep_workpoint_coords_${reportId}`;
-}
-
 /**
  * Validates geographic coordinates and rejects uninitialized (0, 0) sentinels.
  */
@@ -75,25 +71,6 @@ export function parseWorkPointLocation(raw: string | null): WorkPointLocation | 
   }
 }
 
-export function saveWorkPointLocation(reportId: string, location: WorkPointLocation): boolean {
-  if (!reportId || !isValidCoordinate(location.latitude, location.longitude)) return false;
-  try {
-    localStorage.setItem(getWorkPointStorageKey(reportId), JSON.stringify(location));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function loadWorkPointLocation(reportId: string): WorkPointLocation | null {
-  if (!reportId) return null;
-  try {
-    return parseWorkPointLocation(localStorage.getItem(getWorkPointStorageKey(reportId)));
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Resolves the highest-priority coordinate to display on the report summary mini-map:
  * 1) Technician's explicitly saved work-point GPS coordinate
@@ -122,7 +99,7 @@ export function resolveReportDisplayLocation(
     return {
       ...savedWorkPoint,
       source: 'MANUAL_GPS',
-      label: 'Titik Pengerjaan (GPS Tersimpan)',
+      label: 'Titik Pengerjaan (Pratinjau GPS Lokal)',
       distanceToProjectMeters,
       projectTarget,
     };

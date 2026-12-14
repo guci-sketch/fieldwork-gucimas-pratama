@@ -1,36 +1,16 @@
-# Guci-App Fieldwork — 2-Role Edition (Admin & Teknisi Lapangan)
+# Fieldwork Guci Emas Pratama — Skripsi (2-role)
+Aplikasi validasi geolocation Haversine dan laporan pekerjaan digital untuk `ADMIN` dan `TEKNISI_LAPANGAN`. ERP dan portal DIPMS bukan bagian dari release ini.
 
-Sistem manajemen operasional lapangan B2B **PT Guci Emas Pratama** yang difokuskan secara presisi pada **2 Peran Utama (`ADMIN` & `TEKNISI_LAPANGAN`)**, **Validasi Geolocation Haversine**, dan **Digital Report (`Laporan Hasil Pekerjaan`)**.
+## Menjalankan kandidat RUN-K
+1. Gunakan database Supabase **dummy/staging** yang benar, bukan database operasional. Kedua repo memakai schema yang sama; perubahan policy perlu regresi ERP.
+2. Ikuti preflight, SQL preview (rollback/fixture test) dan panduan RUN-K yang menyertai paket. Stage G harus sudah terpasang. Jangan menjalankan ulang setup database penuh maupun seed historis.
+3. Salin `.env.example` menjadi `.env.local`, lalu isi Supabase URL dan key **anon/publishable**. Untuk backend Express lihat environment yang digunakan `backend-src/lib` dan `backend-src/server.ts`; jangan menaruh service-role key di VITE_.
+4. Jalankan `npm ci`, `npm run lint`, `npm run test:thesis`, `npm run build`, kemudian `npm run dev` atau deploy ke staging Vercel.
+5. Login normal. One-click demo hanya opsional untuk database disposable dan akun dummy: `VITE_FIELDWORK_DEMO_LOGIN=true` dengan 4 variable demo dari contoh. Semua nilai VITE_ publik di bundle; jangan gunakan kredensial produksi; nonaktifkan dan rotasi akun demo sebelum go-live.
 
-## Fitur Utama
-
-1. **Pemisahan Tegas 2 Peran (`ADMIN` & `TEKNISI_LAPANGAN`)**
-   - **Teknisi Lapangan (`TEKNISI_LAPANGAN`)**: Mobile-first PWA dengan **Floating Bottom Pill** (`Beranda`, `Tugas`, `Riwayat`, `Profil`), pemisahan tugas otomatis berdasarkan tanggal (`Kemarin`, `Hari Ini`, `Besok`, `Arsip < Kemarin`) + Filter Tanggal, alur 6 langkah eksekusi lapangan, presensi GPS Haversine, dokumentasi foto ber-watermark, tanda tangan & **Evaluasi PIC Rahasia (Strict Blind Evaluation)**, pratinjau PDF Laporan Hasil Pekerjaan (LHP), dan pengiriman salinan via WhatsApp.
-   - **Admin Operasional (`ADMIN`)**: Desktop & tablet Operation Center dengan pemantauan antrean kendala lapangan (`Perlu Tindakan`), peta interaktif **Geolocation Haversine & Live Map**, tabel **Verifikasi Digital Report (LHP)**, dekripsi **Evaluasi Rahasia PIC**, pengelolaan titik geofence pelanggan, dan aturan skor risiko Haversine.
-
-2. **100% Terikat ke Database (Tanpa Fitur Palsu)**
-   - Seluruh data proyek (`public.projects`), laporan kerja (`public.work_reports`), foto bukti (`public.documentation_photos`), catatan treatment (`public.treatment_records`), eskalasi kendala lapangan (`public.risk_events`), dan telemetri GPS (`public.user_locations`) terhubung langsung ke lapisan database Supabase disertai **Hydrated Realistic Seed PT Guci Emas Pratama**.
-   - Fitur non-database seperti pembersihan cache foto statis telah dihapus dan digantikan oleh sinkronisasi database riil.
-
-3. **Dukungan Penuh Mode Terang & Mode Gelap (`Light` / `Dark` Theme)**
-   - Token warna terstandarisasi (`#1A5C38` brand green di mode terang dan `#4B9B70` di mode gelap, permukaan `#101613` / `#1A211D` / `#222C26`, teks `#F0F4F1`) bekerja konsisten di seluruh layar Login, Teknisi Lapangan, Floating Bottom Pill, Modal, dan Dashboard Admin.
-
-## Cara Menjalankan di Lokal & Deploy ke GitHub / Vercel
-
-### 1. Instalasi & Menjalankan Lokal
-```bash
-npm install
-cp .env.example .env
-npm run dev
-```
-> **Catatan**: Sebelum Anda mengisi kredensial Supabase di `.env`, aplikasi dapat langsung dijalankan dan diuji menggunakan **Akun Akses Cepat 1-Klik PT Guci Emas Pratama** (`admin@gucimaspratama.co.id` dan `teknisi@gucimaspratama.co.id`, kata sandi: `GuciEmas123!`) dengan data realistis yang telah terdistribusi di tab **Hari Ini (3 tugas)**, **Besok (2 tugas)**, **Kemarin (2 tugas)**, dan **Arsip (2 tugas)**.
-
-### 2. Setup Database Supabase (Opsional untuk Produksi)
-1. Buka **Supabase Dashboard → SQL Editor**.
-2. Jalankan isi file `supabase/guci_emas_2role_database_setup.sql`.
-3. Masukkan `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` ke dalam file `.env` (atau Environment Variables di Vercel / Netlify).
-
-### 3. Build Produksi
-```bash
-npm run build
-```
+## Batasan dan verifikasi
+- Presensi dan bukti remote memerlukan koneksi aktif dan SQL RPC RUN-K. Draft lokal tidak boleh direplay sebagai presensi.
+- Jarak melebihi radius dapat disubmit dan wajib tinjauan Admin. Pin sementara pada laporan bukan verifikasi lokasi independen.
+- GPS dan kamera browser tidak dapat menjamin keaslian perangkat/sumber gambar. Tinjauan Admin tetap diperlukan; PIC di perangkat teknisi tidak menjamin privasi teknis penuh.
+- Tes lokal bukan bukti RLS, UAT/SUS atau blackbox di perangkat fisik. Jalankan uji negatif/positif dan regresi kedua repo pada database dummy sebelum rilis.
+- Dokumen/setup/migrasi historis di repo adalah arsip; tidak boleh dijalankan ulang tanpa memeriksa baseline. Lihat laporan RUN-K untuk status aktual.

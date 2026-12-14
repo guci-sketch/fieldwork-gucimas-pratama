@@ -1,61 +1,60 @@
-import test from 'node:test'
-import assert from 'node:assert/strict'
-import { OfflineQueueManager, OfflineQueueItem } from '../src/shared/utils/offlineQueue.ts'
-import { generateWatermarkedPhoto, WatermarkPayload } from '../src/shared/utils/watermark.ts'
+/**
+ * RUN-K replacement for obsolete OfflineQueueManager / fabricated camera helper tests.
+ * Verify actual runtime APIs against the online-only evidence requirement.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { enqueue, enqueueGps, syncQueue, getQueueLength } from '../src/shared/utils/offlineQueue.ts';
+import { formatWIBDate, canvasToJpegBlob, applyWatermarkToCanvas } from '../src/shared/utils/watermark.ts';
+import type { WatermarkPayload } from '../src/shared/utils/watermark.ts';
 
-test('Offline Queue Manager: Enqueue presensi dan audit panjang antrean', () => {
-  const qManager = new OfflineQueueManager()
-  assert.equal(qManager.getQueueLength(), 0)
-
-  const item1 = qManager.enqueue('CHECK_IN', {
-    projectId: 'p1',
-    distanceMeters: 45,
-    isInside: true
-  })
-
-  assert.equal(item1.action, 'CHECK_IN')
-  assert.equal(item1.status, 'PENDING')
-  assert.equal(qManager.getQueueLength(), 1)
-
-  const item2 = qManager.enqueue('SUBMIT_BAP', {
-    projectId: 'p1',
-    chemicalUsed: 'Premise 200 SL'
-  })
-
-  assert.equal(qManager.getQueueLength(), 2)
-  assert.equal(qManager.getPendingItems().length, 2)
-})
-
-test('Offline Queue Manager: Siklus Sinkronisasi Otomatis (Sync & Purge)', async () => {
-  const qManager = new OfflineQueueManager()
-  qManager.enqueue('CHECK_IN', { test: true })
-  qManager.enqueue('SUBMIT_BAP', { test: true })
-
-  // Simulasi sender berhasil
-  const mockSender = async (_item: OfflineQueueItem) => true
-  const syncResult = await qManager.syncAll(mockSender)
-
-  assert.equal(syncResult.syncedCount, 2)
-  assert.equal(syncResult.failedCount, 0)
-  assert.equal(qManager.getPendingItems().length, 0)
-
-  qManager.purgeSynced()
-  assert.equal(qManager.getQueueLength(), 0)
-})
-
-test('Watermark Photo Generator: Menghasilkan gambar bertanda geografis dan timestamp', () => {
-  const payload: WatermarkPayload = {
-    projectName: 'Bintaro Jaya Xchange Mall',
-    clientName: 'PT Jaya Real Property, Tbk',
-    latitude: -6.284200,
-    longitude: 106.728500,
-    timestamp: '14:35:10'
+test('Offline attendance/photo/GPS are rejected; reconnect does not fabricate sync success', async () => {
+  const ev = { photoBlob: new Blob(['sample']), latitude: -6.2842, longitude: 106.7285, accuracy: 5 };
+  for (const action of ['CHECK_IN','PROGRESS','CHECK_OUT'] as const) {
+    await assert.rejects(enqueue(action, 'test-report', ev), /memerlukan internet/);
   }
+  await assert.rejects(enqueueGps(ev.latitude, ev.longitude, ev.accuracy), /memerlukan internet/);
+  assert.equal(await getQueueLength(), 0);
+  const result = await syncQueue();
+  assert.equal(result.synced, 0);
+  assert.equal(result.dropped, 0);
+  assert.equal(result.failed, true);
+});
 
-  const result = generateWatermarkedPhoto(payload)
-  assert.ok(result.length > 0, 'Gambar watermark harus memiliki panjang byte valid')
-  assert.ok(
-    result.startsWith('data:image/'),
-    'Format dataUrl harus berupa gambar data URL'
-  )
-})
+test('Camera watermark uses fixed WIB timestamp and identifies provisional pin for review', () => {
+  const timestamp = new Date('2026-12-13T18:30:20Z');
+  assert.deepEqual(formatWIBDate(timestamp), { dateStr: '14 DES 2026', timeStr: '01:30:20 WIB' });
+  const labels: string[] = [];
+  const ctx = {
+    drawImage: () => {},
+    fillRect: () => {},
+    strokeRect: () => {},
+    fillText: (label: string) => labels.push(label),
+  };
+  const canvas = { width: 0, height: 0, getContext: () => ctx };
+  const oldDoc = globalThis.document;
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    createElement: () => canvas,
+  }});
+  try {
+    const payload: WatermarkPayload = {
+      projectName: 'Fixture project', executorName: 'Fixture technician', photoType: 'CHECK_IN',
+      latitude: -6.2842, longitude: 106.7285, accuracy: 5, timestamp,
+      isWithinRadius: false, distanceMeters: null, provisionalPin: true,
+    };
+    const output = applyWatermarkToCanvas({ width: 1600, height: 1200 } as HTMLCanvasElement, payload);
+    assert.equal(output.width, 800);
+    assert.equal(output.height, 600);
+    assert.ok(labels.some(l => l.includes('14 DES 2026') && l.includes('01:30:20 WIB')));
+    assert.ok(labels.some(l => l.includes('PIN SEMENTARA') && l.includes('TINJAUAN')));
+    assert.ok(labels.some(l => l.includes('-6.284200, 106.728500')));
+    assert.doesNotMatch(labels.join(' '), /DALAM RADIUS/);
+  } finally {
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: oldDoc });
+  }
+});
+
+test('Failed JPEG encoding yields an error, never a fabricated image', async () => {
+  const emptyCanvas = { toBlob: (cb: (blob: Blob | null) => void) => cb(null) } as HTMLCanvasElement;
+  await assert.rejects(canvasToJpegBlob(emptyCanvas), /Gagal memproses foto/);
+});

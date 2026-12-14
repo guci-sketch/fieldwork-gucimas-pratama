@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { fetchDashboardReportData } from './dashboardReportData';
 import type { supabase } from '@/shared/lib/supabase';
 
-test('dashboard counts the whole selected company independently of page, with zero counts', async () => {
-  const rows = Array.from({ length: 35 }, (_, i) => ({
-    id: `a${i}`, company_id: 'a', status: i < 30 ? 'READY' : 'COMPLETED', risk_score: 0,
+for (const finishedStatuses of [['COMPLETED','REVIEWED'], ['COMPLETED'], ['REVIEWED'], []]) {
+test(`dashboard counts selected company independently of page: ${finishedStatuses.join('+') || 'no finished reports'}`, async () => {
+  const rows = Array.from({ length: 30 + (finishedStatuses.length ? 5 : 0) }, (_, i) => ({
+    id: `a${i}`, company_id: 'a', status: i < 30 ? 'READY' : finishedStatuses[(i-30) % finishedStatuses.length], risk_score: 0,
     created_at: `2026-12-${String((i % 28) + 1).padStart(2, '0')}T00:00:00Z`,
     projects: { id: 'p', project_name: `Task ${i}` }, users: { id: 'u', name: 'Tech' },
   })).concat([{ id: 'other', company_id: 'b', status: 'WORKING', risk_score: 80,
@@ -31,13 +32,15 @@ test('dashboard counts the whole selected company independently of page, with ze
   }};
   const data = await fetchDashboardReportData('a', fakeClient as unknown as typeof supabase);
   assert.equal(data.ready, 30);
-  assert.equal(data.completed, 5);
+  assert.equal(data.completed, finishedStatuses.length ? 5 : 0);
   assert.equal(data.working, 0);
   assert.equal(data.flagged, 0);
   assert.equal(data.recent.length, 7);
   assert.deepEqual(data.priority, []);
   assert.ok(data.recent.every(r => r.id !== 'other'));
 });
+
+}
 
 test('dashboard refuses an empty tenant', async () => {
   await assert.rejects(() => fetchDashboardReportData('', {} as typeof supabase), /Perusahaan aktif/);

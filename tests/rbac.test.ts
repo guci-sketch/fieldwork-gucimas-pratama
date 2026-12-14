@@ -1,54 +1,46 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  hasPermission,
-  getPermissionsForRole,
-  UserRole
-} from '../src/shared/utils/rbacEngine.ts'
+import { readFileSync } from 'node:fs'
+import { ADMIN_ROLES, FIELD_ROLES } from '../backend-src/types.ts'
+import { DB_ROLES, isUserRole, isAdminOrAbove, isMasterSuperAdmin, isDirectorUser } from '../src/shared/lib/roles.ts'
+import { isAssignedTechnician } from '../src/shared/utils/taskAccess.ts'
 
-test('RBAC: Teknisi Lapangan hanya memiliki izin eksekusi operasional', () => {
-  const role: UserRole = 'TEKNISI_LAPANGAN'
-
-  // Harus diizinkan
-  assert.equal(hasPermission(role, 'PRESENCE_GEOFENCE'), true)
-  assert.equal(hasPermission(role, 'WATERMARK_CAMERA'), true)
-  assert.equal(hasPermission(role, 'CHEMICAL_AUDIT'), true)
-  assert.equal(hasPermission(role, 'BAP_SIGNATURE'), true)
-
-  // Harus dilarang (Terkunci)
-  assert.equal(hasPermission(role, 'QUOTATION_DRAFT'), false)
-  assert.equal(hasPermission(role, 'QUOTATION_APPROVE'), false)
-  assert.equal(hasPermission(role, 'CHEMICAL_STOCK_MANAGE'), false)
-  assert.equal(hasPermission(role, 'CMS_ANALYTICS_VIEW'), false)
+// Former rbacEngine permission identifiers are absent; the current app uses
+// route roles and RLS. This suite verifies local gates, not live RLS.
+test('Thesis API role sets separate administrator and field technician', () => {
+  assert.ok(ADMIN_ROLES.includes('ADMIN'))
+  assert.ok(!ADMIN_ROLES.includes('TEKNISI_LAPANGAN'))
+  assert.deepEqual(FIELD_ROLES,['TEKNISI_LAPANGAN'])
+  for (const role of ['MARKETING','INVENTORY','MASTER_SUPER_ADMIN'] as const) assert.ok(!ADMIN_ROLES.includes(role))
+  assert.equal(isAdminOrAbove('ADMIN'),true)
+  assert.equal(isAdminOrAbove('TEKNISI_LAPANGAN'),false)
 })
 
-test('RBAC: Marketing memiliki akses Quotation tetapi dilarang mutasi stok & presensi', () => {
-  const role: UserRole = 'MARKETING'
-
-  assert.equal(hasPermission(role, 'QUOTATION_DRAFT'), true)
-  assert.equal(hasPermission(role, 'CMS_ANALYTICS_VIEW'), true)
-
-  assert.equal(hasPermission(role, 'PRESENCE_GEOFENCE'), false)
-  assert.equal(hasPermission(role, 'CHEMICAL_STOCK_MANAGE'), false)
-  assert.equal(hasPermission(role, 'QUOTATION_APPROVE'), false)
+test('Shared database role enumeration preserves owner boundaries and no obsolete SUPERVISOR', () => {
+  for (const role of DB_ROLES) assert.equal(isUserRole(role),true)
+  assert.equal(isUserRole('SUPERVISOR'),false)
+  assert.equal(isUserRole(undefined),false)
+  assert.equal(isMasterSuperAdmin('MASTER_SUPER_ADMIN'),true)
+  assert.equal(isMasterSuperAdmin('SUPERADMIN'),false)
+  assert.equal(isDirectorUser({role:'ADMIN',email:'director@example.test'}),false)
 })
 
-test('RBAC: Inventory Manager memiliki akses stok & chemical audit', () => {
-  const role: UserRole = 'INVENTORY'
-
-  assert.equal(hasPermission(role, 'CHEMICAL_STOCK_MANAGE'), true)
-  assert.equal(hasPermission(role, 'CHEMICAL_AUDIT'), true)
-  assert.equal(hasPermission(role, 'CMS_ANALYTICS_VIEW'), true)
-
-  assert.equal(hasPermission(role, 'PRESENCE_GEOFENCE'), false)
-  assert.equal(hasPermission(role, 'QUOTATION_DRAFT'), false)
+test('Thesis shell exposes only Admin and Technician screens, routes other roles to explicit denial', () => {
+  const shell = readFileSync(new URL('../src/app/App.tsx', import.meta.url),'utf8')
+  assert.match(shell,/status === 'unauthenticated' \|\| !user/)
+  assert.match(shell,/user\.role === 'TEKNISI_LAPANGAN'/)
+  assert.match(shell,/user\.role === 'ADMIN'\) return <AdminDashboard \/>/)
+  assert.ok(shell.includes('Akses role tidak tersedia'))
+  assert.doesNotMatch(shell,/if \(user\.role === '(?:MARKETING|INVENTORY|SUPERADMIN|MASTER_SUPER_ADMIN|SUPERVISOR)'\)/)
 })
 
-test('RBAC: Supervisor & Superadmin memiliki hak akses penuh operasional', () => {
-  const supervisorPermissions = getPermissionsForRole('SUPERVISOR')
-  const superadminPermissions = getPermissionsForRole('SUPERADMIN')
-
-  assert.ok(supervisorPermissions.includes('QUOTATION_APPROVE'))
-  assert.ok(supervisorPermissions.includes('CMS_ANALYTICS_VIEW'))
-  assert.equal(superadminPermissions.length >= 8, true)
+test('Field display scope: executor, designated team member, unrelated or manual-id member', () => {
+  const report = {executorId:'primary',executorRole:'TEKNISI_LAPANGAN' as const,teamMembers:[{id:'assigned',name:'QA teammate',isManual:false},{id:'manual',name:'QA manual',isManual:true}]}
+  assert.equal(isAssignedTechnician(report,'primary'),true)
+  assert.equal(isAssignedTechnician(report,'assigned'),true)
+  assert.equal(isAssignedTechnician(report,'manual'),false)
+  assert.equal(isAssignedTechnician(report,'unrelated'),false)
+  assert.equal(isAssignedTechnician({...report,executorRole:'ADMIN'},'assigned'),false)
 })
+
+test.skip('Legacy ERP Marketing/Inventory/Supervisor fine-grained permission matrix — not a thesis route or permission model')

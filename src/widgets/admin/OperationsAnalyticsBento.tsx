@@ -1,3 +1,4 @@
+import { FINISHED_STATUS_FILTER } from '@/shared/api/adminReportFilters';
 import React, { useMemo } from 'react';
 import {
   ExecutorStats,
@@ -49,7 +50,6 @@ export interface OperationsAnalyticsBentoProps {
   onRefresh: () => void;
   onSelectStatusFilter: (status: string) => void;
   onUndoStatusFilter?: () => void;
-  onOpenAnomaliesTab: () => void;
   onOpenReportsTab?: () => void;
   onOpenExecutorsTab?: () => void;
   onOpenProjectsTab?: () => void;
@@ -82,7 +82,6 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
   onRetry,
   onRefresh,
   onSelectStatusFilter,
-  onOpenAnomaliesTab,
   onOpenReportsTab,
   onOpenReportDetail,
 }) => {
@@ -119,7 +118,6 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       accentText: 'text-[#356c91] dark:text-sky-300',
       onClick: () => {
         onSelectStatusFilter('READY');
-        onOpenReportsTab?.();
       },
     },
     {
@@ -131,7 +129,6 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       accentText: 'text-[#b47818] dark:text-amber-300',
       onClick: () => {
         onSelectStatusFilter('WORKING');
-        onOpenReportsTab?.();
       },
     },
     {
@@ -142,8 +139,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       actionCue: 'Rekap ›',
       accentText: 'text-[#1f7a4c] dark:text-emerald-300',
       onClick: () => {
-        onSelectStatusFilter('COMPLETED');
-        onOpenReportsTab?.();
+        onSelectStatusFilter(FINISHED_STATUS_FILTER);
       },
     },
     {
@@ -153,7 +149,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       sub: 'Butuh verifikasi Admin',
       actionCue: 'Tinjau ›',
       accentText: 'text-[#b54141] dark:text-rose-300',
-      onClick: () => onOpenAnomaliesTab(),
+      onClick: () => onSelectStatusFilter('FLAGGED'),
     },
   ];
 
@@ -349,7 +345,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
             {flaggedCount > 0 && (
               <button
                 type="button"
-                onClick={onOpenAnomaliesTab}
+                onClick={() => onSelectStatusFilter('FLAGGED')}
                 className="text-xs font-semibold text-[#943838] hover:underline cursor-pointer"
               >
                 {flaggedCount} Perlu Cek

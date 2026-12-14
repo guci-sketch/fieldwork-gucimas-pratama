@@ -1,50 +1,39 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  processCustomerReviewBAP,
-  CustomerReviewInput
-} from '../src/shared/utils/signatureEngine.ts'
-import { computeCMSMetrics } from '../src/shared/utils/cmsMetrics.ts'
+import { requireCompletionSignatures } from '../backend-src/modules/workReports/workReportRoutes.ts'
+import { aggregateOperationalSummaryFromRows, type RawOperationalReportRow } from '../src/shared/utils/operationalSummary.ts'
 
-test('Signature & BAP Engine: Pengesahan BAP Legal Defensif (Rating 5 Bintang)', () => {
-  const input: CustomerReviewInput = {
-    spkNumber: 'SPK-GEP-202610-001',
-    clientSignerName: 'Bapak Hendra (Building Manager Bintaro Xchange)',
-    clientRating: 5,
-    feedbackNotes: 'Treatment anti rayap rapi dan steril.',
-    signatureDataUrl: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==',
-    completedAt: '2026-10-14T15:30:00.000Z'
-  }
+// Signature format checks are not proof of identity, legal enforceability or
+// independent PIC consent. Metrics below are deterministic synthetic fixtures.
+const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB9kAAAAASUVORK5CYII='
 
-  const result = processCustomerReviewBAP(input)
-
-  assert.equal(result.isLegalValid, true)
-  assert.equal(result.clientRating, 5)
-  assert.equal(result.satisfactionCategory, 'VERY_SATISFIED')
-  assert.equal(result.spkNumber, 'SPK-GEP-202610-001')
-  assert.ok(result.verificationHash.startsWith('BAP-VERIF-'))
+test('Completion requires two signatures; missing or invalid signature is rejected', () => {
+  assert.doesNotThrow(() => requireCompletionSignatures({customerSignature:image,technicianSignature:image},{}))
+  assert.throws(() => requireCompletionSignatures({customerSignature:image},{}),/teknisi/)
+  assert.throws(() => requireCompletionSignatures({technicianSignature:image},{}),/PIC/)
+  assert.throws(() => requireCompletionSignatures({customerSignature:'not-image',technicianSignature:image},{}),/PIC/)
+  assert.doesNotThrow(() => requireCompletionSignatures({}, {customer_signature:image,technician_signature:image}))
 })
 
-test('Signature & BAP Engine: Deteksi Rating Klien Rendah (Dissatisfied Alert)', () => {
-  const badInput: CustomerReviewInput = {
-    spkNumber: 'SPK-GEP-202610-002',
-    clientSignerName: 'Ibu Ratna',
-    clientRating: 2,
-    feedbackNotes: 'Teknisi datang terlambat.',
-    signatureDataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
-    completedAt: '2026-10-14T16:00:00.000Z'
-  }
-
-  const result = processCustomerReviewBAP(badInput)
-  assert.equal(result.satisfactionCategory, 'DISSATISFIED')
-  assert.equal(result.clientRating, 2)
+test('Operational dashboard: actual report status counts, no claim of perfect zero-fraud', () => {
+  const created_at = '2026-12-13T02:00:00Z'
+  const rows: RawOperationalReportRow[] = [
+    {id:'complete',status:'COMPLETED',risk_level:'NORMAL',risk_score:0,created_at},
+    {id:'reviewed',status:'REVIEWED',risk_level:'REVIEW',risk_score:40,created_at},
+    {id:'working',status:'WORKING',risk_level:'NORMAL',risk_score:0,created_at},
+    {id:'ready',status:'READY',risk_level:'NORMAL',risk_score:0,created_at},
+    {id:'flagged',status:'FLAGGED',risk_level:'HIGH_RISK',risk_score:60,created_at},
+    {id:'expired',status:'COMPLETED',risk_level:'NORMAL',risk_score:0,created_at:'2026-09-01T02:00:00Z'},
+  ]
+  const result = aggregateOperationalSummaryFromRows(rows,new Date('2026-12-14T04:00:00Z'),30)
+  assert.equal(result.totalJobs,5)
+  assert.equal(result.completedJobs,2)
+  assert.equal(result.workingJobs,1)
+  assert.equal(result.flaggedJobs,1)
+  assert.equal(result.highRiskCount,1)
+  assert.equal(result.statusBreakdown.find(x => x.status === 'READY')?.count,1)
+  assert.ok(result.priorityReports.some(x => x.id === 'flagged'))
 })
 
-test('CMS Executive Metrics: Agregasi KPI Perusahaan Riil', () => {
-  const metrics = computeCMSMetrics()
-
-  assert.equal(metrics.zeroFraudRate, 100)
-  assert.ok(metrics.totalChemicalStockLiters > 0)
-  assert.ok(metrics.activeProjectsCount >= 2)
-  assert.ok(metrics.fieldAuditComplianceScore >= 95)
-})
+test.skip('Legacy BAP verification hash and legal validity/rating-category engine — removed module; no equivalent legal claim')
+test.skip('Legacy company-wide stock, zero-fraud and audit-compliance KPIs — ERP, no live operational data used')

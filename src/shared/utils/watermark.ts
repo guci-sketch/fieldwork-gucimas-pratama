@@ -19,7 +19,8 @@ export interface WatermarkPayload {
   accuracy: number;
   timestamp: Date;
   isWithinRadius: boolean;
-  distanceMeters: number;
+  distanceMeters: number | null;
+  provisionalPin?: boolean;
 }
 
 export function formatWIBDate(date: Date): { dateStr: string; timeStr: string } {
@@ -35,7 +36,7 @@ export function formatWIBDate(date: Date): { dateStr: string; timeStr: string } 
   };
 }
 
-/** Draws the base frame + tamper-evident overlay onto a fresh canvas sized to the source. */
+/** Draws the base frame + informational overlay onto a fresh canvas sized to the source. */
 export function applyWatermarkToCanvas(
   imageSource: HTMLVideoElement | HTMLImageElement | ImageBitmap | HTMLCanvasElement,
   payload: WatermarkPayload
@@ -100,7 +101,7 @@ export function applyWatermarkToCanvas(
   ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.fillRect(boxX, boxY, boxWidth, boxHeight);
 
-  ctx.strokeStyle = payload.isWithinRadius ? 'rgba(52, 211, 153, 0.7)' : 'rgba(248, 113, 113, 0.8)';
+  ctx.strokeStyle = payload.provisionalPin ? 'rgba(251, 191, 36, 0.8)' : payload.isWithinRadius ? 'rgba(52, 211, 153, 0.7)' : 'rgba(248, 113, 113, 0.8)';
   ctx.lineWidth = 3 * scale;
   ctx.strokeRect(boxX, boxY, boxWidth, boxHeight);
 
@@ -134,12 +135,15 @@ export function applyWatermarkToCanvas(
   ctx.font = `${13 * scale}px sans-serif`;
   ctx.fillText('JARAK & AKURASI', boxX + boxWidth - 16 * scale, boxY + 72 * scale);
 
-  const statusColor = payload.isWithinRadius ? '#34d399' : '#f87171';
+  const statusColor = payload.provisionalPin ? '#fbbf24' : payload.isWithinRadius ? '#34d399' : '#f87171';
   ctx.fillStyle = statusColor;
   ctx.font = `bold ${14 * scale}px sans-serif`;
-  const statusLabel = payload.isWithinRadius
-    ? `✓ SESUAI RADIUS (${payload.distanceMeters}m) • AKURASI: ±${Math.round(payload.accuracy)}M`
-    : `⚠ DILUAR RADIUS (${payload.distanceMeters}m) • AKURASI: ±${Math.round(payload.accuracy)}M`;
+  const distanceLabel = payload.distanceMeters === null ? '—' : `${Math.round(payload.distanceMeters)}m`;
+  const statusLabel = payload.provisionalPin
+    ? `⚠ PIN SEMENTARA • TINJAUAN • ±${Math.round(payload.accuracy)}M`
+    : (payload.isWithinRadius
+      ? `DALAM RADIUS (${distanceLabel}) • ±${Math.round(payload.accuracy)}M`
+      : `⚠ LUAR RADIUS (${distanceLabel}) • ±${Math.round(payload.accuracy)}M`);
   ctx.fillText(statusLabel, boxX + boxWidth - 16 * scale, boxY + 94 * scale);
 
   ctx.textAlign = 'left';
@@ -154,7 +158,7 @@ export function applyWatermarkToCanvas(
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748b';
   ctx.font = `500 ${11 * scale}px monospace`;
-  ctx.fillText('FIELDWORK SECURE TAMPER-EVIDENT EVIDENCE', boxX + boxWidth - 16 * scale, boxY + 152 * scale);
+  ctx.fillText('FIELDWORK • BUKTI LOKASI PERANGKAT', boxX + boxWidth - 16 * scale, boxY + 152 * scale);
 
   return canvas;
 }

@@ -28,6 +28,7 @@ import { MapPicker } from '@/widgets/common/MapPicker';
 import { KontrolRayapPage } from './KontrolRayapPage';
 import { searchAddressSuggestions, type AddressSuggestion } from '@/shared/utils/geocoding';
 import { fetchMyProjects, createProject, PartialProjectCreationError } from '@/shared/api/projects';
+import { resolveProjectCompanyId, resolveScheduledExecutor, UNASSIGNED_TASK_OPTION } from '@/shared/utils/reportAssignment';
 
 interface ControlChecklist {
     id: string; tanggal: Date; teknisi: string; catatan: string;
@@ -999,16 +1000,20 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
 
 function ScheduleToTechnicianModal({
     customer,
+    customerCompanyId,
+    customerActorId,
     onClose,
     onScheduled,
 }: {
     customer: DerivedCustomer;
+    customerCompanyId: string;
+    customerActorId: string;
     onClose: () => void;
     onScheduled: () => void;
 }) {
     const hasTermite = customer.jasaDigunakan.some(j => j.toLowerCase().includes("rayap")) ||
         customer.services.some(s => s.kategori === "AR");
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = todayInJakarta();
     const defaultWarrantyMonths = customer.activeWarranty?.garansiBulan ?? customer.warranties[0]?.garansiBulan ?? 0;
     const fullAddr = customer.addressFull.filter(Boolean).join(", ") || customer.address || "";
     const latestCl = [...customer.checklists].sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())[0];
@@ -1032,28 +1037,31 @@ function ScheduleToTechnicianModal({
         ].filter(Boolean).join(" | ")
     );
     const [saving, setSaving] = useState(false);
+    const submitInFlight = useRef(false);
     const [err, setErr] = useState("");
     const [partialFailure, setPartialFailure] = useState(false);
     const [technicians, setTechnicians] = useState<Array<{ id: string; name: string }>>([]);
     const [techniciansLoading, setTechniciansLoading] = useState(true);
     const [techniciansError, setTechniciansError] = useState("");
-    const [technicianCompanyId, setTechnicianCompanyId] = useState<string | null>(null);
+    const [loadedScope, setLoadedScope] = useState<string | null>(null);
     const [executorId, setExecutorId] = useState("");
     const currentUser = useAuthStore(st => st.user);
     const activeCompanyId = useAuthStore(st => st.activeCompanyId);
-    const companyId = currentUser?.role === "SUPERADMIN" || currentUser?.role === "MASTER_SUPER_ADMIN"
-        ? (activeCompanyId || currentUser?.companyId) : currentUser?.companyId;
+    const companyId = resolveProjectCompanyId(currentUser, activeCompanyId);
+    const canSchedule = !!currentUser?.isActive && ['ADMIN', 'SUPERADMIN', 'MASTER_SUPER_ADMIN'].includes(currentUser.role);
+    const currentScope = canSchedule && companyId && companyId === customerCompanyId && currentUser.uid === customerActorId
+        ? `${currentUser.uid}:${companyId}` : null;
 
     useEffect(() => {
         let active = true;
         setTechnicians([]);
-        setTechnicianCompanyId(null);
+        setLoadedScope(null);
         setExecutorId("");
         setTechniciansError("");
         setTechniciansLoading(true);
-        if (!companyId) {
+        if (!companyId || !currentScope) {
             setTechniciansLoading(false);
-            setTechniciansError("Perusahaan belum dipilih.");
+            setTechniciansError("Sesi atau perusahaan berubah. Buka ulang daftar pelanggan untuk menjadwalkan tugas.");
             return () => { active = false; };
         }
         void (async () => {
@@ -1063,18 +1071,33 @@ function ScheduleToTechnicianModal({
             if (error) setTechniciansError("Daftar teknisi tidak dapat dimuat. Periksa koneksi atau akses pengguna.");
             else {
                 setTechnicians((data || []).map(user => ({ id: String(user.id), name: String(user.name || "Teknisi") })));
-                setTechnicianCompanyId(companyId);
+                setLoadedScope(currentScope);
             }
             setTechniciansLoading(false);
-        })();
+        })().catch(() => {
+            if (active) {
+                setTechniciansLoading(false);
+                setTechniciansError("Daftar teknisi tidak dapat dimuat. Periksa koneksi atau akses pengguna.");
+            }
+        });
         return () => { active = false; };
-    }, [companyId]);
+    }, [companyId, currentScope]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (partialFailure) return;
-        if (technicianCompanyId !== companyId || !technicians.some(t => t.id === executorId)) {
-            setErr("Pilih teknisi aktif untuk penugasan.");
+        if (partialFailure || submitInFlight.current) return;
+        const current = useAuthStore.getState();
+        if (!currentScope || !companyId || current.user?.uid !== customerActorId || current.user?.isActive !== true
+            || current.user?.role !== currentUser?.role || resolveProjectCompanyId(current.user, current.activeCompanyId) !== customerCompanyId
+            || techniciansLoading || techniciansError) {
+            setErr("Penjadwalan belum tersedia. Periksa sesi perusahaan dan daftar teknisi.");
+            return;
+        }
+        let assignedExecutor: string | null;
+        try {
+            assignedExecutor = resolveScheduledExecutor(executorId, currentScope, loadedScope, new Set(technicians.map(t => t.id)));
+        } catch (error) {
+            setErr(error instanceof Error ? error.message : "Pilih penugasan tugas.");
             return;
         }
         if (!projectName.trim() || !address.trim()) {
@@ -1086,6 +1109,7 @@ function ScheduleToTechnicianModal({
             setErr("Isi kedua koordinat yang valid, atau kosongkan keduanya untuk penentuan lokasi saat check-in.");
             return;
         }
+        submitInFlight.current = true;
         setSaving(true);
         setErr("");
         try {
@@ -1102,23 +1126,27 @@ function ScheduleToTechnicianModal({
                 contractType: "ONE_TIME",
                 warrantyMonths: defaultWarrantyMonths,
                 scheduledStartTime: startTime || "09:00",
-                executorId,
+                executorId: assignedExecutor,
+                expectedCompanyId: customerCompanyId,
                 notes: notes.trim() || undefined,
             });
-            alert(`Jadwal tugas untuk "${customer.name}" berhasil dikirim ke Daftar Tugas Teknisi (${workDate}).`);
+            alert(assignedExecutor === null
+                ? `Jadwal tugas untuk "${customer.name}" (${workDate}) berhasil dibuat sebagai tugas belum ditetapkan. Teknisi aktif perusahaan ini dapat mengambilnya.`
+                : `Jadwal tugas untuk "${customer.name}" berhasil dikirim ke Daftar Tugas Teknisi (${workDate}).`);
             onScheduled();
             onClose();
         } catch (error) {
             if (error instanceof PartialProjectCreationError) setPartialFailure(true);
             setErr(error instanceof Error ? error.message : "Gagal menjadwalkan ke teknisi.");
         } finally {
+            submitInFlight.current = false;
             setSaving(false);
         }
     };
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={onClose} />
+            <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => { if (!submitInFlight.current) onClose(); }} />
             <div className="relative bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
                     <div>
@@ -1129,7 +1157,7 @@ function ScheduleToTechnicianModal({
                             Kirim penugasan lapangan untuk <strong>{customer.name}</strong> ke aplikasi Teknisi
                         </p>
                     </div>
-                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100">
+                    <button type="button" aria-label="Tutup penjadwalan" disabled={saving} onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 disabled:opacity-50">
                         <X size={18} />
                     </button>
                 </div>
@@ -1153,15 +1181,17 @@ function ScheduleToTechnicianModal({
                     </div>
 
                     <div>
-                        <label htmlFor="assigned-technician" className="block text-xs font-bold text-slate-700 mb-1">Teknisi Bertugas *</label>
+                        <label htmlFor="assigned-technician" className="block text-xs font-bold text-slate-700 mb-1">Penugasan Teknisi *</label>
                         <select id="assigned-technician" value={executorId} onChange={e => setExecutorId(e.target.value)}
-                            disabled={techniciansLoading || partialFailure} required
+                            disabled={saving || techniciansLoading || partialFailure || Boolean(techniciansError) || !currentScope || currentScope !== loadedScope} required
                             className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30">
-                            <option value="">{techniciansLoading ? "Memuat teknisi..." : "Pilih teknisi aktif"}</option>
+                            <option value="">{techniciansLoading ? "Memuat teknisi..." : "Pilih penugasan"}</option>
+                            <option value={UNASSIGNED_TASK_OPTION}>Belum ditetapkan — teknisi dapat mengambil</option>
                             {technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                         </select>
                         {techniciansError && <p role="alert" className="mt-1 text-xs text-red-700">{techniciansError}</p>}
-                        {!techniciansLoading && !techniciansError && technicians.length === 0 && <p className="mt-1 text-xs text-amber-700">Tidak ada teknisi aktif untuk perusahaan ini.</p>}
+                        {!techniciansLoading && !techniciansError && technicians.length === 0 && <p className="mt-1 text-xs text-amber-700">Tidak ada teknisi aktif saat ini. Tugas belum ditetapkan dapat diambil setelah teknisi aktif tersedia.</p>}
+                        {executorId === UNASSIGNED_TASK_OPTION && <p className="mt-1 text-xs text-slate-600">Tugas disimpan tanpa penanggung jawab. Teknisi aktif di perusahaan ini dapat mengambil dan mulai mengerjakannya.</p>}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1272,16 +1302,17 @@ function ScheduleToTechnicianModal({
                         <button
                             type="button"
                             onClick={onClose}
+                            disabled={saving}
                             className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-sm font-semibold hover:bg-slate-200 cursor-pointer"
                         >
                             Batal
                         </button>
                         <button
                             type="submit"
-                            disabled={saving || partialFailure || techniciansLoading || Boolean(techniciansError) || technicians.length === 0}
+                            disabled={saving || partialFailure || techniciansLoading || Boolean(techniciansError) || !currentScope || currentScope !== loadedScope || !executorId}
                             className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                         >
-                            {saving ? <><Loader2 size={14} className="animate-spin" /> Menjadwalkan...</> : <><Send size={14} /> Kirim ke Teknisi</>}
+                            {saving ? <><Loader2 size={14} className="animate-spin" /> Menjadwalkan...</> : <><Send size={14} /> {executorId === UNASSIGNED_TASK_OPTION ? "Buat Tugas Belum Ditetapkan" : "Kirim ke Teknisi"}</>}
                         </button>
                     </div>
                 </form>
@@ -1716,7 +1747,9 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
     const [filterWarranty, setFilterWarranty] = useState(false);
     const [checklistTarget, setChecklistTarget] = useState<DerivedCustomer | null>(null);
     const [editCustomerTarget, setEditCustomerTarget] = useState<DerivedCustomer | null>(null);
-    const [scheduleTarget, setScheduleTarget] = useState<DerivedCustomer | null>(null);
+    const [scheduleTarget, setScheduleTarget] = useState<{customer: DerivedCustomer; companyId: string; actorId: string} | null>(null);
+    const [scheduleDataScope, setScheduleDataScope] = useState<string | null>(null);
+    const loadGeneration = useRef(0);
     const [showAddManualModal, setShowAddManualModal] = useState(false);
     const [importPreviewRows, setImportPreviewRows] = useState<ImportRow[] | null>(null);
     const [isImporting, setIsImporting] = useState(false);
@@ -1960,7 +1993,14 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
 
     const load = async () => {
         if (!user) return;
+        const generation = ++loadGeneration.current;
+        const scope = `${user.uid}:${user.companyId}`;
+        const isCurrentLoad = () => {
+            const current = useAuthStore.getState().user;
+            return generation === loadGeneration.current && current?.uid === user.uid && current?.companyId === user.companyId;
+        };
         setLoading(true);
+        setScheduleDataScope(null);
         try {
             // Load field projects & work reports + manual customer records
             const [quotesData, projRes, mergedProjects] = await Promise.all([
@@ -1974,8 +2014,9 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                     .eq("company_id", user.companyId)
                     .order("created_at", { ascending: false })
                     .limit(300),
-                fetchMyProjects().catch(() => []),
+                resolveProjectCompanyId(user, useAuthStore.getState().activeCompanyId) === user.companyId ? fetchMyProjects().catch(() => []) : Promise.resolve([]),
             ]);
+            if (!isCurrentLoad()) return;
             setQuotations(quotesData);
 
             const dbRows = projRes.data || [];
@@ -1997,6 +2038,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 ...fallbackRows.filter(f => !seenIds.has(String(f.id))),
             ];
             setFieldProjects(combinedProjects);
+            setScheduleDataScope(scope);
         } catch (err) {
             console.error("[CustomersPage] load projects error:", err);
         }
@@ -2011,6 +2053,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                     .select("id, payload, created_at")
                     .eq("company_id", user.companyId)
                     .range(p * CL_PAGE_SIZE, (p + 1) * CL_PAGE_SIZE - 1);
+                if (!isCurrentLoad()) return;
                 if (clErr || !clData || clData.length === 0) break;
                 for (const row of clData as any[]) {
                     const x = row.payload || {};
@@ -2023,15 +2066,26 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 }
                 if (clData.length < CL_PAGE_SIZE) break;
             }
-            setChecklists(allCl);
+            if (isCurrentLoad()) setChecklists(allCl);
         } catch {
-            setChecklists([]);
+            if (isCurrentLoad()) setChecklists([]);
         }
 
-        setLoading(false);
+        if (isCurrentLoad()) setLoading(false);
     };
 
     useEffect(() => { load(); }, [user]);
+
+    const openSchedule = (customer: DerivedCustomer) => {
+        const current = useAuthStore.getState();
+        if (!user || current.user?.uid !== user.uid || current.user?.companyId !== user.companyId
+            || scheduleDataScope !== `${user.uid}:${user.companyId}`
+            || resolveProjectCompanyId(current.user, current.activeCompanyId) !== user.companyId) {
+            alert('Daftar pelanggan tidak sesuai dengan sesi perusahaan saat ini. Muat ulang sebelum menjadwalkan.');
+            return;
+        }
+        setScheduleTarget({ customer, companyId: user.companyId, actorId: user.uid });
+    };
 
     const customerMap = useMemo(() => {
         const map = new Map<string, DerivedCustomer>();
@@ -2727,7 +2781,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                                                     <div className="inline-flex items-center gap-1.5">
                                                         <button
                                                             type="button"
-                                                            onClick={() => setScheduleTarget(c)}
+                                                            onClick={() => openSchedule(c)}
                                                             className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] cursor-pointer"
                                                         >
                                                             Jadwalkan
@@ -2757,7 +2811,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                                 onToggle={() => setExpandedId(prev => prev === c.id ? null : c.id)}
                                 onAddChecklist={() => setChecklistTarget(c)}
                                 onEditProfile={() => setEditCustomerTarget(c)}
-                                onScheduleTechnician={() => setScheduleTarget(c)}
+                                onScheduleTechnician={() => openSchedule(c)}
                             />
                         ))
                     )}
@@ -2883,9 +2937,11 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 />
             )}
 
-            {scheduleTarget && (
+            {scheduleTarget && user?.uid === scheduleTarget.actorId && user?.companyId === scheduleTarget.companyId && (
                 <ScheduleToTechnicianModal
-                    customer={scheduleTarget}
+                    customer={scheduleTarget.customer}
+                    customerCompanyId={scheduleTarget.companyId}
+                    customerActorId={scheduleTarget.actorId}
                     onClose={() => setScheduleTarget(null)}
                     onScheduled={() => {
                         load();

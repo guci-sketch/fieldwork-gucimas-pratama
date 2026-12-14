@@ -1,5 +1,6 @@
 import type { WorkReportListItem } from '@/entities/types';
 import type { supabase } from '@/shared/lib/supabase';
+import { FINISHED_REPORT_STATUSES } from '@/shared/api/adminReportFilters';
 
 export interface DashboardReportData {
   ready: number;
@@ -64,7 +65,7 @@ export async function fetchDashboardReportData(
   const [ready, working, completed, flagged, recent, priority] = await Promise.all([
     countStatus(['READY']),
     countStatus(['WORKING']),
-    countStatus(['COMPLETED', 'REVIEWED']),
+    countStatus([...FINISHED_REPORT_STATUSES]),
     countStatus(['FLAGGED']),
     selectReports().order('created_at', { ascending: false }).limit(7),
     selectReports().or('status.eq.FLAGGED,status.eq.WORKING,risk_score.gte.40,risk_level.eq.HIGH_RISK,risk_level.eq.CRITICAL')

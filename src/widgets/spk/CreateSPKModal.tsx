@@ -180,6 +180,8 @@ export function CreateSPKModal({
                     serviceType: svcType,
                     warrantyMonths,
                     contractType: selectedQuo.kategori === "AR" ? "ONE_TIME" : "RECURRING",
+                    executorId: teknisi.uid,
+                    expectedCompanyId: companyId,
                     notes: data.notes?.trim() || `SPK dari Penawaran ${selectedQuo.noSurat}`,
                 });
             } catch (projErr) {

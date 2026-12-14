@@ -1,4 +1,7 @@
-import { requireProjectAnchor } from '@/shared/utils/locationEvidence';
+import { isUsableLocation, requireUsableLocation } from '@/shared/utils/locationEvidence';
+import { attendanceSavedMessage, resolveAttendanceAnchor, resolveFieldSyncStatus } from './fieldAttendanceUi';
+import { fieldTaskDate, groupAssignedReportTasks } from './fieldTaskList';
+import { technicianDraftKey } from '@/shared/utils/offlineQueuePolicy';
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { WorkReport, Project, DocumentationPhoto, PhotoType, PhotoTag } from '@/entities/types';
@@ -25,17 +28,13 @@ import {
   checkOut,
   submitTreatment,
   TreatmentInput,
+  EvidencePayload,
+  AttendanceStateUnknownError,
 } from '@/shared/api/workReports';
 import { createProject, fetchMyProjects, CreateProjectInput } from '@/shared/api/projects';
 import { ApiError } from '@/shared/api/client';
 import {
-  getQueueLength,
-  getPendingQueueSummary,
-  clearSafeTechnicianCache,
-  enqueue,
-  enqueueTreatment,
-  enqueueGps,
-  syncQueue,
+  getDeadLetters,
   QueuedAction,
 } from '@/shared/utils/offlineQueue';
 import { CameraCaptureModal } from '../camera/CameraCaptureModal';
@@ -52,15 +51,10 @@ import { TechnicianSpotlightGuide, TECH_GUIDE_STORAGE_KEY } from './TechnicianSp
 import { WorkHistoryPanel } from './WorkHistoryPanel';
 import { groupHistoryReportsByDate } from './workHistoryUtils';
 import {
-  applyOptimisticOfflineCheckIn,
-  applyOptimisticOfflineCheckOut,
-  applyOptimisticOfflineProgress,
-  applyOptimisticOfflineTreatment,
   isConnectionSnapshotUnstable,
   isNetworkOfflineError,
   loadTechnicianDataCache,
   readBrowserConnectionSnapshot,
-  resolveSyncStatus,
   saveTechnicianDataCache,
   withNetworkTimeout,
 } from './offlineSyncUtils';
@@ -93,24 +87,20 @@ import {
   LogOut,
   MapPin,
   Moon,
-  MoreVertical,
   Navigation,
   Phone,
   PlusCircle,
   RefreshCw,
   Search,
   Sun,
-  Trash2,
   User as UserIcon,
   Users,
   X,
 } from 'lucide-react';
 import {
-  DayBucket,
   formatDurationId,
   formatTimeWib,
   formatWoCode,
-  getDayBucket,
   selectDayItems,
   selectHomeSchedule,
   getInitials,
@@ -143,6 +133,9 @@ function ServiceLabel({ serviceType }: { serviceType?: string | null }) {
 }
 
 function StatusPill({ status }: { status: string }) {
+  if (status === 'DRAFT') {
+    return <span className="text-[10.5px] font-semibold text-[var(--tl-text-variant)]">Menunggu Admin</span>;
+  }
   if (status === 'WORKING') {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100/85 text-amber-800 dark:bg-amber-950/45 dark:text-amber-300 text-[10.5px] font-semibold whitespace-nowrap">
@@ -210,14 +203,20 @@ function formatFullDateId(date: Date = new Date()): string {
 }
 
 function formatShortDateId(dateStr?: string | null): string {
-  const d = dateStr ? new Date(dateStr) : new Date();
-  if (Number.isNaN(d.getTime())) {
-    return new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-  }
+  if (!dateStr) return 'Tanggal belum ditetapkan';
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T00:00:00` : dateStr);
+  if (Number.isNaN(d.getTime())) return 'Tanggal belum ditetapkan';
   return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export const ExecutorHome: React.FC = () => {
+  const { user } = useAuth();
+  if (!user) return null;
+  // Remount when the active technician or company changes; don't flash the prior session.
+  return <ExecutorHomeSession key={`${user.uid}:${user.companyId}`} />;
+};
+
+const ExecutorHomeSession: React.FC = () => {
   const { user, logout } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
 
@@ -268,6 +267,12 @@ export const ExecutorHome: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [freshness, setFreshness] = useState<'loading' | 'fresh' | 'stale'>('loading');
+  const loadSequence = useRef(0);
+  const identity = user ? `${user.companyId}:${user.uid}` : '';
+  const identityRef = useRef(identity);
+  identityRef.current = identity;
+  useEffect(() => { identityRef.current = identity; return () => { identityRef.current = ''; }; }, [identity]);
 
   // Offline Queue & Storage
   const [pendingCount, setPendingCount] = useState(0);
@@ -275,7 +280,7 @@ export const ExecutorHome: React.FC = () => {
     Array<{ id: string; action: QueuedAction; reportId: string; queuedAt: string }>
   >([]);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [cacheNotice, setCacheNotice] = useState<string | null>(null);
+  const attendanceNeedsRefresh = useRef(false);
 
   // Modals & Interactive States
   const [showCreateProject, setShowCreateProject] = useState(false);
@@ -285,18 +290,14 @@ export const ExecutorHome: React.FC = () => {
     photoTag?: PhotoTag;
   } | null>(null);
   const [clientPrefill, setClientPrefill] = useState<WorksheetClientPrefill | null>(null);
-  const [checkoutEvidence, setCheckoutEvidence] = useState<{ report: WorkReport; evidence: any } | null>(() => {
-    try {
-      const cached = sessionStorage.getItem('fw_checkout');
-      return cached ? JSON.parse(cached) : null;
-    } catch {
-      return null;
-    }
-  });
+  // Evidence and PIC handoff are memory-only: JSON cannot safely persist a photo Blob or private review.
+  const [checkoutEvidence, setCheckoutEvidence] = useState<{ report: WorkReport; evidence: EvidencePayload } | null>(null);
   useEffect(() => {
-    if (checkoutEvidence) sessionStorage.setItem('fw_checkout', JSON.stringify(checkoutEvidence));
-    else sessionStorage.removeItem('fw_checkout');
-  }, [checkoutEvidence]);
+    try { sessionStorage.removeItem('fw_checkout'); } catch { /* storage unavailable */ }
+    setCheckoutEvidence(null);
+    setClientPrefill(null);
+    setActiveCameraAction(null);
+  }, [identity]);
 
   const [viewingPhoto, setViewingPhoto] = useState<DocumentationPhoto | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -309,7 +310,7 @@ export const ExecutorHome: React.FC = () => {
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   // On-demand hydration: hanya unduh payload Base64 foto & tanda tangan saat teknisi membuka 1 laporan spesifik (hemat ~85% Supabase Egress)
   useEffect(() => {
-    if (!selectedReportId) return;
+    if (!selectedReportId || !identity) return;
     const target = reports.find(r => r.id === selectedReportId);
     if (!target) return;
     const needsPhotoHydration = target.photos.some(p => p.url.startsWith('/api/photos/'));
@@ -317,13 +318,13 @@ export const ExecutorHome: React.FC = () => {
     let cancelled = false;
     fetchWorkReport(selectedReportId)
       .then(full => {
-        if (!cancelled) {
+        if (!cancelled && identityRef.current === identity) {
           setReports(prev => prev.map(r => (r.id === full.id ? full : r)));
         }
       })
       .catch(() => { /* abaikan saat offline */ });
     return () => { cancelled = true; };
-  }, [selectedReportId]);
+  }, [selectedReportId, identity]);
 
   const [selectedProjectDetailId, setSelectedProjectDetailId] = useState<string | null>(null);
   const [isViewingHistoryDetail, setIsViewingHistoryDetail] = useState(false);
@@ -427,16 +428,24 @@ export const ExecutorHome: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [toastMsg]);
 
-  const refreshQueueState = useCallback(async () => {
-    const [len, list] = await Promise.all([getQueueLength(), getPendingQueueSummary()]);
-    setPendingCount(len);
+  const refreshQueueState = useCallback(async (): Promise<number> => {
+    const owner = identityRef.current;
+    // Count only quarantined records demonstrably belonging to this account/company.
+    const list = await getDeadLetters().catch(() => []);
+    if (owner !== identityRef.current) return 0;
+    setPendingCount(list.length);
     setPendingItems(list);
+    return list.length;
   }, []);
 
   // GPS Permission Check
   useEffect(() => {
+    let cancelled = false;
+    let permission: PermissionStatus | null = null;
     if (navigator.permissions && navigator.permissions.query) {
       navigator.permissions.query({ name: 'geolocation' }).then(result => {
+        if (cancelled) return;
+        permission = result;
         setGpsPermissionStatus(result.state);
         if (result.state === 'prompt' && !sessionStorage.getItem('gps_prompted')) {
           setShowGpsPrompt(true);
@@ -449,83 +458,54 @@ export const ExecutorHome: React.FC = () => {
             trackLocation();
           }
         };
-      });
+      }).catch(() => { /* browser permissions API not available */ });
     }
-  }, []);
+    return () => { cancelled = true; if (permission) permission.onchange = null; };
+  }, [identity]);
 
   const lastLocationRef = useRef<{ latitude: number; longitude: number; timestamp: number } | null>(null);
 
   const trackLocation = useCallback(() => {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation || !navigator.onLine || !identity) return;
     navigator.geolocation.getCurrentPosition(
       pos => {
-        if (pos.coords.accuracy === 0 || pos.coords.accuracy > 150) return;
-        const now = Date.now();
+        if (!navigator.onLine || identityRef.current !== identity) return;
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (!isUsableLocation(latitude, longitude, accuracy) || accuracy > 150) return;
         if (lastLocationRef.current) {
-          const dist = calculateDistanceMeters(
-            { latitude: lastLocationRef.current.latitude, longitude: lastLocationRef.current.longitude },
-            { latitude: pos.coords.latitude, longitude: pos.coords.longitude }
-          );
+          const dist = calculateDistanceMeters(lastLocationRef.current, { latitude, longitude });
           if (dist > 50000) return;
         }
-        lastLocationRef.current = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          timestamp: now,
-        };
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          enqueueGps(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy).then(refreshQueueState);
-          return;
-        }
-        postLocation({
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        }).catch(err => {
-          if (isNetworkOfflineError(err)) {
-            enqueueGps(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy).then(refreshQueueState);
-            if (typeof navigator !== 'undefined' && navigator.onLine) {
-              setIsNetworkUnstable(true);
-            }
-          }
+        lastLocationRef.current = { latitude, longitude, timestamp: Date.now() };
+        // A historical GPS ping must never be replayed as a current position.
+        postLocation({ latitude, longitude, accuracy }).catch(err => {
+          if (isNetworkOfflineError(err) && navigator.onLine) setIsNetworkUnstable(true);
         });
       },
       err => console.warn('Background GPS error:', err),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
-  }, [refreshQueueState]);
+  }, [identity]);
 
   useEffect(() => {
+    lastLocationRef.current = null;
     trackLocation();
     const interval = setInterval(trackLocation, 45 * 60 * 1000);
     return () => clearInterval(interval);
   }, [trackLocation]);
 
-  const persistLocalReportsCache = useCallback(
-    (nextReports: WorkReport[], nextProjects?: Project[]) => {
-      if (!user?.uid) return;
-      saveTechnicianDataCache(user.uid, nextReports, nextProjects ?? projects);
-    },
-    [user?.uid, projects]
-  );
-
   const loadData = useCallback(async (): Promise<boolean> => {
-    setLoadError(null);
+    const sequence = ++loadSequence.current;
+    const current = () => sequence === loadSequence.current && identityRef.current === identity;
     const uid = user?.uid;
+    if (!uid || !user?.companyId || !identity) return false;
+    setLoadError(null);
+    setFreshness('loading');
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (!navigator.onLine) {
       setIsOnline(false);
-      if (uid) {
-        const cached = loadTechnicianDataCache(uid);
-        if (cached) {
-          const scoped = scopeTechnicianData(cached.reports, cached.projects, uid);
-          setReports(scoped.reports);
-          setProjects(scoped.projects);
-          setLastSyncedAt(cached.savedAt);
-          setIsLoading(false);
-          return false;
-        }
-      }
+      setFreshness('stale');
+      setLoadError('Offline. Jadwal terbaru belum dapat diperiksa.');
       setIsLoading(false);
       return false;
     }
@@ -535,47 +515,45 @@ export const ExecutorHome: React.FC = () => {
         const reports = await fetchMyWorkReports();
         const projects = await fetchMyProjects(reports.map(report => report.projectId));
         return [reports, projects] as const;
-      })(), 5000);
-      const scoped = scopeTechnicianData(r, p, uid || '');
+      })(), 8000);
+      if (!current()) return false;
+      const scoped = scopeTechnicianData(r, p, uid);
       setReports(scoped.reports);
       setProjects(scoped.projects);
       setIsNetworkUnstable(isConnectionSnapshotUnstable(readBrowserConnectionSnapshot()));
-      if (uid) {
-        const savedAt = saveTechnicianDataCache(uid, scoped.reports, scoped.projects);
-        if (savedAt) setLastSyncedAt(savedAt);
-      }
+      setLastSyncedAt(new Date().toISOString());
+      setFreshness('fresh');
+      attendanceNeedsRefresh.current = false;
+      saveTechnicianDataCache(uid, user.companyId, scoped.reports, scoped.projects);
       return true;
     } catch (err) {
+      if (!current()) return false;
       if (isNetworkOfflineError(err)) {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          setIsOnline(false);
-        } else {
-          setIsNetworkUnstable(true);
-        }
-        if (uid) {
-          const cached = loadTechnicianDataCache(uid);
-          if (cached) {
-            const scoped = scopeTechnicianData(cached.reports, cached.projects, uid);
-            setReports(scoped.reports);
-            setProjects(scoped.projects);
-            setLastSyncedAt(cached.savedAt);
-            setLoadError(null);
-            return false;
-          }
-        }
+        if (!navigator.onLine) setIsOnline(false);
+        else setIsNetworkUnstable(true);
       }
-      setLoadError(err instanceof ApiError ? err.message : 'Gagal memuat data. Periksa koneksi Anda.');
+      // Keep the last known same-account view. Never replace a just-committed report with an old cache.
+      setFreshness('stale');
+      setLoadError(err instanceof ApiError ? err.message : 'Data terbaru gagal dimuat. Coba muat ulang.');
       return false;
     } finally {
-      setIsLoading(false);
+      if (current()) setIsLoading(false);
     }
-  }, [user?.uid]);
+  }, [identity, user?.uid]);
 
   useEffect(() => {
-    // Hydrate cepat dari cache browser saat awal buka agar langsung responsif meski sinyal lemah
+    // Render only this identity's last-known data, never another account's state.
+    setReports([]);
+    setProjects([]);
+    setLastSyncedAt(null);
+    setSelectedReportId(null);
+    setSelectedProjectDetailId(null);
+    setPendingCount(0);
+    setPendingItems([]);
+    setIsLoading(true);
     if (user?.uid) {
-      const cached = loadTechnicianDataCache(user.uid);
-      if (cached && reports.length === 0 && projects.length === 0) {
+      const cached = loadTechnicianDataCache(user.uid, user.companyId);
+      if (cached) {
         const scoped = scopeTechnicianData(cached.reports, cached.projects, user.uid);
         setReports(scoped.reports);
         setProjects(scoped.projects);
@@ -583,60 +561,26 @@ export const ExecutorHome: React.FC = () => {
         setIsLoading(false);
       }
     }
-    loadData();
-    refreshQueueState();
-
-  }, [loadData, refreshQueueState, user?.companyId, user?.uid]);
+    void loadData();
+    void refreshQueueState();
+    return () => { loadSequence.current++; };
+  }, [loadData, refreshQueueState, identity]);
 
   const attemptSync = useCallback(async (opts?: { silentOnUnstable?: boolean }) => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (!navigator.onLine) {
       setIsOnline(false);
-      if (!opts?.silentOnUnstable) {
-        showToast('Sedang offline. Data tetap aman di cache browser dan akan dikirim saat sinyal kembali.');
-      }
+      if (!opts?.silentOnUnstable) showToast('Offline. Muat ulang saat internet tersedia; kehadiran tidak dikirim offline.');
       return;
     }
 
     setIsSyncing(true);
     try {
-      const count = await getQueueLength();
-      if (count > 0) {
-        const { synced, failed } = await syncQueue(remaining => setPendingCount(remaining));
-        await refreshQueueState();
-        if (failed) {
-          setIsNetworkUnstable(true);
-          if (!opts?.silentOnUnstable) {
-            showToast(
-              synced > 0
-                ? `${synced} data terkirim, sisanya tetap aman di cache browser.`
-                : 'Koneksi masih tidak stabil. Data tetap aman di cache browser.'
-            );
-          }
-          return;
-        }
-        const refreshed = await loadData();
-        if (refreshed) {
-          setIsNetworkUnstable(isConnectionSnapshotUnstable(readBrowserConnectionSnapshot()));
-        }
-        if (synced > 0) {
-          showToast(`${synced} data dari cache browser berhasil disinkronkan.`);
-        } else if (!opts?.silentOnUnstable) {
-          showToast('Data jadwal & laporan sudah tersinkron terbaru.');
-        }
-        return;
-      }
-
+      const count = await refreshQueueState();
       const refreshed = await loadData();
-      if (refreshed) {
-        setIsNetworkUnstable(isConnectionSnapshotUnstable(readBrowserConnectionSnapshot()));
-        if (!opts?.silentOnUnstable) {
-          showToast('Data jadwal & laporan sudah tersinkron terbaru.');
-        }
-      } else {
-        setIsNetworkUnstable(true);
-        if (!opts?.silentOnUnstable) {
-          showToast('Koneksi tidak stabil. Menampilkan data terakhir dari cache browser.');
-        }
+      if (!opts?.silentOnUnstable) {
+        showToast(count > 0
+          ? `${refreshed ? 'Jadwal terbaru dimuat.' : 'Jadwal belum dimuat ulang.'} ${count} antrean lama perlu ditangani bersama Admin, tidak dikirim otomatis.`
+          : refreshed ? 'Jadwal dan laporan terbaru dimuat.' : 'Gagal memuat data terbaru. Menampilkan data terakhir jika tersedia.');
       }
     } finally {
       setIsSyncing(false);
@@ -652,7 +596,7 @@ export const ExecutorHome: React.FC = () => {
       updateConnectionQuality();
       attemptSync({ silentOnUnstable: true });
     };
-    const onOffline = () => setIsOnline(false);
+    const onOffline = () => { setIsOnline(false); setFreshness('stale'); };
 
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
@@ -692,44 +636,22 @@ export const ExecutorHome: React.FC = () => {
 
   if (!user) return null;
 
-  const activeQueueJobs = reports.filter(r => r.status === 'WORKING' || r.status === 'READY' || r.status === 'DRAFT');
+  const activeQueueJobs = reports.filter(r => r.status === 'WORKING' || r.status === 'READY');
   const completedJobs = reports.filter(r => ['COMPLETED', 'FLAGGED', 'REVIEWED'].includes(r.status));
 
   const activeTaskReport = resolveSelectedTask(reports, selectedReportId);
 
   // Prioritise an ongoing job, then today's scheduled tasks. Archived work remains in the task list.
-  const projectDates = new Map(projects.map(project => [project.id, project.workDate || project.nextServiceDate]));
-  const homeDate = (job: WorkReport) => projectDates.get(job.projectId) || job.workDate || job.createdAt;
+  const projectsById = new Map(projects.map(project => [project.id, project]));
+  const homeDate = (job: WorkReport) => fieldTaskDate(job, projectsById.get(job.projectId));
   const { primary: homePrimaryTask, upcoming: upcomingHomeJobs } = selectHomeSchedule(activeQueueJobs, homeDate);
 
-  // Classify projects into Kemarin / Hari Ini / Besok / Lainnya for Menu Tugas
-  const categorizedProjects = useMemo(() => {
-    const ref = new Date();
-    const map: Record<DayBucket | 'all', Array<{ project: Project; report?: WorkReport }>> = {
-      yesterday: [],
-      today: [],
-      tomorrow: [],
-      archive: [],
-      other: [],
-      all: [],
-    };
-    projects.forEach(proj => {
-      const rep = reports.find(r => r.projectId === proj.id);
-      if (!rep) return;
-      const item = { project: proj, report: rep };
-      map.all.push(item);
-
-      const bucket = getDayBucket(proj.workDate || proj.nextServiceDate || rep?.createdAt || proj.createdAt, ref);
-      map[bucket].push(item);
-    });
-    return map;
-  }, [projects, reports]);
-
+  const categorizedProjects = useMemo(() => groupAssignedReportTasks(reports, projects), [projects, reports]);
 
   // Filtered Projects for "Tugas" tab
   const filteredDayTasks = useMemo(() => {
     const source =
-      selectDayItems(categorizedProjects, taskDayTab, taskDateFilter, ({ project, report }) => project.workDate || project.nextServiceDate || report?.createdAt || project.createdAt);
+      selectDayItems(categorizedProjects, taskDayTab, taskDateFilter, ({ project, report }) => fieldTaskDate(report, project));
 
     const q = searchQuery.trim().toLowerCase();
     if (!q) return source;
@@ -768,16 +690,8 @@ export const ExecutorHome: React.FC = () => {
       return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
     });
     const doneCount = thisMonth.filter(r => ['COMPLETED', 'REVIEWED', 'FLAGGED'].includes(r.status)).length;
-    const totalCount = thisMonth.length || completedJobs.length;
-    const syncRate =
-      totalCount > 0
-        ? Math.min(100, Math.round(((totalCount - Math.min(pendingCount, totalCount)) / totalCount) * 100))
-        : 100;
-    return {
-      monthlyTasks: doneCount || completedJobs.length,
-      syncRate,
-    };
-  }, [reports, completedJobs.length, pendingCount]);
+    return { monthlyTasks: doneCount, totalCompleted: completedJobs.length };
+  }, [reports, completedJobs.length]);
 
   // Interactive Notifications
   const notificationItems: TechNotificationItem[] = useMemo(() => {
@@ -786,8 +700,8 @@ export const ExecutorHome: React.FC = () => {
       list.push({
         id: 'notif-offline-queue',
         category: 'system',
-        title: `${pendingCount} data menunggu sinkronisasi`,
-        subtitle: isOnline ? 'Ketuk untuk kirim ulang sekarang' : 'Tersimpan aman hingga sinyal kembali',
+        title: `${pendingCount} antrean lama perlu ditangani`,
+        subtitle: 'Tidak dikirim ulang otomatis. Koordinasikan dengan Admin.',
         timeLabel: 'Antrean',
         unread: true,
         onPress: () => {
@@ -801,7 +715,7 @@ export const ExecutorHome: React.FC = () => {
         id: `notif-task-${job.id}`,
         category: 'task',
         title: job.status === 'WORKING' ? `Lanjutkan: ${job.projectName}` : `Tugas baru: ${job.projectName}`,
-        subtitle: `${job.clientName || 'Pelanggan'} · ${formatShortDateId(homeDate(job))} · {formatTimeWib(job.scheduledStartTime)}`,
+        subtitle: `${job.clientName || 'Pelanggan'} · ${formatShortDateId(homeDate(job))} · ${formatTimeWib(job.scheduledStartTime)}`,
         timeLabel: job.status === 'WORKING' ? 'Aktif' : 'Hari ini',
         unread: true,
         onPress: () => {
@@ -836,8 +750,8 @@ export const ExecutorHome: React.FC = () => {
   const handleCreateProjectSubmit = async (data: CreateProjectInput) => {
     await createProject(data);
     setShowCreateProject(false);
-    await loadData();
-    showToast('Lokasi tugas baru berhasil ditambahkan.');
+    const refreshed = await loadData();
+    showToast(refreshed ? 'Lokasi tugas baru berhasil ditambahkan.' : 'Lokasi tugas tersimpan. Daftar terbaru belum dapat dimuat.');
   };
 
   const handleCaptureComplete = async (capturedData: {
@@ -846,131 +760,88 @@ export const ExecutorHome: React.FC = () => {
     longitude: number;
     accuracy: number;
   }) => {
-    if (!activeCameraAction) return;
+    if (!activeCameraAction) throw new Error('Tugas tidak tersedia. Buka kembali tugas.');
     const { type, report, photoTag } = activeCameraAction;
     setActionError(null);
-    if (type === 'CHECK_IN') {
-      // Apply the same temporary guard offline, before optimistic status or queue writes.
-      try {
-        requireProjectAnchor(report.projectLatitude, report.projectLongitude);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Pin lokasi proyek belum ditetapkan.';
-        setActionError(message);
-        throw new Error(message);
-      }
-    }
-    const evidence = {
-      photoBlob: capturedData.photoBlob,
-      latitude: capturedData.latitude,
-      longitude: capturedData.longitude,
-      accuracy: capturedData.accuracy,
+    if (!navigator.onLine) throw new Error('Internet wajib untuk menyimpan bukti GPS dan foto. Sambungkan internet lalu ambil ulang.');
+    if (attendanceNeedsRefresh.current) throw new Error('Hasil sebelumnya belum terkonfirmasi. Tutup kamera lalu muat ulang tugas.');
+    requireUsableLocation(capturedData);
+
+    const evidence: EvidencePayload = {
+      ...capturedData,
       capturedAt: new Date().toISOString(),
       photoTag,
     };
-
-    const saveEvidenceToBrowserCache = async () => {
-      const queueAction: QueuedAction =
-        type === 'CHECK_IN' ? 'CHECK_IN' : type === 'PROGRESS' ? 'PROGRESS' : 'CHECK_OUT';
-      await enqueue(queueAction, report.id, evidence);
-      await refreshQueueState();
-
-      const nowIso = new Date().toISOString();
-      const previewUrl =
-        typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
-          ? URL.createObjectURL(capturedData.photoBlob)
-          : '';
-      const nextReports =
-        type === 'CHECK_IN'
-          ? applyOptimisticOfflineCheckIn(reports, report.id, evidence, nowIso, previewUrl)
-          : applyOptimisticOfflineProgress(reports, report.id, evidence, nowIso, previewUrl);
-      setReports(nextReports);
-      persistLocalReportsCache(nextReports);
-
-      setActiveCameraAction(null);
-      if (type === 'CHECK_IN') {
-        setSelectedReportId(report.id);
-        navigateTo('worksheet', { reset: true });
-      }
-      if (type === 'CHECK_OUT') {
-        setIsViewingHistoryDetail(false);
-        navigateTo('completion', { reset: true });
-      }
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
-        setIsNetworkUnstable(true);
-      }
-      showToast('Tersimpan di cache browser. Otomatis dikirim saat koneksi normal.');
-    };
-
-    if (type !== 'CHECK_OUT' && typeof navigator !== 'undefined' && !navigator.onLine) {
-      await saveEvidenceToBrowserCache();
-      return;
-    }
-
     try {
       if (type === 'CHECK_IN') {
         const updated = await checkIn(report.id, evidence);
+        const refreshed = await loadData();
+        if (identityRef.current !== identity) return;
+        if (!refreshed) setReports(prev => prev.map(r => r.id === updated.id ? updated : r));
         setActiveCameraAction(null);
-        await loadData();
         setSelectedReportId(updated.id);
+        setSelectedProjectDetailId(updated.projectId);
         navigateTo('worksheet', { reset: true });
-        showToast(
-          `Check-in tercatat (${updated.checkInDistance != null ? formatDistance(updated.checkInDistance) : 'GPS aktif'}).`
-        );
+        showToast(attendanceSavedMessage(type, refreshed,
+          updated.checkInValid !== true || resolveAttendanceAnchor(updated).provisional));
       } else if (type === 'PROGRESS') {
         const updated = await addProgressPhoto(report.id, evidence);
+        const refreshed = await loadData();
+        if (identityRef.current !== identity) return;
+        if (!refreshed) setReports(prev => prev.map(r => r.id === updated.id ? updated : r));
         setActiveCameraAction(null);
-        await loadData();
-        showToast(`Foto tersimpan (${updated.photos.length}/6 foto).`);
+        showToast(attendanceSavedMessage(type, refreshed, false));
       } else {
         setCheckoutEvidence({ report, evidence });
         setActiveCameraAction(null);
       }
     } catch (err) {
-      if (isNetworkOfflineError(err)) {
-        await saveEvidenceToBrowserCache();
-      } else {
-        const msg = err instanceof Error ? err.message : 'Gagal menyimpan foto. Coba lagi.';
-        setActionError(msg);
-        throw new Error(msg);
+      if (err instanceof AttendanceStateUnknownError || isNetworkOfflineError(err)) {
+        if (identityRef.current !== identity) return;
+        attendanceNeedsRefresh.current = true;
+        setFreshness('stale');
+        setActiveCameraAction(null);
+        if (type !== 'PROGRESS') navigateTo('jobs', { reset: true });
+        setActionError(err instanceof AttendanceStateUnknownError
+          ? err.message
+          : 'Koneksi terputus. Bukti belum dapat dipastikan tersimpan. Muat ulang status tugas sebelum mengambil bukti baru.');
+        await loadData();
+        return;
       }
+      throw new Error(err instanceof Error ? err.message : 'Gagal menyimpan foto. Coba lagi.');
     }
   };
 
   const handleSaveTreatmentFromWorksheet = async (input: TreatmentInput) => {
-    if (!activeTaskReport) return;
-
-    const saveTreatmentToBrowserCache = async () => {
-      await enqueueTreatment(activeTaskReport.id, input);
-      await refreshQueueState();
-      const nextReports = applyOptimisticOfflineTreatment(reports, activeTaskReport.id, input);
-      setReports(nextReports);
-      persistLocalReportsCache(nextReports);
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
-        setIsNetworkUnstable(true);
-      }
-      showToast('Data laporan disimpan di cache browser. Otomatis dikirim saat online.');
-    };
-
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      await saveTreatmentToBrowserCache();
-      return;
-    }
-
+    if (!activeTaskReport) throw new Error('Tugas tidak tersedia.');
+    if (!navigator.onLine) throw new Error('Internet wajib untuk mengirim laporan. Draf lembar kerja tetap lokal dan belum terkirim.');
     try {
       const updated = await submitTreatment(activeTaskReport.id, input);
-      await loadData();
+      const refreshed = await loadData();
+      if (identityRef.current !== identity) return;
+      if (!refreshed) {
+        setReports(prev => prev.map(r => r.id === updated.id ? updated : r));
+        showToast('Data laporan tersimpan. Daftar terbaru belum dapat dimuat.');
+      }
       setSelectedReportId(updated.id);
     } catch (err) {
       if (isNetworkOfflineError(err)) {
-        await saveTreatmentToBrowserCache();
-      } else {
-        throw err;
+        throw new Error('Koneksi terputus. Laporan belum dapat dipastikan terkirim; periksa status sebelum mencoba lagi.');
       }
+      throw err;
     }
   };
 
   const handleProceedToClientSign = (prefill: WorksheetClientPrefill) => {
     if (!activeTaskReport) return;
+    if (attendanceNeedsRefresh.current) {
+      setActionError('Hasil presensi sebelumnya belum terkonfirmasi. Muat ulang tugas sebelum melanjutkan.');
+      return;
+    }
+    if (!navigator.onLine) {
+      setActionError('Internet wajib untuk check-out. Draf lembar kerja belum terkirim.');
+      return;
+    }
     setClientPrefill(prefill);
     setActiveCameraAction({ type: 'CHECK_OUT', report: activeTaskReport });
   };
@@ -990,57 +861,46 @@ export const ExecutorHome: React.FC = () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       throw new Error('Tidak ada koneksi. Penilaian belum terkirim; sambungkan internet dan minta PIC mencoba lagi.');
     }
-    const fullEvidence = { ...evidence, ...reviewData, technicianSignature: clientPrefill?.technicianSignature };
+    const fullEvidence = {
+      ...evidence, ...reviewData,
+      technicianSignature: clientPrefill?.technicianSignature,
+      ...(clientPrefill?.monitoringNotes ? { notes: clientPrefill.monitoringNotes } : {}),
+    };
     let completed: WorkReport;
     try {
       completed = await checkOut(report.id, fullEvidence);
     } catch (err) {
-      if (isNetworkOfflineError(err)) {
-        throw new Error('Koneksi terputus. Penilaian belum dapat dipastikan terkirim; periksa status pekerjaan sebelum mencoba lagi.');
+      if (err instanceof AttendanceStateUnknownError || isNetworkOfflineError(err)) {
+        if (identityRef.current !== identity) return;
+        attendanceNeedsRefresh.current = true;
+        setFreshness('stale');
+        setCheckoutEvidence(null);
+        setClientPrefill(null);
+        navigateTo('jobs', { reset: true });
+        setActionError(err instanceof AttendanceStateUnknownError ? err.message
+          : 'Koneksi terputus. Penilaian belum dapat dipastikan terkirim; muat ulang tugas sebelum mengambil bukti baru.');
+        await loadData();
+        return;
       }
       throw new Error(err instanceof Error ? err.message : 'Gagal menyelesaikan pekerjaan. Coba lagi.');
     }
+    if (identityRef.current !== identity) return;
     setCheckoutEvidence(null);
     setClientPrefill(null);
     try {
-      localStorage.removeItem(`fw_tech_draft_${report.id}`);
+      localStorage.removeItem(technicianDraftKey(user.uid, user.companyId, report.id));
     } catch {
       // ignore
     }
     // Check-out has already committed: a later refresh failure must not imply it failed.
     let refreshFailed = false;
-    try { await loadData(); } catch { refreshFailed = true; }
+    try { refreshFailed = !(await loadData()); } catch { refreshFailed = true; }
+    if (identityRef.current !== identity) return;
+    if (refreshFailed) setReports(prev => prev.map(r => r.id === completed.id ? completed : r));
     setSelectedReportId(completed.id);
     setIsViewingHistoryDetail(false);
     navigateTo('completion', { reset: true });
-    showToast(refreshFailed
-      ? 'Pekerjaan tersimpan. Data belum dimuat ulang; coba sinkronkan kembali.'
-      : 'Pekerjaan selesai & Berita Acara siap dikirim.');
-  };
-
-  const handleClearCache = async () => {
-    const cleared = await clearSafeTechnicianCache();
-    setCacheNotice(
-      cleared > 0
-        ? `${cleared} cache sementara berhasil dibersihkan.`
-        : 'Cache sudah bersih. Antrean offline aktif tetap aman.'
-    );
-    setTimeout(() => setCacheNotice(null), 3500);
-  };
-
-  const handleRequestClearCache = () => {
-    confirmAction({
-      tone: 'danger',
-      title: 'Bersihkan Cache Foto?',
-      description:
-        'Cache sementara foto di perangkat ini akan dihapus untuk menghemat penyimpanan. Antrean offline yang belum terkirim tetap aman.',
-      details: [
-        { label: 'Antrean Offline', value: pendingCount > 0 ? `${pendingCount} data aman` : 'Tidak ada antrean' },
-      ],
-      confirmLabel: 'Ya, Bersihkan',
-      cancelLabel: 'Batal',
-      onConfirm: handleClearCache,
-    });
+    showToast(attendanceSavedMessage('CHECK_OUT', !refreshFailed, completed.status === 'FLAGGED'));
   };
 
   const handleRequestSync = () => {
@@ -1048,14 +908,14 @@ export const ExecutorHome: React.FC = () => {
     if (pendingCount > 0) {
       confirmAction({
         tone: 'warning',
-        title: 'Kirim Antrean Offline?',
+        title: 'Muat Ulang Jadwal?',
         description:
-          'Data pekerjaan dan foto yang tertunda di perangkat akan dikirim ke server sekarang.',
+          'Antrean lama tidak dikirim otomatis untuk mencegah data ganda. Koordinasikan penanganannya dengan Admin.',
         details: [
           { label: 'Data Tertunda', value: `${pendingCount} antrean` },
           { label: 'Koneksi', value: isOnline ? 'Online' : 'Offline' },
         ],
-        confirmLabel: 'Ya, Sinkronkan',
+        confirmLabel: 'Ya, Muat Ulang',
         cancelLabel: 'Nanti Saja',
         onConfirm: () => attemptSync(),
       });
@@ -1066,7 +926,7 @@ export const ExecutorHome: React.FC = () => {
       title: 'Sinkronkan Data Lapangan?',
       description: 'Memuat ulang jadwal tugas dan status laporan terbaru dari server.',
       details: [{ label: 'Status Koneksi', value: isOnline ? 'Online' : 'Offline' }],
-      confirmLabel: 'Ya, Sinkronkan',
+      confirmLabel: 'Ya, Muat Ulang',
       cancelLabel: 'Batal',
       onConfirm: () => attemptSync(),
     });
@@ -1078,13 +938,13 @@ export const ExecutorHome: React.FC = () => {
       title: 'Keluar dari Akun Teknisi?',
       description:
         pendingCount > 0
-          ? `Masih ada ${pendingCount} data antrean offline yang belum terkirim. Anda dapat keluar sekarang, namun disarankan sinkronkan data terlebih dahulu.`
+          ? `Masih ada ${pendingCount} data antrean offline yang belum terkirim. Anda dapat keluar sekarang, namun antrean lama tidak dikirim otomatis; koordinasikan dengan Admin.`
           : 'Sesi Anda pada perangkat ini akan diakhiri dan diarahkan kembali ke halaman masuk.',
       details: [
         { label: 'Akun Teknisi', value: user.name },
         {
           label: 'Antrean Offline',
-          value: pendingCount > 0 ? `${pendingCount} belum terkirim` : 'Semua tersinkron',
+          value: pendingCount > 0 ? `${pendingCount} belum terkirim` : 'Tidak ada antrean akun yang terdeteksi',
         },
       ],
       confirmLabel: 'Ya, Keluar',
@@ -1094,11 +954,26 @@ export const ExecutorHome: React.FC = () => {
   };
 
   const handleRequestCheckInCamera = (report: WorkReport) => {
+    if (report.status !== 'READY') {
+      setActionError('Check-in hanya tersedia untuk tugas siap dikerjakan.');
+      return;
+    }
+    if (attendanceNeedsRefresh.current) {
+      setActionError('Hasil presensi sebelumnya belum terkonfirmasi. Muat ulang tugas sebelum melanjutkan.');
+      return;
+    }
+    if (!navigator.onLine) {
+      setActionError('Internet wajib untuk check-in. Sambungkan internet lalu coba lagi.');
+      return;
+    }
+    const anchor = resolveAttendanceAnchor(report);
     confirmAction({
       tone: 'primary',
       title: 'Mulai Check-in & Buka Kamera?',
       description:
-        'Kamera dan validasi posisi GPS akan dibuka untuk mencatat waktu kehadiran Anda di lokasi kerja.',
+        anchor.provisional
+          ? 'Pin proyek belum ditetapkan. GPS check-in pertama menjadi pin sementara untuk laporan ini saja. Wajib tinjauan Admin.'
+          : 'Kamera dan GPS akan mencatat kehadiran. Di luar radius tetap boleh bekerja, tetapi wajib tinjauan Admin.',
       details: [
         { label: 'Nomor WO', value: formatWoCode(report.id) },
         { label: 'Lokasi', value: report.projectName },
@@ -1106,7 +981,10 @@ export const ExecutorHome: React.FC = () => {
       ],
       confirmLabel: 'Ya, Buka Kamera',
       cancelLabel: 'Batal',
-      onConfirm: () => setActiveCameraAction({ type: 'CHECK_IN', report }),
+      onConfirm: () => {
+        if (!navigator.onLine) throw new Error('Koneksi terputus. Internet wajib untuk check-in.');
+        setActiveCameraAction({ type: 'CHECK_IN', report });
+      },
     });
   };
 
@@ -1180,12 +1058,13 @@ export const ExecutorHome: React.FC = () => {
       (showGpsPrompt && gpsPermissionStatus !== 'granted')
   );
 
-  const syncStatus = resolveSyncStatus({
+  const syncStatus = resolveFieldSyncStatus({
     isOnline,
     isSyncing,
     isNetworkUnstable,
     pendingCount,
     lastSyncedAt,
+    freshness,
   });
 
   // Reusable Frosted Fieldwork Top Header + Sync Status Bar
@@ -1395,7 +1274,7 @@ export const ExecutorHome: React.FC = () => {
               {/* 3-Column Divided Compact KPI Strip */}
               <section
                 data-tour="kpi-strip"
-                aria-label="Ringkasan Tugas Hari Ini"
+                aria-label="Ringkasan Tugas"
                 className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] grid grid-cols-3 divide-x divide-[var(--tl-border)] py-3"
               >
                 <button
@@ -1422,21 +1301,22 @@ export const ExecutorHome: React.FC = () => {
                     {completedJobs.length}
                   </strong>
                   <span className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mt-1">
-                    Selesai
+                    Selesai (semua)
                   </span>
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    pendingCount > 0 ? handleRequestSync() : navigateTo('jobs', { reset: true })
-                  }
+                  onClick={() => {
+                    selectTaskDayTab('all');
+                    navigateTo('jobs', { reset: true });
+                  }}
                   className="px-2 text-center cursor-pointer"
                 >
                   <strong className="block text-[18px] font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 leading-none">
-                    {pendingCount > 0 ? pendingCount : activeQueueJobs.filter(j => j.status !== 'WORKING').length}
+                    {activeQueueJobs.length}
                   </strong>
                   <span className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mt-1">
-                    Pending
+                    Aktif (semua)
                   </span>
                 </button>
               </section>
@@ -1713,7 +1593,7 @@ export const ExecutorHome: React.FC = () => {
                         ? 'Menyinkronkan...'
                         : pendingCount > 0
                         ? `${pendingCount} Antrean`
-                        : 'Tersinkron'}
+                        : freshness === 'fresh' ? 'Data terbaru dimuat' : 'Belum dimuat ulang'}
                     </span>
                   </div>
                 </button>
@@ -1899,7 +1779,20 @@ export const ExecutorHome: React.FC = () => {
                         key={tab.id}
                         type="button"
                         role="tab"
-                        aria-selected={active && !taskDateFilter}
+                        id={`task-day-${tab.id}`}
+                        aria-controls="task-list-panel"
+                        aria-selected={active}
+                        tabIndex={taskDayTab === tab.id ? 0 : -1}
+                        onKeyDown={e => {
+                          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+                          e.preventDefault();
+                          const at = TASK_DAY_ORDER.indexOf(tab.id);
+                          const index = e.key === 'Home' ? 0 : e.key === 'End' ? TASK_DAY_ORDER.length - 1
+                            : (at + (e.key === 'ArrowLeft' ? -1 : 1) + TASK_DAY_ORDER.length) % TASK_DAY_ORDER.length;
+                          const next = TASK_DAY_ORDER[index];
+                          selectTaskDayTab(next);
+                          document.getElementById(`task-day-${next}`)?.focus();
+                        }}
                         onClick={() => selectTaskDayTab(tab.id)}
                         className={`relative min-h-[38px] px-1.5 rounded-xl text-[12px] font-bold transition-colors duration-150 cursor-pointer flex items-center justify-center gap-1 select-none ${
                           active
@@ -1946,6 +1839,7 @@ export const ExecutorHome: React.FC = () => {
                 <Search size={16} className="absolute left-3.5 text-[var(--tl-outline)]" />
                 <input
                   type="text"
+                  aria-label="Cari tugas"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Cari WO, lokasi, atau klien..."
@@ -1964,7 +1858,7 @@ export const ExecutorHome: React.FC = () => {
               </div>
 
               {/* Task Cards Stream */}
-              <div data-tour="jobs-list" className="overflow-x-clip">
+              <div data-tour="jobs-list" id="task-list-panel" role="tabpanel" aria-labelledby={`task-day-${taskDayTab}`} className="overflow-x-clip">
                 {(() => {
                   const tabMotion = createTabContentVariants(taskDayDir);
                   return (
@@ -1979,11 +1873,11 @@ export const ExecutorHome: React.FC = () => {
                       const isDone = ['COMPLETED', 'REVIEWED', 'FLAGGED'].includes(status);
                       const isWorking = status === 'WORKING';
                       const woCode = formatWoCode(report?.id || project.id);
-                      const isDetailsOpen = Boolean(expandedJobIds[project.id]);
+                      const isDetailsOpen = Boolean(expandedJobIds[report.id]);
 
                       return (
                         <motion.article
-                          key={project.id}
+                          key={report.id}
                           initial={{ opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{
@@ -2025,7 +1919,7 @@ export const ExecutorHome: React.FC = () => {
                             <button
                               type="button"
                               aria-expanded={isDetailsOpen}
-                              onClick={() => toggleJobDetails(project.id)}
+                              onClick={() => toggleJobDetails(report.id)}
                               className="w-full min-h-[40px] px-3 py-2 flex items-center justify-between text-[11.5px] font-bold text-[var(--tl-primary)] cursor-pointer select-none transition-colors hover:bg-[var(--tl-container)]/40"
                             >
                               <span>Rincian Tugas &amp; Lokasi</span>
@@ -2039,7 +1933,7 @@ export const ExecutorHome: React.FC = () => {
                             <AnimatePresence initial={false}>
                               {isDetailsOpen && (
                                 <motion.div
-                                  key={`job-details-${project.id}`}
+                                  key={`job-details-${report.id}`}
                                   variants={COLLAPSE_PANEL_VARIANTS}
                                   initial="initial"
                                   animate="animate"
@@ -2049,7 +1943,7 @@ export const ExecutorHome: React.FC = () => {
                                   <div className="px-3 pb-3 pt-2 space-y-2 border-t border-[var(--tl-container)] text-[11.5px]">
                                     <div className="flex items-center justify-between">
                                       <span className="text-[var(--tl-text-variant)]">Tanggal Kerja</span>
-                                      <strong className="text-[var(--tl-text)]">{formatShortDateId(project.workDate)}</strong>
+                                      <strong className="text-[var(--tl-text)]">{formatShortDateId(fieldTaskDate(report, project))}</strong>
                                     </div>
                                     <div className="flex items-center justify-between">
                                       <span className="text-[var(--tl-text-variant)]">Radius GPS</span>
@@ -2105,7 +1999,7 @@ export const ExecutorHome: React.FC = () => {
                                 ? 'Lihat Bukti Selesai'
                                 : isWorking
                                 ? 'Lanjutkan Kerja'
-                                : 'Mulai Kerjakan'}
+                                : status === 'DRAFT' ? 'Lihat Detail' : 'Mulai Kerjakan'}
                             </span>
                             <ArrowRight size={14} />
                           </button>
@@ -2123,13 +2017,13 @@ export const ExecutorHome: React.FC = () => {
                         <p className="text-xs font-medium text-[var(--tl-text-variant)]">
                           Tidak ada jadwal tugas yang sesuai dengan filter.
                         </p>
-                        {taskDayTab !== 'all' && projects.length > 0 && (
+                        {taskDayTab !== 'all' && categorizedProjects.all.length > 0 && (
                           <button
                             type="button"
                             onClick={() => selectTaskDayTab('all')}
                             className="min-h-[38px] px-4 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-primary)] text-xs font-bold cursor-pointer transition-colors"
                           >
-                            Tampilkan Semua ({projects.length})
+                            Tampilkan Semua ({categorizedProjects.all.length})
                           </button>
                         )}
                       </motion.div>
@@ -2163,7 +2057,7 @@ export const ExecutorHome: React.FC = () => {
             const serviceType = repObj?.serviceType || projObj?.serviceType || 'GENERAL_PEST_CONTROL';
             const lat = repObj?.projectLatitude ?? projObj?.latitude;
             const lng = repObj?.projectLongitude ?? projObj?.longitude;
-            const schedStr = `${formatShortDateId(projObj?.workDate || repObj?.workDate || projObj?.createdAt || repObj?.createdAt)} · ${formatTimeWib(
+            const schedStr = `${formatShortDateId(fieldTaskDate(repObj, projObj))} · ${formatTimeWib(
               repObj?.scheduledStartTime || projObj?.scheduledStartTime
             )}`;
 
@@ -2215,7 +2109,7 @@ export const ExecutorHome: React.FC = () => {
                           <small className="text-[11px] text-[var(--tl-text-variant)]">
                             Radius validasi GPS: {radiusMeters} meter
                           </small>
-                          {typeof lat === 'number' && typeof lng === 'number' && (
+                          {isUsableLocation(lat, lng, 1) && (
                             <a
                               href={`https://maps.google.com/?q=${lat},${lng}`}
                               target="_blank"
@@ -2259,7 +2153,9 @@ export const ExecutorHome: React.FC = () => {
                 </main>
 
                 <div className="tech-sticky-tray">
-                  {repObj && (repObj.status === 'READY' || repObj.status === 'DRAFT') ? (
+                  {repObj.status === 'DRAFT' ? (
+                    <p role="status" className="w-full rounded-xl p-3 bg-[var(--tl-low)] text-xs font-semibold text-[var(--tl-text-variant)] text-center">Menunggu Admin menyiapkan tugas.</p>
+                  ) : repObj.status === 'READY' ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -2344,16 +2240,20 @@ export const ExecutorHome: React.FC = () => {
                   {activeTaskReport.projectName}
                 </h1>
                 <p className="text-[12px] text-[var(--tl-text-variant)] leading-relaxed">
-                  Ambil 1 foto kehadiran untuk memvalidasi posisi GPS di area kerja (radius{' '}
-                  <strong className="text-[var(--tl-text)]">{activeTaskReport.projectRadius}m</strong>).
+                  {resolveAttendanceAnchor(activeTaskReport).provisional
+                    ? 'Pin proyek belum ditetapkan. GPS check-in pertama digunakan sebagai pin sementara untuk laporan ini, bukan pin proyek. Wajib tinjauan Admin.'
+                    : `Ambil foto kehadiran dengan GPS aktif (radius ${resolveAttendanceAnchor(activeTaskReport).radius}m). Di luar radius tetap boleh bekerja dan wajib tinjauan Admin.`}
                 </p>
               </div>
             </main>
 
             <div className="tech-sticky-tray">
+              {!isOnline && <p role="status" className="text-xs text-[var(--tl-error)] pb-2">Internet wajib untuk check-in.</p>}
+              {activeTaskReport.status !== 'READY' && <p role="status" className="text-xs pb-2">Status tugas telah berubah. Buka kembali daftar tugas.</p>}
               <button
                 type="button"
                 onClick={() => handleRequestCheckInCamera(activeTaskReport)}
+                disabled={!isOnline || activeTaskReport.status !== 'READY'}
                 className="w-full min-h-[46px] rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-[12.5px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] cursor-pointer"
               >
                 <Camera size={16} />
@@ -2379,9 +2279,11 @@ export const ExecutorHome: React.FC = () => {
             onManualSync={() => attemptSync()}
             onBack={() => goBack('home')}
             onOpenGuide={handleOpenGuidePrompt}
-            onCapturePhoto={tag =>
-              setActiveCameraAction({ type: 'PROGRESS', report: activeTaskReport, photoTag: tag })
-            }
+            onCapturePhoto={tag => {
+              if (!navigator.onLine) setActionError('Internet wajib untuk unggah foto progres.');
+              else if (attendanceNeedsRefresh.current) setActionError('Muat ulang tugas sebelum mengambil bukti baru.');
+              else setActiveCameraAction({ type: 'PROGRESS', report: activeTaskReport, photoTag: tag });
+            }}
             onViewPhoto={photo => setViewingPhoto(photo)}
             onSaveTreatment={handleSaveTreatmentFromWorksheet}
             onProceedToClientSign={handleProceedToClientSign}
@@ -2420,12 +2322,16 @@ export const ExecutorHome: React.FC = () => {
                 setIsViewingHistoryDetail(true);
                 navigateTo('completion');
               }}
-              onRequestDownloadPdf={rep =>
+              onRequestDownloadPdf={rep => {
+                if (!navigator.onLine) {
+                  setActionError('Internet wajib untuk memuat foto dan pengesahan PDF lengkap. Sambungkan internet lalu coba lagi.');
+                  return;
+                }
                 confirmAction({
                   tone: 'primary',
-                  title: 'Unduh Salinan PDF (Offline)?',
+                  title: 'Unduh Salinan PDF?',
                   description:
-                    'Simpan laporan pekerjaan selesai ini dalam format PDF agar bisa dibuka kapan saja tanpa koneksi internet.',
+                    'Muat laporan dan bukti dari server, lalu simpan PDF yang dapat Anda buka tanpa internet.',
                   details: [
                     { label: 'Nomor WO', value: formatWoCode(rep.id) },
                     { label: 'Lokasi', value: rep.projectName },
@@ -2433,11 +2339,14 @@ export const ExecutorHome: React.FC = () => {
                   ],
                   confirmLabel: 'Ya, Unduh PDF',
                   onConfirm: async () => {
+                    if (!navigator.onLine) throw new Error('Internet wajib memuat laporan PDF.');
                     setDownloadingPdfId(rep.id);
                     try {
-                      const res = await exportReportToPdf(rep, undefined, {
+                      const latest = await fetchWorkReport(rep.id);
+                      if (identityRef.current !== identity) return;
+                      const res = await exportReportToPdf(latest, undefined, {
                         companyId: user?.companyId,
-                        createdBy: rep.executorName || user?.name || 'Teknisi Lapangan',
+                        createdBy: latest.executorName || user?.name || 'Teknisi Lapangan',
                       });
                       setToastMsg(`PDF tersimpan (${formatFileSizeKb(res.sizeBytes)}): ${res.filename}`);
                     } catch {
@@ -2446,8 +2355,8 @@ export const ExecutorHome: React.FC = () => {
                       setDownloadingPdfId(null);
                     }
                   },
-                })
-              }
+                });
+              }}
             />
           </>
         )}
@@ -2483,15 +2392,15 @@ export const ExecutorHome: React.FC = () => {
                 </div>
                 <div className="px-2 text-center">
                   <strong className="block text-[17.5px] font-mono font-bold tabular-nums text-[var(--tl-secondary)]">
-                    {monthlyStats.syncRate}%
+                    {monthlyStats.totalCompleted}
                   </strong>
-                  <span className="text-[11px] font-semibold text-[var(--tl-text-variant)]">Terkirim</span>
+                  <span className="text-[11px] font-semibold text-[var(--tl-text-variant)]">Selesai (semua)</span>
                 </div>
                 <div className="px-2 text-center">
                   <strong className="block text-[17.5px] font-mono font-bold tabular-nums text-[var(--tl-text)]">
                     {pendingCount}
                   </strong>
-                  <span className="text-[11px] font-semibold text-[var(--tl-text-variant)]">Antrean</span>
+                  <span className="text-[11px] font-semibold text-[var(--tl-text-variant)]">Antrean lama (akun)</span>
                 </div>
               </div>
 
@@ -2556,12 +2465,6 @@ export const ExecutorHome: React.FC = () => {
                 </LayoutGroup>
               </div>
 
-              {cacheNotice && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] text-xs font-semibold">
-                  {cacheNotice}
-                </div>
-              )}
-
               {/* Account & Maintenance Actions */}
               <div
                 data-tour="profile-actions"
@@ -2578,10 +2481,10 @@ export const ExecutorHome: React.FC = () => {
                       <CloudOff size={18} className="text-amber-600" />
                       <span>
                         <strong className="block text-xs font-bold text-[var(--tl-text)]">
-                          Sinkronkan Antrean Offline ({pendingItems.length})
+                          Antrean Lama ({pendingItems.length})
                         </strong>
                         <small className="text-[11px] text-[var(--tl-text-variant)]">
-                          {isSyncing ? 'Sedang mengirim...' : 'Ketuk untuk kirim ulang'}
+                          {isSyncing ? 'Memuat jadwal...' : 'Tidak dikirim otomatis; hubungi Admin'}
                         </small>
                       </span>
                     </span>
@@ -2589,24 +2492,9 @@ export const ExecutorHome: React.FC = () => {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleRequestClearCache}
-                  className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between text-left cursor-pointer hover:bg-[var(--tl-low)]/60"
-                >
-                  <span className="flex items-center gap-3">
-                    <Trash2 size={18} className="text-[var(--tl-text-variant)]" />
-                    <span>
-                      <strong className="block text-xs font-bold text-[var(--tl-text)]">
-                        Bersihkan Cache Foto
-                      </strong>
-                      <small className="text-[11px] text-[var(--tl-text-variant)]">
-                        Aman, tidak menghapus antrean offline
-                      </small>
-                    </span>
-                  </span>
-                  <ChevronRight size={16} className="text-[var(--tl-outline)]" />
-                </button>
+                <div className="px-4 py-3 text-left text-xs text-[var(--tl-text-variant)]">
+                  Draf lokal dan antrean lama tidak dikirim ulang atau dihapus otomatis. Hubungi Admin jika perlu penanganan bukti yang belum terkirim.
+                </div>
 
                 <button
                   type="button"
@@ -2809,11 +2697,6 @@ export const ExecutorHome: React.FC = () => {
           </nav>
         )}
 
-        {/* Hidden compatibility markers for automated QA suite */}
-        <span className="sr-only">
-          Selamat Pagi Jadwal Detail Hari ini Notes : Clock In MoreVerticalDetail Proyek Detail Riwayat Completed
-          <MoreVertical size={1} />
-        </span>
       </div>
 
       {/* Modals & Sheets */}
@@ -2827,12 +2710,16 @@ export const ExecutorHome: React.FC = () => {
         <CameraCaptureModal
           photoType={activeCameraAction.type}
           projectName={activeCameraAction.report.projectName}
-          projectLat={activeCameraAction.report.projectLatitude}
-          projectLng={activeCameraAction.report.projectLongitude}
-          projectRadius={activeCameraAction.report.projectRadius}
+          projectLat={resolveAttendanceAnchor(activeCameraAction.report).latitude}
+          projectLng={resolveAttendanceAnchor(activeCameraAction.report).longitude}
+          projectRadius={resolveAttendanceAnchor(activeCameraAction.report).radius}
+          provisionalPin={resolveAttendanceAnchor(activeCameraAction.report).provisional}
           executorName={user.name}
           onCaptureComplete={handleCaptureComplete}
-          onClose={() => setActiveCameraAction(null)}
+          onClose={() => {
+            if (activeCameraAction.type === 'CHECK_OUT') setClientPrefill(null);
+            setActiveCameraAction(null);
+          }}
         />
       )}
 
@@ -2846,6 +2733,7 @@ export const ExecutorHome: React.FC = () => {
             projectName={checkoutEvidence.report.projectName}
             onClose={() => {
               setCheckoutEvidence(null);
+              setClientPrefill(null);
               setPage('worksheet');
             }}
             onSubmit={handleCustomerReviewSubmit}
