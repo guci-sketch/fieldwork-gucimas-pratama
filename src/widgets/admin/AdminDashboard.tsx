@@ -213,14 +213,12 @@ export const AdminDashboard: React.FC = () => {
   const [creatingUser, setCreatingUser] = useState(false);
   const [userSearchQ, setUserSearchQ] = useState('');
   const [memberStatusFilter, setMemberStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
-  const [memberGeofenceMap, setMemberGeofenceMap] = useState<Record<string, boolean>>({});
   const [trackingMode, setTrackingMode] = useState<'live' | 'journey'>('live');
   const [trackingMemberSearch, setTrackingMemberSearch] = useState('');
   const [selectedTrackingUserId, setSelectedTrackingUserId] = useState<string | null>(null);
   const [defaultGeofenceRadius, setDefaultGeofenceRadius] = useState<number>(250);
   const [geofenceRadiusSaved, setGeofenceRadiusSaved] = useState<boolean>(false);
   const [visitTargets, setVisitTargets] = useState<Record<string, number>>({});
-  const [liveTrackingEnabled, setLiveTrackingEnabled] = useState<boolean>(true);
   const [masterFeedbackEnabled, setMasterFeedbackEnabled] = useState<boolean>(true);
   const [liveTrackingAreas, setLiveTrackingAreas] = useState<{ id: string; name: string; radiusMeters: number }[]>([
     { id: 'area-1', name: 'Area Operasional Jabodetabek', radiusMeters: 250 },
@@ -2999,26 +2997,11 @@ export const AdminDashboard: React.FC = () => {
                                     <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
                                       Aplikasi: {u.is_active ? 'Aktif' : 'Nonaktif'}
                                     </span>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setMemberGeofenceMap(prev => ({
-                                          ...prev,
-                                          [u.id]: !(prev[u.id] ?? true),
-                                        }))
-                                      }
-                                      className={`px-2 py-0.5 rounded-md border font-bold cursor-pointer ${
-                                        (memberGeofenceMap[u.id] ?? true)
-                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                          : 'bg-amber-50 text-amber-700 border-amber-200'
-                                      }`}
-                                      title="Klik untuk mengubah aturan batas jarak lokasi pada anggota ini"
-                                    >
-                                      Batas Jarak GPS: {(memberGeofenceMap[u.id] ?? true) ? 'Wajib Sesuai Lokasi' : 'Fleksibel'}
-                                    </button>
-                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
-                                      Pantau Lokasi: {liveTrackingEnabled ? 'Aktif' : 'Nonaktif'}
-                                    </span>
+                                    {u.role === 'TEKNISI_LAPANGAN' && (
+                                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
+                                        Di luar radius: Tinjauan Admin
+                                      </span>
+                                    )}
                                   </div>
 
                                   <div className="text-[11px] text-[var(--text-muted)]">

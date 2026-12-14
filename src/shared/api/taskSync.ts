@@ -50,6 +50,15 @@ export function taskSyncError(stage: TaskSyncStage, error: unknown, status?: num
   return new TaskSyncError(stage, httpStatus && httpStatus >= 400 ? `HTTP_${httpStatus}` : 'UNKNOWN', httpStatus);
 }
 
+/**
+ * team_members is JSONB, not a PostgreSQL array. Supabase's contains() array
+ * overload builds a PG array literal; JSON objects become [object Object].
+ * Pass a JSON string to preserve the JSONB containment operand.
+ */
+export function teamMemberContainment(uid: string): string {
+  return JSON.stringify([{ id: uid }]);
+}
+
 export interface TaskBundle { reports: WorkReport[]; projects: Project[] }
 
 type EmbeddedTaskRow = {

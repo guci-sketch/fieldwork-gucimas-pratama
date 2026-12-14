@@ -472,16 +472,16 @@ Tidak ada mutasi data dilakukan pada blackbox RUN-H. Release gate tetap BLOCKED.
 - [x] N-01 RUN-M PREVIEW/VERIFY dari pemilik: metadata 4 RPC service-only, users RLS ON, tidak ada quota baru.
 - [x] N-02 Login teknisi terkonfirmasi pada staging (satu akun; belum membuktikan provisioning Admin).
 - [x] N-03 Claim fixture QA_RUN_L_20261214_SELF_CLAIM sukses UI; panel tidak lagi menawarkan tugas.
-- [ ] N-03B Claim DB event/persistensi: hasil diagnostic belum tersedia.
+- [x] N-03B Claim DB event/persistensi: hasil diagnostic dari pemilik fixture_count=1, fixture_assigned=true, claim_event_count=1 dan total=1.
 - [ ] N-04 **FAIL staging P0:** pemuatan jadwal gagal berulang setelah login dan claim; penyebab persis staging belum terbukti.
 - [x] N-04F **FIXED LOCAL:** satu report-project bundle, hilangkan query GET proyek redundant/cap 120; error stage/code FW-SYNC, stale cache dan actor guard. 7 test baru PASS.
-- [ ] N-04R Deploy dan retest kode error / fixture muncul tepat satu.
+- [x] N-04R Deploy RUN-N retest: FW-SYNC-TEAM-22P02 teramati; fix root cause RUN-O, fixture UI masih FAIL pending deployment.
 - [ ] N-05 Owner/team/manual dan legacy admin-owned boundary, Arsip >120, filter tanggal dan race identity: local regression PASS sebagian; live NOT RUN.
-- [ ] N-06 Event Admin atas claim: BLOCKED akses Admin aman.
-- [ ] N-07 L-B01: FAIL staging RUN-L (Admin muncul sebagai teknisi); **FIXED LOCAL**, belum retest.
-- [ ] N-08 L-B02: FAIL source RUN-L (rute/titik/timestamp synthetic); **FIXED LOCAL** tracking presensi aktual, tenant dan role, tanpa fallback fabricated, WIB dan atribusi legacy jelas; 10 test baru PASS. PostgREST/RLS GPS peta live belum diuji.
+- [x] N-06 Event Admin atas claim: retest RUN-O PASS UI; event tampil, Lihat laporan membuka fixture yang tepat.
+- [x] N-07 L-B01: PASS staging RUN-O; daftar tiga teknisi, Admin/role ERP absen; status GPS lama dan belum tersedia jujur.
+- [ ] N-08 L-B02: PASS staging RUN-O empty-state (0 titik hari ini, tanpa rute synthetic). Positive real check-in/actor/team dan full GPS RLS pending.
 - [x] N-DB-DIAGNOSTIC disiapkan read-only, static validation PASS (role/JWT lokal transaksi, projection owner/team/detail, claim, ACL legacy, user_locations policy); belum dieksekusi langsung.
-- [ ] N-DB-RUN: pengguna menjalankan diagnostic SQL utuh dan mengirim hasil.
+- [x] N-DB-RUN: pemilik mengirim diagnostic utuh, 13/13 stage ok, identity_matches, projection/detail grants dan FK sesuai. Sample unassigned/other reports visible 0, team sample kosong.
 - [ ] N-09 Runtime Admin buat akun terkonfirmasi, duplicate, token expiry/reuse/concurrency, cross tenant dan role invalid: NOT RUN.
 - [ ] N-10 **P0 SECURITY OPEN:** audit source RPC legacy dan trigger Auth; ACL terbuka, actual definition live belum dipastikan. ERP prototype masih bergantung pada RPC legacy. Migrasi handler ERP dan revoke terkoordinasi sebelum data riil; tidak ada grant/revoke pada RUN-N.
 - [ ] N-11 GPS fisik, di luar 100m masuk Tinjauan, pin sementara, checkout, fake GPS limitations: BLOCKED sync.
@@ -492,3 +492,24 @@ Tidak ada mutasi data dilakukan pada blackbox RUN-H. Release gate tetap BLOCKED.
 - [ ] Deploy RUN-N dan ulangi blackbox; jangan go-live sebelum semua blocker P0/P1 closed dan regression pass.
 
 Laporan dan WBS: FIELDWORK_RUN_N_RETEST_AND_FIX_20261214.md. SQL baca-saja: FIELDWORK_RUN_N_SYNC_DIAGNOSTIC_20261214.sql. Paket source: FIELDWORK_KANDIDAT_RUN_N_SYNC_TRACKING_20261214.zip.
+
+
+## RUN-20261214-O — Root cause sinkronisasi + retest Admin
+**Status: STAGING PATCH PENDING.** 
+- [x] O-01: RUN-N SQL diagnostic dari pemilik; 13/13 tahap ok=true role authenticated, 1 claim event dan fixture assigned, tidak ada kolom missing/denied. RLS metadata OK; positive team dan 2-tenant masih pending.
+- [x] O-02A: Login Teknisi di staging RUN-N berhasil; data stale dengan kode FW-SYNC-TEAM-22P02, tidak ada tugas tampil. 
+- [x] O-02F: FIXED LOCAL root cause SDK PostgREST .contains array objek menghasilkan cs.{[object Object]} invalid JSONB; kirim JSON.stringify sehingga valid. Regresi SDK mock fetch lama 22P02 vs baru sukses. Tidak mengubah SQL/RLS.
+- [ ] O-02R: deploy RUN-O dan retest fixture muncul tepat satu; owner/team positive, archive/date filters.
+- [x] O-03–O-06: Login Admin, dashboard, panel notification satu claim event, detail fixture benar — PASS UI.
+- [x] O-07: L-B01 Peta daftar tiga teknisi tanpa Admin/ERP role, posisi lama terlabel lama. PASS sampel.
+- [x] O-08A: L-B02 Empty route WIB benar (tidak ada check-in hari ini, tidak ada fake rute). 
+- [ ] O-08B: positive check-in nyata, freshness dan actor attribution belum diuji.
+- [x] O-09A: form tambah akun dan undangan dua opsi role — PASS UI.
+- [ ] O-09B: **FAIL STAGING / FIXED LOCAL** Tim & Akun menampilkan Marketing/Inventory dengan aksi manajemen; kandidat query role+tenant, preflight target/caller, backend role guard. Retest staging pending.
+- [ ] O-10: **FAIL STAGING / FIXED LOCAL** badge/toggle GPS hanya state lokal; diganti info outside radius Tinjauan. Retest staging pending.
+- [ ] O-11: runtime provisioning, invitations, deactivate/activate/delete/reset hanya dengan fixture disposable dan otorisasi; NOT RUN. Direct shared RPC status/delete dan legacy Auth masih terbuka untuk audit.
+- [ ] O-12: GPS/check-in/out real, risk, provisional pin, worksheet, PIC, dual signature, PDF, review, Arsip, offline/restore, RLS/Storage, concurrency; BLOCKED pending task refresh.
+- [ ] P0 security: legacy PUBLIC/anon/authenticated ACL dan auto-confirm trigger confirmed metadata; definisi aktual dan koordinasi ERP/lockdown masih diperlukan. Rotasi kredensial yang pernah muncul di chat sebelum produksi.
+- [ ] Deploy RUN-O dan E2E/QA sign-off. Tidak ada SQL APPLY baru.
+- [x] Validasi final RUN-O: lint PASS, 208/208 suite skripsi, 336 PASS / 7 SKIP / 0 FAIL suite all (343 total), build PASS 3 warning lama.
+Laporan root cause, retest dan fix: FIELDWORK_RUN_O_ROOT_CAUSE_AND_RETEST_20261214.md. Paket: FIELDWORK_KANDIDAT_RUN_O_TEAM_FILTER_20261214.zip.

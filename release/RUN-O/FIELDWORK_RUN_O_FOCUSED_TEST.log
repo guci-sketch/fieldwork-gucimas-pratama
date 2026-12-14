@@ -1,0 +1,17 @@
+✔ task bundle preserves empty response without fabricating project or work report (1.676977ms)
+✔ task bundle keeps all 125 projects, deduplicates owner/team overlap, excludes unrelated/manual entries (1.437828ms)
+✔ missing or mismatched project must fail the refresh rather than appear to be an empty schedule (1.728234ms)
+✔ tenant mismatch or unavailable lead fails closed (0.391587ms)
+✔ legacy admin-owned or unassigned team-only tasks remain inaccessible without blocking valid assignments (0.202694ms)
+✔ PostgREST/SQLSTATE stage is actionable but error details and malformed codes are never displayed (0.849765ms)
+✔ network and timeout are classified for stale sync UI without disclosing raw location/URLs (7.058977ms)
+✔ RUN-O: actual Supabase SDK sends a JSONB array operand, not a PostgreSQL array literal (129.534837ms)
+✔ RUN-O: JSON containment operand preserves only the requested actor ID (0.214111ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 665.137466

@@ -5,7 +5,7 @@ import { isUsableLocation } from '@/shared/utils/locationEvidence';
 import { commitAttendance, isEvidenceImage, requireOnlineEvidence, type AttendanceAction } from './attendanceCommit';
 import { isAssignedTechnician } from '@/shared/utils/taskAccess';
 import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
-import { collectTechnicianTaskBundle, TaskSyncError, taskSyncError, type TaskBundle } from './taskSync';
+import { collectTechnicianTaskBundle, TaskSyncError, taskSyncError, teamMemberContainment, type TaskBundle } from './taskSync';
 import {
   ApplicationMethod,
   ContractType,
@@ -313,7 +313,7 @@ export async function fetchMyTasksBundle(): Promise<TaskBundle> {
         let query = client.from('work_reports').select(selectList(canReadFeedback(user.role)))
           .eq('company_id', companyId).order('created_at', { ascending: false }).order('id', { ascending: false });
         if (filter === 'owner') query = query.eq('executor_id', uid);
-        if (filter === 'team') query = query.contains('team_members', [{ id: uid }]);
+        if (filter === 'team') query = query.contains('team_members', teamMemberContainment(uid));
         const { data, error, status } = await query.range(offset, offset + pageSize - 1);
         ensureTaskActor();
         if (error) throw taskSyncError(stage, error, status);

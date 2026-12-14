@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Project, WorkReport } from '@/entities/types';
-import { collectTechnicianTaskBundle, TaskSyncError, taskSyncError } from './taskSync';
+import { collectTechnicianTaskBundle, TaskSyncError, taskSyncError, teamMemberContainment } from './taskSync';
 import { isNetworkOfflineError, withNetworkTimeout } from '@/widgets/executor/offlineSyncUtils';
 
 const company = 'company-a';
@@ -96,4 +96,46 @@ test('network and timeout are classified for stale sync UI without disclosing ra
     const timed = taskSyncError('sync', error);
     return timed.code === 'TIMEOUT' && isNetworkOfflineError(timed, true);
   });
+});
+
+
+test('RUN-O: actual Supabase SDK sends a JSONB array operand, not a PostgreSQL array literal', async () => {
+  const { createClient } = await import('@supabase/supabase-js');
+  const seen: URL[] = [];
+  const techId = '11111111-1111-4111-8111-111111111111';
+  const client = createClient('https://example.test', 'test-anon-key', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: async input => {
+      const url = new URL(String(input));
+      seen.push(url);
+      const filter = url.searchParams.get('team_members') ?? '';
+      try {
+        const decoded = JSON.parse(filter.slice(3));
+        assert.deepEqual(decoded, [{ id: techId }]);
+        return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+      } catch {
+        // Emulate the JSON parser error observed on staging, no live request.
+        return new Response(JSON.stringify({ code: '22P02', message: 'invalid input syntax for type json' }), {
+          status: 400, headers: { 'content-type': 'application/json' },
+        });
+      }
+    } },
+  });
+  // Reproduce the fault using the same version of the installed SDK.
+  const oldResult = await client.from('work_reports').select('id')
+    .eq('company_id', company).contains('team_members', [{ id: techId }]).range(0, 199);
+  assert.equal(oldResult.error?.code, '22P02');
+  assert.equal(seen[0]?.searchParams.get('team_members'), 'cs.{[object Object]}');
+  // Exercise the exact production operand, tenant filter and pagination.
+  const fixedResult = await client.from('work_reports').select('id')
+    .eq('company_id', company).contains('team_members', teamMemberContainment(techId)).range(0, 199);
+  assert.equal(fixedResult.error, null);
+  assert.deepEqual(fixedResult.data, []);
+  assert.equal(seen[1]?.searchParams.get('company_id'), 'eq.company-a');
+  assert.equal(seen[1]?.searchParams.get('team_members'), 'cs.[{"id":"' + techId + '"}]');
+});
+
+test('RUN-O: JSON containment operand preserves only the requested actor ID', () => {
+  const id = 'id-with-quote"and-backslash\\';
+  assert.deepEqual(JSON.parse(teamMemberContainment(id)), [{ id }]);
 });

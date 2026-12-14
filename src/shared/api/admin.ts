@@ -1,5 +1,6 @@
 import { sendPasswordResetEmail } from './auth';
 import { TRACKING_TECHNICIAN_ROLE } from './trackingEvidence';
+import { FIELDWORK_ACCOUNT_ROLES, scopeFieldworkAccounts, canManageFieldworkAccount } from './fieldworkAccountScope';
 import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
@@ -467,6 +468,7 @@ export async function downloadReportsCsv(filters: Partial<ReportFilters>): Promi
 
 export interface AdminUser {
   id: string;
+  company_id?: string | null;
   name: string;
   email: string;
   nip: string | null;
@@ -478,22 +480,31 @@ export interface AdminUser {
 
 export async function fetchUsers(): Promise<AdminUser[]> {
   const companyId = getTargetCompanyId();
-  let q = supabase
+  if (!companyId) throw new ApiError(403, 'Perusahaan aktif belum tersedia.');
+  const { data, error } = await supabase
     .from('users')
-    .select('id, name, email, nip, phone, role, is_active, created_at')
-    .neq('role', 'MASTER_SUPER_ADMIN')
-    .neq('role', 'SUPERADMIN')
+    .select('id, company_id, name, email, nip, phone, role, is_active, created_at')
+    .eq('company_id', companyId)
+    .in('role', [...FIELDWORK_ACCOUNT_ROLES])
     .order('created_at', { ascending: false });
-  if (companyId) q = q.eq('company_id', companyId);
+  if (error || !data) throw toHumanReadableApiError(error, 'Daftar akun belum dapat dimuat.');
+  return scopeFieldworkAccounts(data as AdminUser[], companyId);
+}
 
-  const { data, error } = await q;
-  if (error || !data) return [];
-  return (data as AdminUser[]).filter(
-    u =>
-      (u.role as string) !== 'MASTER_SUPER_ADMIN' &&
-      (u.role as string) !== 'SUPERADMIN' &&
-      u.email.toLowerCase() !== 'lieziragroup@gmail.com'
-  );
+// Verify target from the same company before invoking a legacy shared RPC.
+// The RPC itself remains subject to the coordinated shared-database audit.
+async function verifyFieldworkAccountTarget(id: string): Promise<AdminUser> {
+  const actor = useAuthStore.getState().user;
+  if (!actor?.companyId || !actor.isActive || actor.role !== 'ADMIN')
+    throw new ApiError(403, 'Hanya Admin Fieldwork aktif yang dapat mengelola teknisi.');
+  const { data, error } = await supabase.from('users')
+    .select('id, company_id, name, email, nip, phone, role, is_active, created_at')
+    .eq('id', id).eq('company_id', actor.companyId).maybeSingle();
+  const target = data as AdminUser | null;
+  if (error || !target || !canManageFieldworkAccount(useAuthStore.getState().user, target) ||
+      useAuthStore.getState().user?.uid !== actor.uid)
+    throw new ApiError(403, 'Akun tidak dapat dikelola dari Fieldwork.');
+  return target;
 }
 
 export interface NewUserInput {
@@ -513,16 +524,19 @@ export async function createUser(input: NewUserInput): Promise<AdminUser> {
 }
 
 export async function suspendUser(id: string): Promise<void> {
+  await verifyFieldworkAccountTarget(id);
   const { error } = await supabase.rpc('admin_set_user_active', { p_user_id: id, p_active: false });
   if (error) throw new Error(error.message);
 }
 
 export async function activateUser(id: string): Promise<void> {
+  await verifyFieldworkAccountTarget(id);
   const { error } = await supabase.rpc('admin_set_user_active', { p_user_id: id, p_active: true });
   if (error) throw new Error(error.message);
 }
 
 export async function deleteUser(id: string): Promise<void> {
+  await verifyFieldworkAccountTarget(id);
   const { error } = await supabase.rpc('admin_delete_company_user', { p_user_id: id });
   if (error) throw new Error(error.message);
 }
@@ -586,5 +600,7 @@ export async function purgeOldPhotos(olderThanMonths = 2): Promise<PhotoPurgeRes
 }
 
 export async function resetUserPassword(id: string, email: string): Promise<string> {
-  return sendPasswordResetEmail(email);
+  const target = await verifyFieldworkAccountTarget(id);
+  if (target.email !== email) throw new ApiError(403, 'Alamat akun sudah berubah. Muat ulang daftar akun.');
+  return sendPasswordResetEmail(target.email);
 }

@@ -22,7 +22,7 @@ adminRouter.param('id', uuidParam);
 
 adminRouter.get('/users', asyncHandler(async (req, res) => {
   const rows = await query(
-    "select id, name, email, nip, phone, role, is_active, created_at from users where company_id = $1 order by created_at desc",
+    "select id, name, email, nip, phone, role, is_active, created_at from users where company_id = $1 and role in ('ADMIN', 'TEKNISI_LAPANGAN') order by created_at desc",
     [req.user!.companyId]
   );
   res.json({ users: rows });
@@ -49,12 +49,13 @@ adminRouter.post('/users/:id/suspend', asyncHandler(async (req, res) => {
 
   const targetUserRows = await query<{ role: string }>('select role from users where id = $1 and company_id = $2', [id, companyId]);
   if (targetUserRows.length === 0) throw new HttpError(404, 'User tidak ditemukan.');
+  if (!['ADMIN','TEKNISI_LAPANGAN'].includes(targetUserRows[0].role)) throw new HttpError(403, 'Akun ini dikelola melalui ERP.');
   if (req.user!.role === 'ADMIN' && targetUserRows[0].role === 'ADMIN') {
     throw new HttpError(403, 'Admin tidak memiliki wewenang untuk menonaktifkan akun Admin lainnya. Hanya Direktur yang berwenang.');
   }
 
   const result = await query(
-    "update users set is_active = false, updated_at = now() where id = $1 and company_id = $2 returning id",
+    "update users set is_active = false, updated_at = now() where id = $1 and company_id = $2 and role in ('ADMIN', 'TEKNISI_LAPANGAN') returning id",
     [id, companyId]
   );
   if (result.length === 0) throw new HttpError(404, 'User tidak ditemukan.');
@@ -67,12 +68,13 @@ adminRouter.post('/users/:id/activate', asyncHandler(async (req, res) => {
   const companyId = req.user!.companyId!;
   const targetUserRows = await query<{ role: string }>('select role from users where id = $1 and company_id = $2', [id, companyId]);
   if (targetUserRows.length === 0) throw new HttpError(404, 'User tidak ditemukan.');
+  if (!['ADMIN','TEKNISI_LAPANGAN'].includes(targetUserRows[0].role)) throw new HttpError(403, 'Akun ini dikelola melalui ERP.');
   if (req.user!.role === 'ADMIN' && targetUserRows[0].role === 'ADMIN') {
     throw new HttpError(403, 'Admin tidak memiliki wewenang untuk mengaktifkan akun Admin lainnya. Hanya Direktur yang berwenang.');
   }
 
   const result = await query(
-    "update users set is_active = true, updated_at = now() where id = $1 and company_id = $2 returning id",
+    "update users set is_active = true, updated_at = now() where id = $1 and company_id = $2 and role in ('ADMIN', 'TEKNISI_LAPANGAN') returning id",
     [id, companyId]
   );
   if (result.length === 0) throw new HttpError(404, 'User tidak ditemukan.');
@@ -89,6 +91,7 @@ adminRouter.delete('/users/:id', asyncHandler(async (req, res) => {
   await withTransaction(async (client) => {
     const userCheck = await client.query('select name, role from users where id = $1 and company_id = $2', [id, companyId]);
     if (userCheck.rowCount === 0) throw new HttpError(404, 'User tidak ditemukan.');
+    if (!['ADMIN','TEKNISI_LAPANGAN'].includes(userCheck.rows[0].role)) throw new HttpError(403, 'Akun ini dikelola melalui ERP.');
     if (req.user!.role === 'ADMIN' && userCheck.rows[0].role === 'ADMIN') {
       throw new HttpError(403, 'Admin tidak memiliki wewenang untuk menghapus akun Admin lainnya. Hanya Direktur yang berwenang.');
     }
