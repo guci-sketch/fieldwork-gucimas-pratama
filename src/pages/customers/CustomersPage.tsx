@@ -365,7 +365,7 @@ function EditCustomerProfileModal({
                             <MapPin size={18} className="text-blue-600" /> Edit Profil &amp; Titik Lokasi Klien
                         </h3>
                         <p className="text-xs text-slate-500 mt-0.5">
-                            Perbarui kontak, alamat, serta koordinat peta untuk penugasan dan presisi geofencing teknisi
+                            Perbarui kontak, alamat, dan koordinat lokasi pekerjaan.
                         </p>
                     </div>
                     <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors">
@@ -469,7 +469,7 @@ function EditCustomerProfileModal({
                                         onFocus={() => {
                                             if (suggestions.length > 0) setShowSuggestions(true);
                                         }}
-                                        placeholder="Cari gedung / tempat (ala Google Maps)..."
+                                        placeholder="Cari gedung atau lokasi..."
                                         className="w-full pl-9 pr-8 py-2 text-xs border border-blue-200 rounded-xl bg-blue-50/30 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-300"
                                     />
                                     {isSearching && (
@@ -782,7 +782,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                         type="button"
                         onClick={e => { e.stopPropagation(); onEditProfile(); }}
                         className="h-8 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer transition-colors"
-                        title="Edit profil pelanggan & titik koordinat GPS"
+                        title="Ubah profil dan lokasi pelanggan"
                     >
                         Atur Lokasi
                     </button>
@@ -790,7 +790,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                         type="button"
                         onClick={e => { e.stopPropagation(); onScheduleTechnician(); }}
                         className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer transition-colors shadow-2xs inline-flex items-center gap-1"
-                        title="Jadwalkan kunjungan proyek ke Teknisi Lapangan"
+                        title="Jadwalkan kunjungan teknisi"
                     >
                         <Send size={12} /> Jadwalkan
                     </button>
@@ -798,7 +798,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                         type="button"
                         onClick={e => { e.stopPropagation(); onAddChecklist(); }}
                         className="h-8 px-3 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer transition-colors shadow-2xs"
-                        title="Catat / Handle Jadwal Kontrol Pelanggan"
+                        title="Catat tindak lanjut kontrol"
                     >
                         Catat Kontrol
                     </button>
@@ -951,7 +951,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                                                 <span className="font-semibold text-slate-700">{formatDate(c.tanggal)}</span>
                                                 <span className="text-slate-400 text-[10px] shrink-0">{c.teknisi}</span>
                                             </div>
-                                            {c.actionOnly && <p className="text-amber-700 mt-0.5">Tindak lanjut tercatat — hasil kontrol belum ditetapkan</p>}
+                                            {c.actionOnly && <p className="text-amber-700 mt-0.5">Tindak lanjut tercatat. Hasil kontrol belum ditetapkan.</p>}
                                             {c.catatan && <p className="text-slate-500 mt-0.5">{c.catatan}</p>}
                                         </div>
                                     </div>
@@ -1186,7 +1186,7 @@ function ScheduleToTechnicianModal({
                             disabled={saving || techniciansLoading || partialFailure || Boolean(techniciansError) || !currentScope || currentScope !== loadedScope} required
                             className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30">
                             <option value="">{techniciansLoading ? "Memuat teknisi..." : "Pilih penugasan"}</option>
-                            <option value={UNASSIGNED_TASK_OPTION}>Belum ditetapkan — teknisi dapat mengambil</option>
+                            <option value={UNASSIGNED_TASK_OPTION}>Belum ditetapkan. Teknisi dapat mengambil tugas.</option>
                             {technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                         </select>
                         {techniciansError && <p role="alert" className="mt-1 text-xs text-red-700">{techniciansError}</p>}
@@ -1391,10 +1391,10 @@ function BulkImportPreviewModal({
                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
                     <div>
                         <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                            <Eye size={16} className="text-blue-600" /> Preview Bulk Import Pelanggan & Garansi
+                            <Eye size={16} className="text-blue-600" /> Pratinjau Impor Pelanggan dan Garansi
                         </h3>
                         <p className="text-xs text-slate-500 mt-0.5">
-                            Total {rows.length.toLocaleString("id-ID")} baris terbaca · Import diproses bertahap (100 baris/batch) agar aman untuk Supabase Free Tier
+                            Total {rows.length.toLocaleString("id-ID")} baris terbaca. Impor diproses bertahap, 100 baris per tahap.
                         </p>
                     </div>
                     <button onClick={onClose} disabled={importing} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 disabled:opacity-40">
@@ -1405,7 +1405,7 @@ function BulkImportPreviewModal({
                 {/* Ringkasan */}
                 <div className="px-6 py-3 border-b border-slate-100 flex items-center gap-2.5 flex-wrap">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
-                        <CheckSquare size={13} /> {okRows.length.toLocaleString("id-ID")} siap import
+                        <CheckSquare size={13} /> {okRows.length.toLocaleString("id-ID")} siap diimpor
                     </span>
                     {withHistoryCount > 0 && (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-bold text-blue-700">
@@ -1419,7 +1419,7 @@ function BulkImportPreviewModal({
                     )}
                     {errRows.length > 0 && (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-                            <AlertCircle size={13} /> {errRows.length.toLocaleString("id-ID")} error (dilewati)
+                            <AlertCircle size={13} /> {errRows.length.toLocaleString("id-ID")} tidak valid (dilewati)
                         </span>
                     )}
                 </div>
@@ -1446,7 +1446,7 @@ function BulkImportPreviewModal({
                 <div className="overflow-auto flex-1 px-6 py-3">
                     {tagged.length > 100 && (
                         <p className="text-[11px] text-slate-500 mb-2">
-                            Menampilkan 100 baris pertama sebagai pratinjau. Seluruh <strong>{okRows.length.toLocaleString("id-ID")}</strong> data valid akan tetap diimpor saat tombol konfirmasi diklik.
+                            Menampilkan 100 baris pertama sebagai pratinjau. Seluruh <strong>{okRows.length.toLocaleString("id-ID")}</strong> baris valid akan diimpor setelah konfirmasi.
                         </p>
                     )}
                     <table className="w-full text-left text-xs border-collapse min-w-[760px]">
@@ -1511,8 +1511,8 @@ function BulkImportPreviewModal({
                         className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                     >
                         {importing
-                            ? <><Loader2 size={13} className="animate-spin" /> Menyimpan Batch...</>
-                            : <><CheckSquare size={13} /> Import {okRows.length.toLocaleString("id-ID")} Pelanggan</>}
+                            ? <><Loader2 size={13} className="animate-spin" /> Menyimpan data...</>
+                            : <><CheckSquare size={13} /> Impor {okRows.length.toLocaleString("id-ID")} Pelanggan</>}
                     </button>
                 </div>
             </div>
@@ -1617,7 +1617,7 @@ function ManualCustomerModal({
                             required
                             value={name}
                             onChange={e => setName(e.target.value)}
-                            placeholder="Contoh: RS PON Prof. Dr. dr. Mahar Mardjono"
+                            placeholder="Contoh: Rumah Sakit Sehat"
                             className="w-full px-3 py-2 border border-slate-200 rounded-xl"
                         />
                     </div>
@@ -1766,7 +1766,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             [
                 "[Contoh] PT Guci Emas Pratama", "0812-3456-7890",
                 "Jl. Ganda Sasmita No. 1, Serua, Ciputat, Tangerang Selatan", "Tangerang Selatan",
-                "AR", "anti_rayap_injeksi", "Paska Konstruksi (Hapus baris contoh ini sebelum import)",
+                "AR", "anti_rayap_injeksi", "Pasca Konstruksi (Hapus baris contoh sebelum impor)",
                 3, "2025-01-15", "0101/GP-PCO/PH/I/25", "0050/GP-PCO/KK/I/25",
                 "Cypergard 100 EC", "Kantor", "[2025-02-15] Kontrol berkala 1: Tidak ditemukan rayap aktif", "Template",
             ],
@@ -1885,7 +1885,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 setImportProgress({
                     current: Math.min(i + chunk.length, validRows.length),
                     total: validRows.length,
-                    phase: `Menyimpan data pelanggan (batch ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(validRows.length / BATCH_SIZE)})...`,
+                    phase: `Menyimpan data pelanggan (tahap ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(validRows.length / BATCH_SIZE)})...`,
                 });
 
                 const insertPayload = chunk.map((row, idx) => {
@@ -1941,7 +1941,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 setImportProgress({
                     current: Math.min(i + chunk.length, checklistRows.length),
                     total: checklistRows.length,
-                    phase: `Menyimpan riwayat kerja/kontrol (batch ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(checklistRows.length / BATCH_SIZE)})...`,
+                    phase: `Menyimpan riwayat kerja/kontrol (tahap ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(checklistRows.length / BATCH_SIZE)})...`,
                 });
 
                 const clPayload = chunk.map((row, idx) => {
@@ -1979,7 +1979,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             load();
         } catch (err) {
             alert(
-                `Import terhenti setelah ${importedCustomers.toLocaleString("id-ID")} pelanggan: ` +
+                `Impor terhenti setelah ${importedCustomers.toLocaleString("id-ID")} pelanggan: ` +
                 `${err instanceof Error ? err.message : String(err)}`
             );
         } finally {
@@ -2432,7 +2432,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
                                     <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                                        Pengaturan Pengingat Jadwal Kontrol &amp; Garansi
+                                        Pengingat Kontrol dan Garansi
                                     </h3>
                                     <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                                         Tampilkan pengingat otomatis sebelum jadwal kunjungan berkala Pest Control atau masa garansi Anti Rayap berakhir.
@@ -2671,7 +2671,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                     <button
                         onClick={() => { setSearchQ(""); setServiceFilter("ALL"); setFilterWarranty(false); setOnlyMissingPin(false); setPage(1); }}
                         className="px-2.5 py-1.5 text-xs text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg border border-slate-200 transition-colors cursor-pointer">
-                        Reset Filter
+                        Atur Ulang Filter
                     </button>
                 )}
 

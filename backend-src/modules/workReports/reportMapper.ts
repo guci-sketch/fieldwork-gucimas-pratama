@@ -97,7 +97,7 @@ function buildReportDto(report: any, photos: any[], events: any[], treatmentRow:
     // Customer Review Fields
     customerName: report.customer_name,
     customerPhone: report.customer_phone,
-    customerFeedback: role && (ADMIN_ROLES as string[]).includes(role) ? report.customer_feedback : undefined, // hanya admin yang melihat masukan customer
+    customerFeedback: undefined, // Only a scoped caller-token RPC in report detail can hydrate feedback.
     customerSignature: report.customer_signature,
     technicianSignature: report.technician_signature,
     technicianSignedAt: report.technician_signed_at,

@@ -14,6 +14,7 @@ export interface WatermarkPayload {
   clientName?: string;
   executorName: string;
   photoType: 'CHECK_IN' | 'PROGRESS' | 'CHECK_OUT';
+  photoSource?: 'GALLERY';
   latitude: number;
   longitude: number;
   accuracy: number;
@@ -71,6 +72,7 @@ export function applyWatermarkToCanvas(
 
   const scale = Math.max(width / 1000, 0.72);
 
+  const gallery = payload.photoType === 'PROGRESS' && payload.photoSource === 'GALLERY';
   // Top type tag banner
   const tagHeight = 36 * scale;
   ctx.fillStyle =
@@ -89,7 +91,7 @@ export function applyWatermarkToCanvas(
       ? '● DOKUMENTASI CHECK-IN'
       : payload.photoType === 'CHECK_OUT'
       ? '● DOKUMENTASI CHECK-OUT'
-      : '● DOKUMENTASI PROGRES';
+      : gallery ? '● FOTO DARI GALERI' : '● DOKUMENTASI PROGRES';
   ctx.fillText(typeText, (20 + 110) * scale, (20 + tagHeight / 2) * scale);
 
   // Bottom watermark box (PRD Section 14)
@@ -119,12 +121,12 @@ export function applyWatermarkToCanvas(
   ctx.textAlign = 'right';
   ctx.fillStyle = '#cbd5e1';
   ctx.font = `600 ${14 * scale}px monospace`;
-  ctx.fillText(`${dateStr} • ${timeStr}`, boxX + boxWidth - 16 * scale, boxY + 26 * scale);
+  ctx.fillText(`${gallery ? 'UNGGAH ' : ''}${dateStr} • ${timeStr}`, boxX + boxWidth - 16 * scale, boxY + 26 * scale);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#94a3b8';
   ctx.font = `${13 * scale}px sans-serif`;
-  ctx.fillText('LOKASI GPS', boxX + 16 * scale, boxY + 72 * scale);
+  ctx.fillText(gallery ? 'GPS SAAT UNGGAH' : 'LOKASI GPS', boxX + 16 * scale, boxY + 72 * scale);
 
   ctx.fillStyle = '#f8fafc';
   ctx.font = `bold ${14 * scale}px monospace`;
@@ -158,7 +160,7 @@ export function applyWatermarkToCanvas(
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748b';
   ctx.font = `500 ${11 * scale}px monospace`;
-  ctx.fillText('FIELDWORK • BUKTI LOKASI PERANGKAT', boxX + boxWidth - 16 * scale, boxY + 152 * scale);
+  ctx.fillText(gallery ? 'GALERI • ASAL FOTO TIDAK TERVERIFIKASI' : 'FIELDWORK • BUKTI LOKASI PERANGKAT', boxX + boxWidth - 16 * scale, boxY + 152 * scale);
 
   return canvas;
 }

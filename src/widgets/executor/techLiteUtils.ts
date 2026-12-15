@@ -22,6 +22,21 @@ export function formatWoCode(id?: string | null): string {
   return `WO-${String(Math.abs(hash)).padStart(4, '0')}`;
 }
 
+/**
+ * Presentation-only reference. Keep the legacy formatter unchanged for old
+ * references and exports so the same report always maps to the same digits.
+ */
+export function formatTaskDisplayCode(id?: string | null): string {
+  return `Tugas #${formatWoCode(id).slice(3)}`;
+}
+
+/** Find either the current label or its existing reference (including partial queries). */
+export function matchesTaskReference(id: string | null | undefined, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  return formatTaskDisplayCode(id).toLowerCase().includes(needle) ||
+    formatWoCode(id).toLowerCase().includes(needle);
+}
+
 export type DayBucket = 'yesterday' | 'today' | 'tomorrow' | 'archive' | 'other';
 
 /** Resolve date-only input without UTC shifting. Invalid dates do not become today's tasks. */

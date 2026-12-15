@@ -18,6 +18,7 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
 
   const { dateStr, timeStr } = formatWIBDate(new Date(photo.capturedAt));
   const isWithin = photo.isWithinRadius;
+  const fromGallery = photo.photoType === 'PROGRESS' && photo.metadata.source === 'GALLERY';
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -61,7 +62,7 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
                   : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
               }`}
             >
-              ● {photo.photoType.replace('_', ' ')}
+              {fromGallery ? 'Foto galeri' : photo.photoType.replace('_', ' ')}
             </span>
             <h3 className="text-sm font-semibold text-white truncate">{photo.metadata.projectName}</h3>
           </div>
@@ -90,7 +91,7 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
             <div className="flex items-start gap-2 bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/50">
               <Calendar size={16} className="text-[var(--text-muted)] shrink-0 mt-0.5" />
               <div>
-                <span className="block text-[var(--text-muted)] text-[11px] font-medium">WAKTU TERCATAT (WIB)</span>
+                <span className="block text-[var(--text-muted)] text-[11px] font-medium">{fromGallery ? 'WAKTU UNGGAH (WIB)' : 'WAKTU TERCATAT (WIB)'}</span>
                 <span className="font-semibold text-slate-200">{dateStr}</span>
                 <span className="block font-mono text-[var(--text-muted)] text-xs">{timeStr}</span>
               </div>
@@ -99,7 +100,7 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
             <div className="flex items-start gap-2 bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/50">
               <MapPin size={16} className="text-[var(--text-muted)] shrink-0 mt-0.5" />
               <div>
-                <span className="block text-[var(--text-muted)] text-[11px] font-medium">KOORDINAT & JARAK</span>
+                <span className="block text-[var(--text-muted)] text-[11px] font-medium">{fromGallery ? 'LOKASI SAAT UNGGAH' : 'KOORDINAT & JARAK'}</span>
                 <span className="font-mono font-semibold text-slate-200">
                   {photo.latitude.toFixed(6)}, {photo.longitude.toFixed(6)}
                 </span>
@@ -129,7 +130,7 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
           </div>
 
           <div className="mt-2.5 flex items-center justify-between text-[11px] text-[var(--text-muted)] pt-2 border-t border-slate-800/80">
-            <span>Waktu dan lokasi ditampilkan sesuai data yang tercatat pada foto.</span>
+            <span>{fromGallery ? 'Foto berasal dari galeri; waktu dan lokasi menunjukkan saat unggah. Asal foto tidak diverifikasi.' : 'Waktu dan lokasi ditampilkan sesuai data yang tercatat pada foto.'}</span>
           </div>
         </div>
       </motion.div>

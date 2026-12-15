@@ -31,7 +31,12 @@ export function createApp() {
   });
   app.use('/api', apiLimiter);
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'fieldwork-api' }));
+  app.get('/api/health', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const sha = process.env.VERCEL_GIT_COMMIT_SHA;
+    res.json({ ok: true, service: 'fieldwork-api', release: 'RUN-U-20261215',
+      ...(sha && /^[a-f0-9]{40}$/i.test(sha) ? { commit: sha } : {}) });
+  });
 
   app.use('/api/auth', authRouter);
   app.use('/api/projects', projectRouter);

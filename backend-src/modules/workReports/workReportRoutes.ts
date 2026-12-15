@@ -1,6 +1,5 @@
-import { createClient } from '@supabase/supabase-js';
 import type { Request } from 'express';
-import { getSupabaseUrl, getSupabaseAnonKey } from '../../lib/supabase.js';
+import { getCallerClient, readPicFeedbackForCaller } from '../../lib/callerSupabase.js';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -38,7 +37,8 @@ const evidenceSchema = z.object({
   longitude: numberFromForm,
   accuracy: numberFromForm.refine(value => value > 0, 'Akurasi GPS wajib valid.'),
   notes: z.string().optional(),
-  photoTag: z.enum(['BEFORE', 'AFTER']).optional(),
+  photoTag: z.enum(['BEFORE', 'AFTER', 'PROCESS']).nullish(),
+  photoSource: z.enum(['CAMERA', 'GALLERY']).optional(),
   customerName: z.string().optional(),
   customerPhone: z.string().optional(),
   customerFeedback: z.string().optional(),
@@ -104,38 +104,57 @@ function readEvidence(req: Request) {
   if (!req.file?.buffer?.length) throw new HttpError(400, 'Foto kamera wajib disertakan.');
   const photoDataUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
   if (!validImage(photoDataUrl, MAX_EVIDENCE_DATA_URL)) throw new HttpError(400, 'Foto tidak valid atau terlalu besar.');
-  const { latitude, longitude, accuracy, notes, photoTag, customerName, customerPhone, customerFeedback, customerSignature, technicianSignature } = parsed.data;
-  return { latitude, longitude, accuracy, photoDataUrl, notes, photoTag, customerName, customerPhone, customerFeedback, customerSignature, technicianSignature };
+  const { latitude, longitude, accuracy, notes, photoTag, photoSource, customerName, customerPhone, customerFeedback, customerSignature, technicianSignature } = parsed.data;
+  return { latitude, longitude, accuracy, photoDataUrl, notes, photoTag, photoSource, customerName, customerPhone, customerFeedback, customerSignature, technicianSignature };
 }
 
-function getCallerClient(req: Request) {
-  const token = req.headers.authorization?.startsWith('Bearer ') && req.headers.authorization.slice(7);
-  const url = getSupabaseUrl();
-  const anonKey = getSupabaseAnonKey();
-  if (!token || !req.user) throw new HttpError(401, 'Sesi tidak valid.');
-  if (!url || !anonKey) throw new HttpError(503, 'Konfigurasi RPC autentikasi belum tersedia. Hubungi Admin.');
-  // Per request, never reuse a service role token or a mutable auth session.
-  return createClient(url, anonKey, { accessToken: async () => token });
+export function validateAttendancePhotoSource(source: 'CAMERA' | 'GALLERY' | undefined): void {
+  if (source === 'GALLERY') throw new HttpError(400, 'Foto presensi harus diambil langsung melalui kamera.');
+}
+
+/** Multipart clients can send PROCESS; JSON callers can use explicit null.
+ * Retain BEFORE for older integrations that omit the tag entirely.
+ * The database trigger is authoritative for concurrent slot writes.
+ */
+export function resolveProgressPhotoTag(
+  tags: (string | null)[], requested: 'BEFORE' | 'AFTER' | 'PROCESS' | null | undefined,
+): 'BEFORE' | 'AFTER' | null {
+  const tag = requested === 'PROCESS' || requested === null ? null : requested ?? 'BEFORE';
+  if (tags.length >= 4 || tags.filter(existing => existing === tag).length >= (tag === null ? 2 : 1)) {
+    throw new HttpError(409, 'Slot foto dokumentasi sudah terisi. Muat ulang laporan.');
+  }
+  return tag;
+}
+
+export function declaredProgressPhotoSource(source: 'CAMERA' | 'GALLERY' | undefined) {
+  return source === 'GALLERY' ? { source: 'GALLERY', locationBasis: 'UPLOAD_DEVICE', timestampBasis: 'UPLOAD_TIME' } : {};
 }
 
 async function commitAttendanceForCaller(req: Request, action: 'CHECK_IN' | 'CHECK_OUT') {
   const evidence = readEvidence(req);
+  validateAttendancePhotoSource(evidence.photoSource);
   const id = req.params.id;
   const report = await getReportOrThrow(id, req.user!.companyId!);
   assertOwnerOrAdmin(req.user!, report);
-  if (action === 'CHECK_OUT') requireCompletionSignatures(evidence, report);
+  if (action === 'CHECK_OUT') {
+    requireCompletionSignatures(evidence, report);
+    if (!evidence.customerName?.trim() || !/^\[STRICT_BLIND_PIC_REVIEW\] \[Rating: [1-5]\/5\](?: |$)/.test(evidence.customerFeedback ?? '')) {
+      throw new HttpError(400, 'Nama PIC dan penilaian 1–5 bintang wajib diisi setelah tanda tangan.');
+    }
+  }
   const client = getCallerClient(req);
   const expectedTag = action === 'CHECK_IN' ? 'BEFORE' : 'AFTER';
-  if (evidence.photoTag && evidence.photoTag !== expectedTag) throw new HttpError(400, 'Label foto presensi tidak sesuai.');
+  if (evidence.photoTag !== undefined && evidence.photoTag !== expectedTag) throw new HttpError(400, 'Label foto presensi tidak sesuai.');
+  const { photoSource: _declaredSource, ...attendanceEvidence } = evidence;
   const p_evidence = action === 'CHECK_IN' ? {
     latitude: evidence.latitude, longitude: evidence.longitude, accuracy: evidence.accuracy,
     photoDataUrl: evidence.photoDataUrl, photoTag: expectedTag, notes: evidence.notes,
-  } : { ...evidence, photoTag: expectedTag, customerSignature: evidence.customerSignature ?? report.customer_signature,
+  } : { ...attendanceEvidence, photoTag: expectedTag, customerSignature: evidence.customerSignature ?? report.customer_signature,
     technicianSignature: evidence.technicianSignature ?? report.technician_signature };
   const { data, error } = await client.rpc('fieldwork_commit_attendance', { p_report_id: id, p_action: action, p_evidence });
   // RPC is atomic and exact-retry safe. No fallback or automatic retry.
-  if (error || data !== id) throw new HttpError(error?.code === '42501' ? 403 : 409,
-    error?.message || 'Presensi belum terkonfirmasi. Muat ulang laporan.');
+  if (error || data !== id) throw new HttpError(error?.code === '42501' ? 403 : error?.code === '22023' ? 400 : 409,
+    error?.code === '42501' ? 'Akses presensi ditolak.' : error?.code === '22023' ? 'Bukti presensi atau penilaian PIC tidak valid.' : 'Presensi belum terkonfirmasi. Muat ulang laporan.');
   const updated = await getReportOrThrow(id, req.user!.companyId!);
   assertOwnerOrAdmin(req.user!, updated);
   const workReport = await mapReportFull(updated, req.user!.role);
@@ -187,7 +206,8 @@ workReportRouter.get(
   asyncHandler(async (req, res) => {
     const report = await getReportOrThrow(req.params.id, req.user!.companyId!);
     assertOwnerOrAdmin(req.user!, report);
-    res.json({ workReport: await mapReportFull(report, req.user!.role) });
+    const workReport = await mapReportFull(report, req.user!.role);
+    res.json({ workReport: { ...workReport, customerFeedback: await readPicFeedbackForCaller(req, report.id) } });
   })
 );
 
@@ -216,21 +236,21 @@ workReportRouter.post(
     }
     const [events, photos] = await Promise.all([
       query('select 1 from risk_events where work_report_id = $1 and event_type = $2', [report.id, 'PROVISIONAL_PIN']),
-      query('select photo_type,metadata from documentation_photos where work_report_id=$1 and purged_at is null', [report.id]),
+      query('select photo_type,photo_tag,metadata from documentation_photos where work_report_id=$1', [report.id]),
     ]);
-    if (photos.filter(photo => photo.photo_type === 'PROGRESS').length >= 4) throw new HttpError(409, 'Batas foto progres telah tercapai.');
+    const photoTag = resolveProgressPhotoTag(photos.filter(photo => photo.photo_type === 'PROGRESS').map(photo => photo.photo_tag ?? null), evidence.photoTag);
     const reference = photos.find(photo => photo.photo_type === 'CHECK_IN')?.metadata;
     const pin = resolveProgressAnchor(report, events.length > 0, reference);
     const geo = isWithinRadius(evidence, pin, Number(reference?.referenceRadius || report.project_radius) || 100, evidence.accuracy);
     const client = getCallerClient(req);
     const { data, error } = await client.from('documentation_photos').insert({
-      work_report_id: report.id, photo_type: 'PROGRESS', photo_tag: evidence.photoTag ?? 'BEFORE',
+      work_report_id: report.id, photo_type: 'PROGRESS', photo_tag: photoTag,
       storage_path: evidence.photoDataUrl, latitude: evidence.latitude, longitude: evidence.longitude,
       accuracy: evidence.accuracy, distance_to_project: geo.distance, is_within_radius: !pin.provisional && geo.isWithin,
       captured_at: new Date().toISOString(),
-      metadata: { projectName: report.project_name, executorName: req.user!.name, caption: evidence.notes ?? null, provisional: pin.provisional },
+      metadata: { projectName: report.project_name, executorName: req.user!.name, caption: evidence.notes ?? null, provisional: pin.provisional, ...declaredProgressPhotoSource(evidence.photoSource) },
     }).select('id').maybeSingle();
-    if (error || !data?.id) throw new HttpError(409, error?.message || 'Foto progres belum terkonfirmasi. Muat ulang laporan.');
+    if (error || !data?.id) throw new HttpError(error?.code === '42501' ? 403 : 409, error?.code === '42501' ? 'Akses dokumentasi ditolak.' : 'Foto progres belum terkonfirmasi. Muat ulang laporan.');
     const updated = await getReportOrThrow(report.id, req.user!.companyId!);
     assertOwnerOrAdmin(req.user!, updated);
     res.status(201).json({ workReport: await mapReportFull(updated, req.user!.role) });
@@ -281,7 +301,7 @@ workReportRouter.put(
       aeration_completed_at: d.aerationCompletedAt || null, safety_notes: d.safetyNotes?.trim() || null,
       technician_notes: d.technicianNotes?.trim() || null, updated_at: new Date().toISOString(),
     }, { onConflict: 'work_report_id' }).select('work_report_id').maybeSingle();
-    if (error || data?.work_report_id !== report.id) throw new HttpError(409, error?.message || 'Treatment belum terkonfirmasi.');
+    if (error || data?.work_report_id !== report.id) throw new HttpError(error?.code === '42501' ? 403 : 409, error?.code === '42501' ? 'Akses treatment ditolak.' : 'Treatment belum terkonfirmasi. Muat ulang laporan.');
     const updated = await getReportOrThrow(report.id, req.user!.companyId!);
     assertOwnerOrAdmin(req.user!, updated);
     res.json({ workReport: await mapReportFull(updated, req.user!.role) });
@@ -307,7 +327,7 @@ workReportRouter.post(
       p_report_id: report.id, p_issue_type: body.data.issueType,
       p_note: body.data.note || 'Membutuhkan tindak lanjut koordinasi Admin/Supervisor.',
     });
-    if (error || data !== report.id) throw new HttpError(409, error?.message || 'Kendala belum terkonfirmasi.');
+    if (error || data !== report.id) throw new HttpError(error?.code === '42501' ? 403 : 409, error?.code === '42501' ? 'Akses laporan kendala ditolak.' : 'Kendala belum terkonfirmasi. Muat ulang laporan.');
     const updated = await getReportOrThrow(report.id, req.user!.companyId!);
     assertOwnerOrAdmin(req.user!, updated);
     const workReport = await mapReportFull(updated, req.user!.role);

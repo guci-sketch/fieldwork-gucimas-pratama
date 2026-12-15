@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatWoCode,
+  formatTaskDisplayCode,
+  matchesTaskReference,
   getDayBucket,
   selectDayItems,
   taskDateKey,
@@ -20,6 +22,17 @@ test('formatWoCode produces stable WO-xxxx codes', () => {
   assert.equal(formatWoCode('abc-123456'), 'WO-3456');
   assert.match(formatWoCode('uuid-alpha-beta'), /^WO-\d{4}$/);
   assert.equal(formatWoCode(''), 'WO-0000');
+});
+
+test('task display reference changes only the label and accepts legacy searches', () => {
+  assert.equal(formatTaskDisplayCode('WO-8492'), 'Tugas #8492');
+  assert.equal(formatTaskDisplayCode('abc-123456'), 'Tugas #3456');
+  assert.match(formatTaskDisplayCode('uuid-alpha-beta'), /^Tugas #\d{4}$/);
+  assert.equal(formatTaskDisplayCode('WO-012345'), 'Tugas #012345');
+  for (const query of ['Tugas #8492', 'WO-8492', '#8492', '8492', '  wO-8492  ']) {
+    assert.equal(matchesTaskReference('WO-8492', query), true);
+  }
+  assert.equal(matchesTaskReference('WO-8492', 'Tugas #1234'), false);
 });
 
 test('getDayBucket classifies yesterday, today, tomorrow, and other accurately', () => {

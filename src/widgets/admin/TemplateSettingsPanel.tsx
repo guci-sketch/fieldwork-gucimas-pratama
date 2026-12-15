@@ -112,7 +112,7 @@ export function TemplateSettingsPanel() {
     try {
       await saveCompanySettings(companyId, { ...settings, documents: sanitizeTemplates(settings.documents) }, user.uid);
       await load();
-      setMsg({ ok: true, text: 'Pengaturan & template tersimpan. Dokumen laporan kunjungan berikutnya otomatis memakai template ini.' });
+      setMsg({ ok: true, text: 'Pengaturan tersimpan dan berlaku untuk laporan berikutnya.' });
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : 'Gagal menyimpan.' });
     } finally { setSaving(false); }
@@ -155,7 +155,7 @@ export function TemplateSettingsPanel() {
   // ─── Render ────────────────────────────────────────────────────────────────
 
   if (!companyId) {
-    return <div className="p-6 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">Pilih perusahaan pada menu di sidebar untuk mengatur template.</div>;
+    return <div className="p-6 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">Pilih perusahaan untuk mengatur template.</div>;
   }
   if (loading && !settings) return <div className="py-16 text-center text-sm text-slate-500"><Loader2 className="inline animate-spin mr-2" size={16} />Memuat pengaturan...</div>;
   if (!settings) return <div className="p-6 rounded-xl border border-red-200 bg-red-50 text-sm text-red-700">{msg?.text ?? 'Pengaturan tidak tersedia.'}</div>;
@@ -169,7 +169,7 @@ export function TemplateSettingsPanel() {
           <h3 className="text-lg font-bold text-slate-800">Template &amp; Pengaturan Perusahaan</h3>
           <p className="text-xs text-slate-500 max-w-2xl">
             Atur kop dokumen, footer, standar layanan Anti Rayap &amp; Pest Control, serta format Laporan Kunjungan perusahaan Anda.
-            Perubahan otomatis diterapkan pada cetakan PDF Laporan Kunjungan.
+            Berlaku pada PDF laporan kunjungan.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -257,7 +257,7 @@ export function TemplateSettingsPanel() {
 
               <h4 className="text-sm font-bold text-slate-800 pt-2 border-t border-slate-200">Tanda Tangan &amp; Stempel Bawaan</h4>
               <div className="space-y-2">
-                <p className="text-[11px] text-slate-500">Dipakai otomatis pada cetakan dokumen laporan jika diperlukan. Gunakan format PNG transparan.</p>
+                <p className="text-[11px] text-slate-500">Gunakan gambar PNG transparan untuk dokumen.</p>
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 hover:bg-slate-50 cursor-pointer">
                     <Upload size={14} /> Unggah TTD / Stempel
@@ -272,7 +272,7 @@ export function TemplateSettingsPanel() {
               </div>
 
               <h4 className="text-sm font-bold text-slate-800 pt-2 border-t border-slate-200">Footer Dokumen</h4>
-              <Field label="Baris footer kustom" hint="Satu baris per teks (maks. 6). Kosongkan untuk disusun otomatis dari alamat, telepon, email, dan cabang di atas.">
+              <Field label="Teks kaki dokumen" hint="Satu baris per teks (maks. 6). Kosongkan untuk disusun otomatis dari alamat, telepon, email, dan cabang di atas.">
                 <textarea rows={4} className={inputCls} value={lh.footerLines.join('\n')} onChange={e => patchDocs(d => { d.letterhead.footerLines = lines(e.target.value).slice(0, 6); })} />
               </Field>
               <div className="space-y-2">
@@ -380,7 +380,7 @@ export function TemplateSettingsPanel() {
           </div>
           {previewUrl
             ? <iframe title="Pratinjau dokumen" src={previewUrl} className="w-full flex-1 min-h-[70vh] rounded-b-xl" />
-            : <div className="flex-1 min-h-[40vh] flex items-center justify-center text-sm text-slate-400 p-6 text-center">Klik "Pratinjau PDF" untuk melihat hasil dokumen Laporan Kunjungan dengan kop dan template Anda.</div>}
+            : <div className="flex-1 min-h-[40vh] flex items-center justify-center text-sm text-slate-400 p-6 text-center">Pilih "Pratinjau PDF" untuk memeriksa tampilan laporan kunjungan.</div>}
         </div>
       </div>
     </div>

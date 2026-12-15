@@ -1,22 +1,41 @@
 import { NextFunction, Request, Response } from 'express';
 import { HttpError } from '../utils/asyncHandler.js';
 
-const isProd = process.env.NODE_ENV === 'production';
-
 interface KnownErrorShape {
-  name?: string;
-  code?: string;
-  type?: string;
-  message?: string;
+  name?: unknown;
+  code?: unknown;
+  type?: unknown;
+}
+
+// Only stable diagnostic categories/codes, never arbitrary properties of an
+// upstream error (SQL detail, request body, credentials, GPS, or PIC data).
+const SAFE_ERROR_TYPES = new Set([
+  'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'AbortError',
+  'AggregateError', 'DatabaseError', 'ZodError', 'AuthApiError', 'MulterError',
+]);
+const SAFE_ERROR_CODES = new Set([
+  '22P02', '22007', '22008', '22023', '23502', '23503', '23505', '23514',
+  '40001', '40P01', '42501', '42P01', '42703', '42883', '55P03', '57014',
+  'P0001', 'PGRST116', 'PGRST202', 'PGRST204', 'ECONNRESET', 'ECONNREFUSED',
+  'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE',
+]);
+
+function safeServerError(err: unknown) {
+  const e = err && typeof err === 'object' ? err as KnownErrorShape : {};
+  const errorType = typeof e.name === 'string' && SAFE_ERROR_TYPES.has(e.name)
+    ? e.name : err instanceof Error ? 'Error' : 'UnknownError';
+  const code = typeof e.code === 'string' && SAFE_ERROR_CODES.has(e.code) ? e.code : undefined;
+  return { event: 'server_error', status: 500, errorType, ...(code ? { code } : {}) };
 }
 
 /**
  * Pemetaan error → respons HTTP.
  *
- * Aturan keamanan: pesan internal, SQL error, dan stack trace TIDAK PERNAH
- * dikirim ke klien pada production. Detail teknis hanya masuk ke log server
- * (console.error) dan — khusus development — ke body respons agar debugging
- * lokal tetap mudah.
+ * Error tak terduga: production tidak mengirim pesan internal, SQL detail,
+ * atau stack. Log server berisi metadata yang diizinkan, bukan error mentah.
+ * Detail dan stack hanya pada mode development/test yang disebutkan secara
+ * eksplisit; konfigurasi kosong fail closed. HttpError adalah kontrak pesan
+ * publik dari route: jangan memasukkan pesan mentah upstream ke dalamnya.
  */
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
@@ -54,11 +73,11 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     });
   }
 
-  console.error('[error]', err);
+  console.error('[error]', safeServerError(err));
   const body: Record<string, unknown> = {
     error: 'Terjadi kesalahan pada server. Coba lagi sebentar lagi.',
   };
-  if (!isProd) {
+  if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test') {
     body.details = message;
     body.stack = err instanceof Error ? err.stack : undefined;
   }

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { WorkReport } from '@/entities/types';
 import { supabase } from '@/shared/lib/supabase';
-import { teamAfterOwnerChange, validateAssignment } from './assignmentUtils';
+import { teamAfterOwnerChange, validateAssignment, recordedAssignmentLabel } from './assignmentUtils';
 
 type Technician = { id: string; name: string };
 
@@ -61,18 +61,20 @@ export function AdminTaskAssignment({ report, companyId, onSaved }: {
     } finally { setSaving(false); }
   };
 
+  const ownerInRoster = staff.some(t => t.id === owner);
   const formerMembers = (report.teamMembers || []).filter(m => m.id && !m.isManual && !staff.some(t => t.id === m.id));
   return <section className="col-span-2 sm:col-span-4 pt-2 border-t border-[var(--border-subtle)] space-y-2">
     <h4 className="text-xs font-bold text-[var(--text-secondary)]">PENUGASAN TEKNISI</h4>
     {!editable && <p className="text-xs text-[var(--text-muted)]">Laporan selesai tidak dapat diubah dari sini.</p>}
     <label className="block text-xs">Penanggung jawab
-      <select value={staff.some(t => t.id === owner) ? owner : ''} onChange={e => {
+      <select value={owner} onChange={e => {
         const nextOwner = e.target.value;
         setTeamIds(ids => teamAfterOwnerChange(ids, owner, nextOwner));
         setOwner(nextOwner);
       }}
-        disabled={loading || saving || !ownerEditable} className="mt-1 w-full p-2 border rounded bg-[var(--bg-card)]">
-        <option value="">Pilih teknisi aktif</option>
+        disabled={loading || saving || !ownerEditable} className="mt-1 w-full min-h-11 p-2 border rounded-lg bg-[var(--bg-card)]">
+        <option value="">{ownerEditable ? 'Pilih teknisi aktif' : 'Belum ditetapkan'}</option>
+        {owner && !ownerInRoster && <option value={owner} disabled>{recordedAssignmentLabel(owner, report.executorId, report.executorName, loading)}</option>}
         {staff.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
       </select>
     </label>
@@ -86,6 +88,6 @@ export function AdminTaskAssignment({ report, companyId, onSaved }: {
     </div>
     {(report.teamMembers || []).some(m => !m.id || m.isManual) && <p className="text-xs text-[var(--text-muted)]">Nama manual yang sudah ada tetap disimpan sebagai dokumentasi.</p>}
     {message && <p role="status" className="text-xs">{message}</p>}
-    {editable && <button type="button" disabled={loading || saving} onClick={() => void save()} className="px-3 py-2 rounded bg-[var(--accent)] text-white text-xs font-bold disabled:opacity-50">{saving ? 'Menyimpan...' : 'Simpan Penugasan'}</button>}
+    {editable && <button type="button" disabled={loading || saving} onClick={() => void save()} className="min-h-11 px-3 py-2 rounded-lg bg-[var(--accent)] text-white text-xs font-bold disabled:opacity-50">{saving ? 'Menyimpan...' : 'Simpan Penugasan'}</button>}
   </section>;
 }

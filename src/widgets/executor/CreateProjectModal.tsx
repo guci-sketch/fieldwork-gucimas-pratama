@@ -30,15 +30,15 @@ interface DatabaseCustomerOption {
 
 const JARIVIS_TASK_SUBTYPES: Record<'GENERAL_PEST_CONTROL' | 'TERMITE_CONTROL', { id: string; label: string; defaultFocus: string[] }[]> = {
   GENERAL_PEST_CONTROL: [
-    { id: 'WORK REPORT PEST CONTROL', label: 'Work Report Pest Control (Treatment Rutin)', defaultFocus: ['Kecoa', 'Lalat', 'Nyamuk', 'Semut', 'Tikus'] },
-    { id: 'RODENT CONTROL', label: 'Rodent Control (Monitoring & Umpan Tikus)', defaultFocus: ['Tikus'] },
+    { id: 'WORK REPORT PEST CONTROL', label: 'Pest Control (Rutin)', defaultFocus: ['Kecoa', 'Lalat', 'Nyamuk', 'Semut', 'Tikus'] },
+    { id: 'RODENT CONTROL', label: 'Pengendalian Tikus', defaultFocus: ['Tikus'] },
     { id: 'SURVEY PEST CONTROL', label: 'Survey Pest Control (Inspeksi Lokasi)', defaultFocus: ['Kecoa', 'Lalat', 'Nyamuk', 'Semut', 'Tikus'] },
-    { id: 'DEFAULT PEST FUMIGASI', label: 'Pest Fumigasi (Gudang / Ruang Tertutup)', defaultFocus: ['Kumbang / Kupu-Kupu', 'Tikus', 'Kecoa'] },
+    { id: 'DEFAULT PEST FUMIGASI', label: 'Fumigasi (Gudang / Ruang Tertutup)', defaultFocus: ['Kumbang / Kupu-Kupu', 'Tikus', 'Kecoa'] },
   ],
   TERMITE_CONTROL: [
-    { id: 'WORK REPORT TERMITE', label: 'Work Report Termite (Drilling / Injeksi / Baiting)', defaultFocus: ['Rayap Tanah (Coptotermes sp.)', 'Titik Drilling & Injeksi Pondasi'] },
-    { id: 'KONTROL GARANSI ANTI RAYAP', label: 'Kontrol Berkala Garansi Anti Rayap (Quality Control)', defaultFocus: ['Rayap Tanah (Coptotermes sp.)', 'Rayap Kayu Kering (Cryptotermes sp.)', 'Jalur Kembara / Mud Tubes Aktif'] },
-    { id: 'SURVEY TERMITE CONTROL', label: 'Survey Termite Control (Inspeksi Struktur Bangunan)', defaultFocus: ['Rayap Tanah (Coptotermes sp.)', 'Rayap Kayu Kering (Cryptotermes sp.)'] },
+    { id: 'WORK REPORT TERMITE', label: 'Anti Rayap (Injeksi / Umpan)', defaultFocus: ['Rayap Tanah (Coptotermes sp.)', 'Titik Drilling & Injeksi Pondasi'] },
+    { id: 'KONTROL GARANSI ANTI RAYAP', label: 'Kontrol Garansi Anti Rayap', defaultFocus: ['Rayap Tanah (Coptotermes sp.)', 'Rayap Kayu Kering (Cryptotermes sp.)', 'Jalur Kembara / Mud Tubes Aktif'] },
+    { id: 'SURVEY TERMITE CONTROL', label: 'Survei Rayap (Inspeksi Bangunan)', defaultFocus: ['Rayap Tanah (Coptotermes sp.)', 'Rayap Kayu Kering (Cryptotermes sp.)'] },
   ],
 };
 
@@ -567,7 +567,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
           {taskSubtype === 'DEFAULT PEST FUMIGASI' && (
             <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 flex items-start gap-2 text-xs text-rose-800">
               <ShieldCheck size={16} className="shrink-0 mt-0.5 text-rose-600" />
-              <span>Fumigasi melibatkan gas beracun. Data sealing &amp; waktu aerasi wajib diisi lengkap di formulir treatment sebelum check-out.</span>
+              <span>Fumigasi menggunakan gas beracun. Lengkapi data penyegelan dan waktu aerasi pada lembar kerja sebelum check-out.</span>
             </div>
           )}
 
@@ -595,7 +595,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
 
             <div className="relative">
               <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-1">
-                Pemilik / Pelanggan (Pilih / Ketik Baru)
+                Pelanggan
               </label>
               <div className="relative">
                 <Building size={16} className="absolute left-3 top-2.5 text-[var(--text-muted)] pointer-events-none" />
@@ -603,7 +603,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
                   id="input-client-name"
                   type="text"
                   autoComplete="off"
-                  placeholder="Pilih dari Pelanggan atau ketik baru..."
+                  placeholder="Pilih atau tambah pelanggan..."
                   value={clientName}
                   onFocus={() => setShowCustomerDropdown(true)}
                   onChange={e => {
@@ -646,7 +646,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
                     ))
                   ) : (
                     <div className="px-3 py-2 text-[11px] text-slate-500">
-                      Belum ada pelanggan dengan nama tersebut di database.
+                      Pelanggan belum terdaftar.
                     </div>
                   )}
 
@@ -660,7 +660,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
                       <div className="text-[11px] leading-snug">
                         <span className="font-bold block">Gunakan Pelanggan Baru: &quot;{clientName.trim()}&quot;</span>
                         <span className="text-blue-600">
-                          Detail lengkap pelanggan akan dilengkapi oleh Admin setelah pekerjaan selesai.
+                          Admin dapat melengkapi profil pelanggan setelah pekerjaan selesai.
                         </span>
                       </div>
                     </button>
@@ -670,7 +670,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
 
               {clientName.trim() && !isExistingDbCustomer && !showCustomerDropdown && (
                 <p className="text-[10.5px] text-blue-600 font-medium mt-1">
-                  Pelanggan baru — detail lengkap akan dilengkapi oleh Admin setelah pekerjaan selesai.
+                  Pelanggan baru. Admin dapat melengkapi profil setelah pekerjaan selesai.
                 </p>
               )}
             </div>
@@ -855,14 +855,14 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
               <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">
-                Titik Koordinat Proyek (Pusat Radius Check-In)
+                Titik Lokasi Proyek
               </label>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
                   onClick={handleUseCurrentGps}
                   className="text-[11px] px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
-                  title="Gunakan posisi GPS saya saat ini secara akurat"
+                  title="Gunakan lokasi saya saat ini"
                 >
                   <Crosshair size={13} className="text-emerald-700" />
                   Posisi GPS Saya (Akurat)
@@ -872,7 +872,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
                   onClick={handleSearchAddressCoords}
                   disabled={isGeocoding || !address.trim()}
                   className="text-[11px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
-                  title="Cari titik peta berdasarkan teks alamat"
+                  title="Cari lokasi berdasarkan alamat"
                 >
                   <Search size={13} />
                   Cari dari Alamat
@@ -936,7 +936,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
             <textarea
               id="input-notes"
               rows={2}
-              placeholder="Instruksi safety, akses masuk, riwayat infestasi sebelumnya..."
+              placeholder="Instruksi keselamatan, akses masuk, riwayat hama..."
               value={notes}
               onChange={e => setNotes(e.target.value)}
               onFocus={e => {

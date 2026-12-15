@@ -30,7 +30,10 @@ test('Thesis shell exposes only Admin and Technician screens, routes other roles
   assert.match(shell,/status === 'unauthenticated' \|\| !user/)
   assert.match(shell,/user\.role === 'TEKNISI_LAPANGAN'/)
   assert.match(shell,/user\.role === 'ADMIN'\) return <AdminDashboard \/>/)
-  assert.ok(shell.includes('Akses role tidak tersedia'))
+  // The denial remains explicit after the Indonesian copy revision.
+  assert.ok(shell.includes('Akses tidak tersedia'))
+  assert.ok(shell.includes('Fieldwork hanya mendukung Admin Operasional dan Teknisi Lapangan. Gunakan aplikasi ERP untuk peran lainnya.'))
+  assert.match(shell,/role="alert"/)
   assert.doesNotMatch(shell,/if \(user\.role === '(?:MARKETING|INVENTORY|SUPERADMIN|MASTER_SUPER_ADMIN|SUPERVISOR)'\)/)
 })
 

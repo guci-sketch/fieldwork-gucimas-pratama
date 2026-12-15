@@ -1,4 +1,6 @@
+import { progressPhotoSourceMetadata, validateProgressPhotoSlot, type ProgressPhotoSource } from '@/shared/utils/galleryPhoto';
 import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
+import { loadScopedPicFeedback } from './picFeedbackAccess';
 import { supabase, createActorSupabaseClient } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/geo';
@@ -35,6 +37,7 @@ export interface EvidencePayload {
   accuracy: number;
   notes?: string;
   photoTag?: PhotoTag;
+  photoSource?: ProgressPhotoSource;
   customerName?: string;
   customerPhone?: string;
   customerFeedback?: string;
@@ -211,7 +214,7 @@ export function mapDbWorkReportFull(row: any): WorkReport {
     reviewNotes: row.review_notes ?? null,
     customerName: row.customer_name ?? null,
     customerPhone: row.customer_phone ?? null,
-    customerFeedback: row.customer_feedback ?? null,
+    customerFeedback: null, // Legacy column intentionally ignored; Admin detail loads authorized private RPC.
     customerSignature: row.customer_signature ?? null,
     technicianSignature: row.technician_signature ?? null,
     technicianSignedAt: row.technician_signed_at ?? null,
@@ -223,7 +226,7 @@ export function mapDbWorkReportFull(row: any): WorkReport {
   };
 }
 
-// Explicit technician projection intentionally excludes PIC feedback. RLS is still the security boundary.
+// All roles exclude legacy PIC feedback from table reads. Only Admin detail invokes scoped RPC.
 const REPORT_COLUMNS = `
   id, company_id, project_id, executor_id, status,
   check_in_at, check_in_latitude, check_in_longitude, check_in_accuracy, check_in_distance, check_in_valid,
@@ -235,11 +238,10 @@ const REPORT_COLUMNS = `
   treatment_records(*),
   risk_events(*)
 `;
-const selectFull = (canReadFeedback: boolean) => `${REPORT_COLUMNS}, customer_signature, technician_signature, technician_signed_at, documentation_photos(*)${canReadFeedback ? ',customer_feedback' : ''}`;
-const selectList = (canReadFeedback: boolean) => `${REPORT_COLUMNS}, documentation_photos(id, photo_type, photo_tag, latitude, longitude, accuracy, distance_to_project, is_within_radius, captured_at, created_at, purged_at, metadata)${canReadFeedback ? ',customer_feedback' : ''}`;
+const selectFull = `${REPORT_COLUMNS}, customer_signature, technician_signature, technician_signed_at, documentation_photos(*)`;
+const selectList = `${REPORT_COLUMNS}, documentation_photos(id, photo_type, photo_tag, latitude, longitude, accuracy, distance_to_project, is_within_radius, captured_at, created_at, purged_at, metadata)`;
 
 type Actor = Awaited<ReturnType<typeof getActor>>;
-const canReadFeedback = (role: string) => ['ADMIN', 'SUPERADMIN', 'MASTER_SUPER_ADMIN'].includes(role);
 function actorScope(state: ReturnType<typeof useAuthStore.getState>) {
   return [state.user?.uid, state.user?.role, state.user?.isActive,
     state.user?.role === 'MASTER_SUPER_ADMIN' ? state.activeCompanyId : state.user?.companyId].join(':');
@@ -270,7 +272,7 @@ async function getActor() {
 async function loadReport(id: string, actor: Actor): Promise<WorkReport> {
   actor.ensureActor();
   const { data, error } = await actor.client.from('work_reports')
-    .select(selectFull(canReadFeedback(actor.user.role)))
+    .select(selectFull)
     .eq('id', id).eq('company_id', actor.companyId).single();
   actor.ensureActor();
   if (error || !data || (data as any).id !== id || (data as any).projects?.company_id !== actor.companyId) {
@@ -283,6 +285,15 @@ async function loadReport(id: string, actor: Actor): Promise<WorkReport> {
       executor?.is_active !== true || executor?.company_id !== actor.companyId)) {
     throw new Error('Tugas belum ditetapkan kepada Anda. Hubungi Admin.');
   }
+  try {
+    report.customerFeedback = await loadScopedPicFeedback(actor.user.role, {
+      ensureActor: actor.ensureActor,
+      read: () => actor.client.rpc('fieldwork_read_pic_feedback', { p_report_id: id }),
+    });
+  } catch (error) {
+    throw new Error(reportFailure('PIC_FEEDBACK_READ', error, 'Penilaian pelanggan belum dapat dimuat. Periksa izin dan konfigurasi database, lalu coba lagi.').message);
+  }
+  actor.ensureActor();
   return report;
 }
 
@@ -311,7 +322,7 @@ export async function fetchMyTasksBundle(): Promise<TaskBundle> {
       const rows: any[] = [];
       for (let offset = 0; ; offset += pageSize) {
         ensureTaskActor();
-        let query = client.from('work_reports').select(selectList(canReadFeedback(user.role)))
+        let query = client.from('work_reports').select(selectList)
           .eq('company_id', companyId).order('created_at', { ascending: false }).order('id', { ascending: false });
         if (filter === 'owner') query = query.eq('executor_id', uid);
         if (filter === 'team') query = query.contains('team_members', teamMemberContainment(uid));
@@ -372,6 +383,7 @@ export async function ensureWorkReportForProject(projectId: string): Promise<Wor
 }
 
 async function attendance(reportId: string, action: AttendanceAction, evidence: EvidencePayload): Promise<WorkReport> {
+  if (evidence.photoSource === 'GALLERY') throw new Error('Presensi memerlukan foto baru dari kamera.');
   requireOnlineEvidence(evidence);
   const actor = await getActor();
   if (actor.user.role !== 'TEKNISI_LAPANGAN') throw new Error('Hanya teknisi yang dapat melakukan presensi.');
@@ -396,6 +408,8 @@ export async function addProgressPhoto(reportId: string, evidence: EvidencePaylo
   if (current.photos.filter(p => p.photoType === 'PROGRESS').length >= MAX_PROGRESS_PHOTOS_PER_REPORT) {
     throw new Error('Batas foto progres telah tercapai.');
   }
+  if (current.photos.length >= MAX_PHOTOS_PER_REPORT) throw new Error('Batas foto laporan telah tercapai.');
+  const photoTag = validateProgressPhotoSlot(current.photos.filter(p => p.photoType === 'PROGRESS').map(p => p.photoTag ?? null), evidence.photoTag);
   const reference = current.photos.find(photo => photo.photoType === 'CHECK_IN')?.metadata as Record<string, unknown> | undefined;
   const hasCapturedReference = isUsableLocation(reference?.referenceLat, reference?.referenceLon, 1);
   const provisional = current.riskEvents.some(e => e.eventType === 'PROVISIONAL_PIN') || reference?.anchorProvisional === true ||
@@ -413,7 +427,7 @@ export async function addProgressPhoto(reportId: string, evidence: EvidencePaylo
   const { error, data } = await actor.client.from('documentation_photos').insert({
     work_report_id: reportId,
     photo_type: 'PROGRESS',
-    photo_tag: evidence.photoTag ?? 'BEFORE',
+    photo_tag: photoTag,
     storage_path: dataUrl,
     latitude: evidence.latitude,
     longitude: evidence.longitude,
@@ -421,7 +435,7 @@ export async function addProgressPhoto(reportId: string, evidence: EvidencePaylo
     distance_to_project: dist,
     is_within_radius: valid,
     captured_at: new Date().toISOString(),
-    metadata: { projectName: current.projectName, executorName: actor.user.name, caption: evidence.notes ?? null, provisional },
+    metadata: { projectName: current.projectName, executorName: actor.user.name, caption: evidence.notes ?? null, provisional, ...progressPhotoSourceMetadata(evidence.photoSource) },
   }).select('id').maybeSingle();
   actor.ensureActor();
   if (error || !data?.id) throw new Error(error?.message || 'Foto progres belum terkonfirmasi. Muat ulang laporan.');

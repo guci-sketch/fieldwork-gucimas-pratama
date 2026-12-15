@@ -1,9 +1,10 @@
 import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Camera, RefreshCw, X, Check, MapPin, ShieldCheck, AlertTriangle, Crosshair, Loader2 } from 'lucide-react';
+import { Camera, ImagePlus, RefreshCw, X, Check, MapPin, ShieldCheck, AlertTriangle, Crosshair, Loader2 } from 'lucide-react';
 import { applyWatermarkToCanvas, canvasToJpegBlob } from '@/shared/utils/watermark';
 import { formatDistance } from '@/shared/utils/geo';
 import { PhotoType } from '@/entities/types';
+import { isGalleryAllowed, validateGalleryPhoto, type ProgressPhotoSource } from '@/shared/utils/galleryPhoto';
 import { isUsableLocation } from '@/shared/utils/locationEvidence';
 import { assessAttendancePreview } from '../executor/fieldAttendanceUi';
 
@@ -15,7 +16,7 @@ interface CameraCaptureModalProps {
   projectRadius: number;
   provisionalPin?: boolean;
   executorName: string;
-  onCaptureComplete: (data: { photoBlob: Blob; latitude: number; longitude: number; accuracy: number }) => Promise<void> | void;
+  onCaptureComplete: (data: { photoBlob: Blob; latitude: number; longitude: number; accuracy: number; photoSource?: ProgressPhotoSource }) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -53,6 +54,10 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const allowGallery = isGalleryAllowed(photoType);
+  const [cameraEnabled, setCameraEnabled] = useState(!allowGallery);
+  const [capturedSource, setCapturedSource] = useState<ProgressPhotoSource>();
   const isSubmittingRef = useRef(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [retryCount, setRetryCount] = useState(0);
@@ -147,6 +152,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   }, [cancelGpsWatch]);
 
   useEffect(() => {
+    if (!cameraEnabled) return;
     let cancelled = false;
 
     const start = async () => {
@@ -213,7 +219,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       cancelled = true;
       streamRef.current?.getTracks().forEach(t => t.stop());
     };
-  }, [facingMode, retryCount]);
+  }, [facingMode, retryCount, cameraEnabled]);
 
   // Auto-request GPS saat modal kamera dibuka supaya teknisi tidak perlu klik ekstra jika izin sudah diberikan
   useEffect(() => {
@@ -272,7 +278,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const distance = assessment?.distance ?? null;
   const isWithinRadius = assessment?.withinRadius ?? false;
   const reviewPin = provisionalPin || !hasProjectAnchor;
-  const canCapture = online && camera.status === 'ready' && gps.status === 'ready';
+  const canCapture = online && cameraEnabled && camera.status === 'ready' && gps.status === 'ready';
 
   // Long-idle camera sessions must refresh GPS before producing new evidence.
   const ensureFreshGps = () => {
@@ -295,16 +301,17 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     return true;
   };
 
-  const handleNativeFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleNativeFileChange = async (e: React.ChangeEvent<HTMLInputElement>, fromGallery = false) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || (fromGallery && !allowGallery)) return;
     if (gps.status !== 'ready' || !ensureFreshGps()) return;
 
     setIsProcessing(true);
     setSubmitError(null);
     const objectUrl = URL.createObjectURL(file);
     try {
+      if (fromGallery) await validateGalleryPhoto(file);
       const img = new Image();
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
@@ -312,6 +319,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         img.src = objectUrl;
       });
 
+      if (fromGallery && img.naturalWidth * img.naturalHeight > 48_000_000) throw new Error('Resolusi foto terlalu besar. Pilih foto maksimal 48 megapiksel.');
       const effectiveLat = gps.latitude;
       const effectiveLng = gps.longitude;
       const effectiveAccuracy = gps.accuracy;
@@ -321,6 +329,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         projectName,
         executorName,
         photoType,
+        photoSource: fromGallery ? 'GALLERY' : undefined,
         latitude: effectiveLat,
         longitude: effectiveLng,
         accuracy: effectiveAccuracy,
@@ -331,12 +340,14 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       });
 
       const blob = await canvasToJpegBlob(canvas);
+      setCapturedSource(fromGallery ? 'GALLERY' : undefined);
       setCapturedBlob(blob);
       setCapturedPreviewUrl(URL.createObjectURL(blob));
 
 
     } catch (err) {
-      setSubmitError(reportFailure('CAMERA_NATIVE_PROCESS',err,'Gagal memproses foto dari kamera HP. Silakan coba lagi.').message);
+      const message = fromGallery ? (err instanceof Error && /^(Pilih foto|Resolusi foto)/.test(err.message) ? err.message : 'Foto galeri tidak dapat dibaca. Pilih foto lain.') : 'Gagal memproses foto dari kamera HP. Silakan coba lagi.';
+      setSubmitError(reportFailure(fromGallery ? 'GALLERY_PHOTO_PROCESS' : 'CAMERA_NATIVE_PROCESS',err,message).message);
     } finally {
       URL.revokeObjectURL(objectUrl);
       setIsProcessing(false);
@@ -368,6 +379,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           distanceMeters: distance,
         });
         const blob = await canvasToJpegBlob(canvas);
+        setCapturedSource(undefined);
         setCapturedBlob(blob);
         setCapturedPreviewUrl(URL.createObjectURL(blob));
       } catch (e) {
@@ -384,6 +396,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     if (capturedPreviewUrl) URL.revokeObjectURL(capturedPreviewUrl);
     setCapturedBlob(null);
     setCapturedPreviewUrl(null);
+    if (allowGallery) setCameraEnabled(false);
+    setCapturedSource(undefined);
     setRetryCount(r => r + 1);
     requestGps();
   };
@@ -404,6 +418,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         latitude: gps.latitude,
         longitude: gps.longitude,
         accuracy: gps.accuracy,
+        photoSource: capturedSource,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal menyimpan dokumentasi foto. Silakan coba lagi.';
@@ -451,22 +466,28 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       <div className="relative flex-1 bg-slate-950 flex items-center justify-center overflow-hidden">
         {!capturedPreviewUrl ? (
           <>
+            {!cameraEnabled && allowGallery && (
+              <div className="max-w-sm px-6 text-center space-y-3">
+                <h2 className="text-lg font-bold">Tambah foto dokumentasi</h2>
+                <p className="text-sm text-slate-300">Ambil foto baru atau pilih foto yang sudah ada. Untuk galeri, lokasi dan waktu yang dicatat adalah saat unggah, bukan saat foto diambil.</p>
+              </div>
+            )}
             <video
               ref={videoRef}
               playsInline
               autoPlay
               muted
-              className={`w-full h-full object-cover ${camera.status === 'ready' ? '' : 'hidden'}`}
+              className={`w-full h-full object-cover ${cameraEnabled && camera.status === 'ready' ? '' : 'hidden'}`}
             />
 
-            {camera.status === 'starting' && (
+            {cameraEnabled && camera.status === 'starting' && (
               <div className="flex flex-col items-center text-center px-6">
                 <span className="w-10 h-10 border-2 border-white/20 border-t-white rounded-full animate-spin mb-3" />
                 <p className="text-sm text-slate-300">Mengaktifkan kamera...</p>
               </div>
             )}
 
-            {camera.status === 'blocked' && (
+            {cameraEnabled && camera.status === 'blocked' && (
               <div className="flex flex-col items-center text-center p-6 max-w-sm">
                 <div className="w-16 h-16 rounded-full bg-slate-800/80 flex items-center justify-center text-rose-400 mb-3 border border-slate-700">
                   <Camera size={30} />
@@ -496,7 +517,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               </div>
             )}
 
-            {camera.status === 'ready' && (
+            {cameraEnabled && camera.status === 'ready' && (
               <div className="absolute inset-0 pointer-events-none flex items-center justify-center opacity-30">
                 <Crosshair size={64} className="text-white" />
               </div>
@@ -555,7 +576,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                   </div>
                   <h3 className="text-base font-bold text-white mb-2">Akses Lokasi Dibutuhkan</h3>
                   <p className="text-xs text-slate-300 mb-6 leading-relaxed">
-                    Sistem membutuhkan izin akses GPS pada perangkat Anda untuk mencatat titik koordinat check-in secara otomatis.
+                    Izinkan akses lokasi untuk mencatat koordinat bukti.
                   </p>
                   <div className="flex gap-3">
                     <button onClick={onClose} className="flex-1 py-3 rounded-xl bg-slate-800 text-slate-300 font-semibold text-sm transition-colors hover:bg-slate-700">
@@ -587,7 +608,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           <div className="relative w-full h-full flex items-center justify-center p-2 bg-black">
             <img src={capturedPreviewUrl} alt="Hasil Foto Watermark" className="max-h-full max-w-full object-contain rounded-lg shadow-2xl" />
             <div className="absolute top-4 left-4 bg-emerald-600/95 text-white px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-lg">
-              <ShieldCheck size={14} /> Foto diambil • GPS tersemat
+              <ShieldCheck size={14} /> {capturedSource === 'GALLERY' ? 'Foto galeri · GPS saat unggah' : 'Foto diambil · GPS tersemat'}
             </div>
             {(reviewPin || !isWithinRadius) && (
               <p role="status" className="absolute bottom-3 inset-x-3 rounded-lg bg-amber-950/95 text-amber-100 border border-amber-600/40 p-2 text-xs font-semibold text-center">
@@ -600,8 +621,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-xl">
                   <Loader2 size={26} className="animate-spin" />
                 </div>
-                <p className="text-sm font-bold text-white">Menyimpan Dokumentasi &amp; Koordinat GPS...</p>
-                <p className="text-xs text-slate-300">Mohon tunggu sebentar, jangan tutup halaman ini.</p>
+                <p className="text-sm font-bold text-white">Menyimpan foto dan lokasi...</p>
+                <p className="text-xs text-slate-300">Jangan tutup halaman sebelum penyimpanan selesai.</p>
               </div>
             )}
           </div>
@@ -616,9 +637,16 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         </div>
       )}
 
-      <div className="relative z-30 px-6 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black via-black/95 to-transparent flex items-center justify-between min-h-[104px]">
-        {!capturedPreviewUrl ? (
-          <>
+      <div className="relative z-30 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black via-black/95 to-transparent flex flex-col gap-2 items-center justify-center min-h-[104px]">
+        {allowGallery && !capturedPreviewUrl && (
+          <div className="w-full max-w-md grid grid-cols-2 gap-2">
+            <button type="button" disabled={cameraEnabled || isProcessing} onClick={() => setCameraEnabled(true)} className="py-3 px-2 rounded-xl bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"><Camera size={17} /> Kamera</button>
+            <button type="button" disabled={!online || isProcessing || gps.status !== 'ready'} onClick={() => { if (ensureFreshGps()) { setCameraEnabled(false); galleryInputRef.current?.click(); } }} className="py-3 px-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"><ImagePlus size={17} /> Pilih dari Galeri</button>
+            <input ref={galleryInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => void handleNativeFileChange(e, true)} />
+          </div>
+        )}
+        {!capturedPreviewUrl ? (cameraEnabled && (
+          <div className="w-full flex items-center justify-between">
             <button
               type="button"
               onClick={toggleFacingMode}
@@ -649,8 +677,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="p-3.5 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-200 active:scale-90 transition-all border border-slate-700 cursor-pointer"
-              title="Gunakan Kamera Bawaan HP (Mode Kompatibilitas)"
-              aria-label="Buka kamera bawaan HP (pilih foto baru, bukan dari galeri)"
+              title="Gunakan Kamera Perangkat"
+              aria-label="Ambil foto baru, bukan dari galeri."
               disabled={!online || isProcessing || gps.status !== 'ready'}
             >
               <Camera size={22} />
@@ -662,9 +690,9 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               accept="image/*"
               capture="environment"
               className="hidden"
-              onChange={handleNativeFileChange}
+              onChange={e => void handleNativeFileChange(e)}
             />
-          </>
+          </div>)
         ) : (
           <div className="w-full flex items-center justify-between gap-3 max-w-md mx-auto">
             <button
@@ -673,7 +701,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               disabled={isSubmitting}
               className="flex-1 py-3.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition-all border border-slate-700 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
-              <RefreshCw size={16} /> Foto Ulang
+              <RefreshCw size={16} /> {capturedSource === 'GALLERY' ? 'Pilih Ulang' : 'Foto Ulang'}
             </button>
             <button
               type="button"

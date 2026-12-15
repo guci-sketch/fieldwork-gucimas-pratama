@@ -155,7 +155,7 @@ export function SignupPage() {
                 const profileRes = await fetchAppUser(signInData.user.id);
                 if (profileRes.user) {
                     setUser(profileRes.user);
-                    setSuccessNote("Akun Anda telah aktif dan berhasil masuk secara otomatis. Mengalihkan ke dashboard...");
+                    setSuccessNote("Akun aktif. Membuka halaman utama...");
                     setSuccess(true);
                     setTimeout(() => {
                         navigate("/");
@@ -212,7 +212,7 @@ export function SignupPage() {
                                 <span>Token Undangan Valid</span>
                             </div>
                             <h2 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">
-                                {invite.role === "SUPERADMIN" ? "Registrasi Akun Superadmin Perusahaan" : "Registrasi Akun Anggota Perusahaan"}
+                                {invite.role === "SUPERADMIN" ? "Registrasi Akun Superadmin Perusahaan" : "Pendaftaran Akun Perusahaan"}
                             </h2>
                             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                                 Anda diundang bergabung ke <strong className="text-slate-900">{invite.companyName}</strong> sebagai{" "}
@@ -335,7 +335,7 @@ export function SignupPage() {
                             to="/"
                             className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[var(--accent)] text-white text-xs sm:text-sm font-bold rounded-xl"
                         >
-                            Masuk ke Dashboard
+                            Masuk ke Halaman Utama
                         </Link>
                     </div>
                 ) : (

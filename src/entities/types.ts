@@ -417,6 +417,9 @@ export interface DocumentationPhoto {
     projectName?: string;
     executorName?: string;
     caption?: string | null;
+    source?: 'GALLERY';
+    locationBasis?: 'UPLOAD_DEVICE';
+    timestampBasis?: 'UPLOAD_TIME';
     pdfSnapshotUrl?: string | null;
     rawArchivedAt?: string | null;
   };

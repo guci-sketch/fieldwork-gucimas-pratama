@@ -8,6 +8,7 @@ import { getSupabaseClient, isSupabaseStorageConfigured } from '../../lib/supaba
 import { getRiskConfig, updateRiskConfig, resetRiskConfig } from '../risk/riskConfigRepository.js';
 import { logAction } from '../../utils/audit.js';
 import { getReportOrThrow, mapReportFull } from '../workReports/reportMapper.js';
+import { readPicFeedbackForCaller } from '../../lib/callerSupabase.js';
 import { previewPhotoPurge, purgeOldPhotos } from '../photos/retention.js';
 import { uuidParam } from '../../utils/validate.js';
 import { APP_TIMEZONE } from '../risk/riskEngine.js';
@@ -379,7 +380,8 @@ adminRouter.get(
   '/reports/:id',
   asyncHandler(async (req, res) => {
     const report = await getReportOrThrow(req.params.id, req.user!.companyId!);
-    res.json({ workReport: await mapReportFull(report) });
+    const workReport = await mapReportFull(report);
+    res.json({ workReport: { ...workReport, customerFeedback: await readPicFeedbackForCaller(req, report.id) } });
   })
 );
 

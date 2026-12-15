@@ -361,7 +361,7 @@ export const Header: React.FC<HeaderProps> = ({
                 value={jumpQuery}
                 onChange={e => setJumpQuery(e.target.value)}
                 aria-label="Ketik nama menu"
-                placeholder="Cari menu (contoh: Dashboard, Penawaran, Gudang, SPK)..."
+                placeholder="Cari menu, misalnya Laporan Kerja..."
                 className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
               />
               <button

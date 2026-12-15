@@ -157,10 +157,10 @@ export function LoginPage() {
 
                 <div className="max-w-md relative z-10 my-auto">
                     <h1 className="text-3xl xl:text-4xl font-bold leading-tight tracking-[-0.03em] text-white mb-3">
-                        Laporan Kerja Digital.
+                        Laporan Kerja Digital
                     </h1>
                     <p className="text-sm xl:text-base leading-relaxed text-[#dbe8df]">
-                        Kelola penugasan, validasi geolocation Haversine, dan dokumentasi pekerjaan lapangan dalam satu tempat.
+                        Penugasan, verifikasi lokasi GPS, dan laporan pekerjaan lapangan.
                     </p>
                 </div>
 
@@ -194,7 +194,7 @@ export function LoginPage() {
                         Masuk
                     </h2>
                     <p className="text-sm text-[var(--text-secondary)] mb-6">
-                        Gunakan akun perusahaan Anda untuk melanjutkan.
+                        Masuk dengan akun perusahaan.
                     </p>
 
                     <form onSubmit={handleLogin} className="space-y-4">
@@ -282,9 +282,9 @@ export function LoginPage() {
                     {QUICK_LOGIN_ACCOUNTS.length > 0 && <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
                         <div className="flex items-center justify-between">
                             <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                                Shortcut Login Demo (1-Klik)
+                                Akun Demo
                             </span>
-                            <span className="text-[10px] text-[var(--text-muted)]">2 Peran Utama</span>
+                            
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">

@@ -114,8 +114,6 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       label: 'Siap Dikerjakan',
       count: readyCount,
       sub: 'Menunggu check-in teknisi',
-      actionCue: 'Filter ›',
-      accentText: 'text-[#356c91] dark:text-sky-300',
       onClick: () => {
         onSelectStatusFilter('READY');
       },
@@ -125,8 +123,6 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       label: 'Sedang Berlangsung',
       count: workingCount,
       sub: 'Aktif dikerjakan di lokasi',
-      actionCue: 'Pantau ›',
-      accentText: 'text-[#b47818] dark:text-amber-300',
       onClick: () => {
         onSelectStatusFilter('WORKING');
       },
@@ -136,8 +132,6 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       label: 'Selesai',
       count: completedCount,
       sub: 'Laporan selesai tercatat',
-      actionCue: 'Rekap ›',
-      accentText: 'text-[#1f7a4c] dark:text-emerald-300',
       onClick: () => {
         onSelectStatusFilter(FINISHED_STATUS_FILTER);
       },
@@ -147,15 +141,13 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       label: 'Perlu Ditinjau',
       count: flaggedCount,
       sub: 'Butuh verifikasi Admin',
-      actionCue: 'Tinjau ›',
-      accentText: 'text-[#b54141] dark:text-rose-300',
       onClick: () => onSelectStatusFilter('FLAGGED'),
     },
   ];
 
   return (
     <div className="space-y-6">
-      <p className="text-xs text-[var(--text-secondary)]">Ringkasan tugas: semua periode, perusahaan aktif.</p>
+      <p className="text-xs text-[var(--text-secondary)]">Ringkasan semua periode, perusahaan aktif.</p>
       {staleRefreshError && (
         <div
           role="status"
@@ -168,7 +160,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
             type="button"
             onClick={onRefresh}
             disabled={isRefreshing}
-            className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] font-semibold hover:bg-[var(--bg-tertiary)] transition-colors shrink-0 cursor-pointer"
+            className="self-start sm:self-auto min-h-11 px-3 py-1.5 rounded-lg bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] font-semibold hover:bg-[var(--bg-tertiary)] transition-colors shrink-0 cursor-pointer"
           >
             Coba Lagi
           </button>
@@ -190,7 +182,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
           <button
             type="button"
             onClick={() => onOpenReportsTab?.()}
-            className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#1A5C38] hover:bg-[#13462A] text-white text-xs font-semibold transition-colors cursor-pointer"
+            className="min-h-11 px-4 py-2 rounded-[10px] bg-[#1A5C38] hover:bg-[#13462A] text-white text-xs font-semibold transition-colors cursor-pointer"
           >
             Lihat Semua Laporan
           </button>
@@ -198,21 +190,16 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       </div>
 
       {/* 4 Focused KPI Summary Cards with Fieldwork Glassmorphism & Hover Micro-Interactions */}
-      <div data-app-tour="dashboard-kpi" className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div data-app-tour="dashboard-kpi" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
         {kpiItems.map(item => (
           <button
             key={item.code}
             type="button"
             onClick={item.onClick}
-            className={`kpi-card ${item.code.toLowerCase()} group text-left cursor-pointer`}
+            className={`kpi-card operations-kpi-card ${item.code.toLowerCase()} group text-left cursor-pointer`}
           >
             <div>
               <span>{item.label}</span>
-              <span
-                className={`text-[11px] font-semibold opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all duration-150 whitespace-nowrap shrink-0 ${item.accentText}`}
-              >
-                {item.actionCue}
-              </span>
             </div>
             <strong className="font-mono tabular-nums tracking-tight">
               {formatNumberId(item.count)}
@@ -231,19 +218,19 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
           data-app-tour="dashboard-recent-reports"
           className="xl:col-span-8 clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl overflow-hidden"
         >
-          <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
+          <div className="px-3 sm:px-5 py-3 sm:py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
                 Laporan Kerja Terbaru
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Kunjungan terbaru dari semua periode untuk perusahaan aktif.
+                Kunjungan terakhir untuk perusahaan aktif.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onOpenReportsTab?.()}
-              className="text-xs font-semibold text-[#1A5C38] hover:underline shrink-0 cursor-pointer"
+              className="min-h-11 px-2 text-xs font-semibold text-[#1A5C38] dark:text-emerald-300 hover:underline shrink-0 cursor-pointer"
             >
               Buka Semua
             </button>
@@ -251,7 +238,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
 
           {recentReports.length === 0 ? (
             <div className="p-8 text-center text-xs text-[var(--text-muted)]">
-              Belum ada laporan kerja lapangan yang tercatat.
+              Belum ada laporan kerja.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -314,7 +301,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                               e.stopPropagation();
                               onOpenReportDetail(rep.id);
                             }}
-                            className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-primary)] font-semibold text-xs transition-colors cursor-pointer"
+                            className="min-h-11 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-primary)] font-semibold text-xs transition-colors cursor-pointer"
                           >
                             Detail
                           </button>
@@ -339,7 +326,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                 Perlu Tindakan
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Hingga 4 laporan prioritas atau sedang dikerjakan dari semua periode.
+                Maksimal 4 laporan yang perlu ditangani.
               </p>
             </div>
             {flaggedCount > 0 && (

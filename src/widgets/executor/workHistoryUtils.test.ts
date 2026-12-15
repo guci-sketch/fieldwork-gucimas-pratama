@@ -177,6 +177,22 @@ describe('workHistoryUtils', () => {
     assert.deepEqual(customRange.map(r => r.id), ['wr-1002', 'wr-1003']);
   });
 
+  it('finds the same archived task by current and legacy presentation references', () => {
+    const reports = [
+      makeCompletedReport({ id: 'wr-1001' }),
+      makeCompletedReport({ id: 'wr-1002' }),
+    ];
+    for (const search of ['Tugas #1001', 'WO-1001', '#1001', '1001']) {
+      const found = filterHistoryReports(reports, {
+        search,
+        category: 'ALL',
+        preset: 'ALL',
+        referenceDate: refDate,
+      });
+      assert.deepEqual(found.map(report => report.id), ['wr-1001']);
+    }
+  });
+
   it('filters reports by project status (COMPLETED, REVIEWED, FLAGGED) and computes status counts/meta', () => {
     const reports = [
       makeCompletedReport({

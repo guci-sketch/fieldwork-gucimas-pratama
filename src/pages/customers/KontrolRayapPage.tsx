@@ -251,7 +251,7 @@ export function KontrolRayapPage() {
     return (
         <div className="space-y-4">
             <PageHeader
-                title="Monitoring Garansi & Color-Code Jadwal Kontrol"
+                title="Garansi dan Jadwal Kontrol"
                 subtitle="Indikator warna otomatis: Merah (Terlewat / Habis), Kuning (Akan Habis / Segera Kontrol), dan Hijau (Aman), lengkap dengan tombol Handler Tindak Lanjut."
                 icon={<ShieldCheck size={18} />}
                 actions={
@@ -274,11 +274,11 @@ export function KontrolRayapPage() {
                         </div>
                         <div>
                             <h3 className="text-xs sm:text-sm font-bold text-slate-900">
-                                Peringatan Kontrol & Garansi Pelanggan!
+                                Kontrol dan Garansi Perlu Ditinjau
                             </h3>
                             <p className="text-xs text-slate-700 mt-0.5">
-                                Terdapat <strong className="text-red-700">{statsOverdue} pelanggan TERLEWAT jadwal kontrol / garansi habis (Merah)</strong> dan{" "}
-                                <strong className="text-amber-800">{statsExpiring} pelanggan AKAN HABIS / jatuh tempo dekat (Kuning)</strong>. Klik tombol <strong>&ldquo;Tindak Lanjut&rdquo;</strong> pada baris terkait.
+                                Terdapat <strong className="text-red-700">{statsOverdue} pelanggan melewati jadwal kontrol atau masa garansi</strong> dan{" "}
+                                <strong className="text-amber-800">{statsExpiring} pelanggan mendekati jadwal kontrol atau akhir garansi</strong>. Klik tombol <strong>&ldquo;Tindak Lanjut&rdquo;</strong> pada baris terkait.
                             </p>
                         </div>
                     </div>
@@ -513,7 +513,7 @@ export function KontrolRayapPage() {
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                                 <CalendarCheck size={17} className="text-[var(--accent)]" />
-                                Handler Tindak Lanjut Garansi & Kontrol
+                                Tindak Lanjut Garansi dan Kontrol
                             </h3>
                             <button onClick={() => setHandlerTarget(null)} className="text-slate-400 hover:text-slate-600">
                                 <X size={16} />
@@ -530,7 +530,7 @@ export function KontrolRayapPage() {
                         <div className="space-y-3 text-xs">
                             <div>
                                 <label className="block font-bold text-[var(--text-secondary)] mb-1">
-                                    Jadwal Kontrol Berikutnya (Setelah Ditindaklanjuti) *
+                                    Jadwal Kontrol Berikutnya *
                                 </label>
                                 <input
                                     type="date"
@@ -548,7 +548,7 @@ export function KontrolRayapPage() {
                                     value={handlerNote}
                                     onChange={e => setHandlerNote(e.target.value)}
                                     className="w-full px-3 py-2 border border-[var(--border-subtle)] rounded-xl"
-                                    placeholder="Contoh: Sudah dihubungi & dijadwalkan kunjungan teknisi / Kontrol selesai dilaksanakan..."
+                                    placeholder="Contoh: Pelanggan telah dihubungi dan kunjungan dijadwalkan."
                                 />
                             </div>
                         </div>

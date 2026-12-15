@@ -37,9 +37,8 @@ function sanitizeSegment(input: string, fallback: string): string {
 function formatPhotoStageLabel(photo: DocumentationPhoto): string {
   if (photo.photoType === 'CHECK_IN') return 'CHECK-IN';
   if (photo.photoType === 'CHECK_OUT') return 'CHECK-OUT';
-  if (photo.photoTag === 'BEFORE') return 'PROGRES-AWAL';
-  if (photo.photoTag === 'AFTER') return 'PROGRES-HASIL';
-  return 'PROGRES';
+  const stage = photo.photoTag === 'BEFORE' ? 'PROGRES-AWAL' : photo.photoTag === 'AFTER' ? 'PROGRES-HASIL' : 'PROGRES';
+  return photo.metadata?.source === 'GALLERY' ? `${stage}-GALERI` : stage;
 }
 
 function formatDateYMD(isoStr: string): string {

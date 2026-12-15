@@ -41,7 +41,7 @@ export function buildReportPdfFilename(
  * Formats a descriptive Indonesian caption for each photo slot in the PDF document.
  */
 export function buildPdfPhotoCaption(
-  photo: Pick<DocumentationPhoto, 'photoType' | 'photoTag' | 'capturedAt'>,
+  photo: Pick<DocumentationPhoto, 'photoType' | 'photoTag' | 'capturedAt'> & Partial<Pick<DocumentationPhoto, 'metadata'>>,
   index: number
 ): string {
   let label = `Proses Pekerjaan ${index + 1}`;
@@ -66,6 +66,9 @@ export function buildPdfPhotoCaption(
     }
   }
 
+  if (photo.photoType === 'PROGRESS' && photo.metadata?.source === 'GALLERY') {
+    return `Foto ${index + 1} - ${label} · Galeri, waktu unggah${timeSuffix}`;
+  }
   return `Foto ${index + 1} - ${label}${timeSuffix}`;
 }
 

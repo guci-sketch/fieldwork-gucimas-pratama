@@ -33,7 +33,7 @@ import {
   extractSeverityFromFindings,
   formatDurationId,
   formatTimeWib,
-  formatWoCode,
+  formatTaskDisplayCode,
   getInitials,
   getServiceLabel,
   getTechnicianTeamList,
@@ -82,9 +82,9 @@ function buildFormalWaMessage(report: WorkReport): string {
   const summaryNote = parsed.cleanNotes ? `\nCatatan lapangan: ${parsed.cleanNotes}` : '';
 
   return [
-    `Selamat pagi/siang ${recipient},`,
+    `Yth. ${recipient},`,
     ``,
-    `Terima kasih telah menerima kunjungan tim *PT Guci Emas Pratama*. Berikut ringkasan Berita Acara pekerjaan (${formatWoCode(report.id)}):`,
+    `Berikut ringkasan laporan kunjungan *PT Guci Emas Pratama* (${formatTaskDisplayCode(report.id)}):`,
     ``,
     `• Lokasi: ${report.projectName}`,
     `• Layanan: ${serviceLabel}`,
@@ -92,9 +92,9 @@ function buildFormalWaMessage(report: WorkReport): string {
     `• Teknisi: ${report.executorName || 'Tim Lapangan'}`,
     `• Dokumentasi: ${report.photos.length} foto bukti tersimpan${summaryNote}`,
     ``,
-    `Dokumen PDF dapat dilampirkan setelah diunduh. Apabila ada pertanyaan, silakan balas pesan ini.`,
+    `Untuk pertanyaan terkait layanan, silakan balas pesan ini.`,
     ``,
-    `Salam hangat,`,
+    `Terima kasih,`,
     `*PT Guci Emas Pratama*`,
   ].join('\n');
 }
@@ -138,7 +138,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
   const hasOutboxPending = isOffline;
 
-  const woCode = formatWoCode(report.id);
+  const woCode = formatTaskDisplayCode(report.id);
   const parsed = useMemo(
     () => parsePestFindingsFromNotes(report.treatmentRecord?.technicianNotes || report.notes),
     [report.treatmentRecord?.technicianNotes, report.notes]
@@ -299,8 +299,8 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               </h2>
               <p className="text-[12px] text-[var(--tl-text-variant)] mt-0.5 leading-snug">
                 {hasOutboxPending
-                  ? 'Salinan baca terakhir dari server; hubungkan internet untuk memeriksa data terbaru.'
-                  : 'Berita Acara siap diunduh sebagai PDF atau dibagikan ke PIC via WhatsApp.'}
+                  ? 'Salinan terakhir dari server. Sambungkan internet untuk memeriksa data terbaru.'
+                  : 'Unduh laporan PDF atau bagikan ringkasannya melalui WhatsApp.'}
               </p>
             </div>
           </div>
@@ -384,7 +384,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                 <UserCheck size={16} />
               </div>
               <div className="min-w-0">
-                <span className="block text-[10.5px] text-[var(--tl-text-variant)]">PIC / Penerima Lokasi</span>
+                <span className="block text-[10.5px] text-[var(--tl-text-variant)]">Perwakilan Pelanggan</span>
                 <strong className="block text-xs font-bold text-[var(--tl-text)] truncate">
                   {report.customerName || 'Perwakilan Lokasi'}
                 </strong>
@@ -498,16 +498,16 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
             </div>
           ) : (
             <div className="rounded-xl bg-[var(--tl-low)] p-4 text-center text-xs text-[var(--tl-text-variant)]">
-              Belum ada foto dokumentasi terlampir pada laporan ini.
+              Belum ada foto pada laporan ini.
             </div>
           )}
 
-          {/* Pengesahan Digital Berpasangan (2-Column Paired Signatures) */}
+          {/* Tanda Tangan (2-Column Paired Signatures) */}
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--tl-text-variant)] flex items-center gap-1.5">
                 <ShieldCheck size={14} className="text-[var(--tl-secondary)]" />
-                <span>Pengesahan Digital Berpasangan</span>
+                <span>Tanda Tangan</span>
               </span>
             </div>
 
@@ -538,16 +538,16 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                 </div>
               </div>
 
-              {/* Right: Klien / Customer (PIC) */}
+              {/* Right: Perwakilan Pelanggan */}
               <div className="rounded-xl bg-[var(--tl-low)] p-3 flex flex-col justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--tl-text-variant)]">
-                  Klien / Customer (PIC)
+                  Perwakilan Pelanggan
                 </span>
                 <div className="h-16 rounded-lg bg-white border border-[var(--tl-container)] flex items-center justify-center p-1.5 overflow-hidden">
                   {report.customerSignature ? (
                     <img
                       src={report.customerSignature}
-                      alt="Tanda tangan customer"
+                      alt="Tanda tangan pelanggan"
                       className="max-h-full max-w-full object-contain"
                     />
                   ) : (
@@ -585,7 +585,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
         <section className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
           <div className="flex items-center gap-2">
             <FileText size={15} className="text-[var(--tl-secondary)]" />
-            <h3 className="text-[13px] font-bold text-[var(--tl-text)]">Pelaporan Kerja &amp; Penanganan Hama</h3>
+            <h3 className="text-[13px] font-bold text-[var(--tl-text)]">Hasil Pekerjaan</h3>
           </div>
 
           <div className="space-y-2.5 text-xs">
@@ -675,7 +675,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
 
         {isOffline && (
           <div role="status" className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-4 text-xs text-amber-900 dark:text-amber-200">
-            Koneksi terputus. Tidak ada pengiriman otomatis dari perangkat. Periksa status laporan di server saat online.
+            Koneksi terputus. Sambungkan internet untuk memeriksa status laporan.
           </div>
         )}
 
@@ -709,21 +709,21 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
           onClick={() =>
             confirmAction({
               tone: 'primary',
-              title: 'Unduh Salinan PDF?',
+              title: 'Unduh PDF?',
               description: 'Salinan laporan beserta foto dan tanda tangan yang tersedia akan diunduh ke perangkat.',
               details: [
-                { label: 'Nomor WO', value: woCode },
+                { label: 'Nomor Tugas', value: woCode },
                 { label: 'Lokasi', value: report.projectName },
-                { label: 'Dokumentasi', value: `${report.photos.length} Foto & Pengesahan` },
+                { label: 'Dokumentasi', value: `${report.photos.length} foto dan tanda tangan` },
               ],
-              confirmLabel: 'Ya, Unduh PDF',
+              confirmLabel: 'Unduh PDF',
               onConfirm: handleDownloadPdf,
             })
           }
           className="w-full min-h-[46px] px-4 rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-xs font-bold flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
         >
           <Download size={16} />
-          <span>{downloadingPdf ? 'Menyiapkan PDF...' : 'Unduh Salinan PDF'}</span>
+          <span>{downloadingPdf ? 'Menyiapkan PDF...' : 'Unduh PDF'}</span>
         </button>
 
         <div className="grid grid-cols-2 gap-2">
@@ -734,11 +734,11 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               confirmAction({
                 tone: 'primary',
                 title: 'Kirim Ringkasan via WhatsApp?',
-                description: 'Anda akan membuka WhatsApp dengan draf resmi Berita Acara untuk dikirim ke PIC lokasi.',
+                description: 'WhatsApp akan membuka draf ringkasan untuk perwakilan pelanggan.',
                 details: [
-                  { label: 'Penerima / PIC', value: report.customerName || 'Perwakilan Lokasi' },
-                  { label: 'Nomor WA', value: report.customerPhone || 'Pilih kontak di WhatsApp' },
-                  { label: 'Nomor WO', value: woCode },
+                  { label: 'Penerima', value: report.customerName || 'Perwakilan Lokasi' },
+                  { label: 'Nomor WhatsApp', value: report.customerPhone || 'Pilih kontak di WhatsApp' },
+                  { label: 'Nomor Tugas', value: woCode },
                 ],
                 confirmLabel: 'Buka WhatsApp',
                 confirmHref: waHref,
@@ -747,7 +747,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
             className="min-h-[42px] px-3 rounded-xl bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
           >
             <MessageCircle size={15} />
-            <span className="truncate">Kirim WA PIC</span>
+            <span className="truncate">Kirim WhatsApp</span>
           </button>
 
           <button
@@ -757,7 +757,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
             className="min-h-[42px] px-3 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-text)] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
           >
             {copiedWa ? <Check size={15} className="text-[var(--tl-secondary)]" /> : <Copy size={15} />}
-            <span>{copiedWa ? 'Tersalin' : 'Salin Pesan WA'}</span>
+            <span>{copiedWa ? 'Tersalin' : 'Salin Pesan'}</span>
           </button>
         </div>
       </div>

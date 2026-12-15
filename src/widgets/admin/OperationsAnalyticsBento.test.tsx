@@ -30,3 +30,13 @@ test('dashboard displays a visible failure when its independent data cannot be r
     onOpenReportDetail={noop} />);
   assert.match(html, /Data dashboard belum dapat dimuat/);
 });
+
+test('dashboard renders all four KPI cards with the aligned mobile layout and no ambiguous action cue', () => {
+  const html = renderToStaticMarkup(<OperationsAnalyticsBento summary={summary} dashboardData={data}
+    isLoading={false} error={null} activeStatusFilter="ALL"
+    onRetry={noop} onRefresh={noop} onSelectStatusFilter={noop} onOpenReportDetail={noop} />);
+  for (const status of ['ready', 'working', 'completed', 'flagged']) {
+    assert.match(html, new RegExp(`operations-kpi-card ${status}`));
+  }
+  assert.doesNotMatch(html, /Filter ›|Pantau ›|Rekap ›|Tinjau ›/);
+});

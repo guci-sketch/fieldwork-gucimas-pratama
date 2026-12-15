@@ -43,8 +43,8 @@ const Shell = () => {
     return (
         <main className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
             <section className="max-w-sm space-y-4" role="alert">
-                <h1 className="text-xl font-semibold">Akses role tidak tersedia</h1>
-                <p>Fieldwork Skripsi hanya mendukung Admin Operasional dan Teknisi Lapangan. Gunakan aplikasi ERP untuk role lainnya.</p>
+                <h1 className="text-xl font-semibold">Akses tidak tersedia</h1>
+                <p>Fieldwork hanya mendukung Admin Operasional dan Teknisi Lapangan. Gunakan aplikasi ERP untuk peran lainnya.</p>
                 <button className="rounded-lg px-4 py-2 bg-[#1A5C38] text-white" onClick={() => void logout().catch(() => undefined)}>Keluar akun</button>
             </section>
         </main>

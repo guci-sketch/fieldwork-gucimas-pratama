@@ -74,37 +74,37 @@ const ROLE_GUIDES: Record<GuideRole, RoleGuideContent> = {
         id: 'ADMIN',
         badge: 'Operasional & Supervisi',
         title: 'Admin Operasional',
-        subtitle: 'Pengatur jadwal SPK penugasan kerja, pengawasan presensi GPS, dan verifikasi anomali laporan.',
+        subtitle: 'Mengatur penugasan, memantau lokasi, dan meninjau laporan pekerjaan.',
         accentColor: 'from-blue-600 to-blue-700',
         icon: <ShieldCheck size={20} className="text-blue-500" />,
         responsibilities: [
-            'Menerbitkan Surat Perintah Kerja (SPK) untuk teknisi lapangan berdasarkan penawaran yang deal.',
-            'Mengawasi presensi kehadiran teknisi di radius proyek dan memverifikasi laporan anomali (>300m / <15m).',
-            'Mengelola akun pengguna perusahaan, aturan poin kehadiran, dan ekspor berkas berita acara.',
+            'Menjadwalkan tugas dan menetapkan teknisi pada menu Pelanggan atau Laporan Kerja.',
+            'Meninjau bukti lokasi, durasi, dan kelengkapan laporan yang ditandai sistem.',
+            'Mengelola akun perusahaan, pengaturan risiko, dan ekspor laporan.',
         ],
         steps: [
             {
                 num: '01',
-                title: 'Penerbitan Surat Perintah Kerja (SPK)',
-                desc: 'Buka menu "Perintah Kerja (SPK)", pilih proyek atau penawaran klien, lalu tentukan teknisi pelaksana dan tanggal operasional lapangan.',
-                tag: 'Menu SPK',
+                title: 'Penjadwalan dan Penugasan',
+                desc: 'Buka Pelanggan, lalu pilih Jadwalkan ke Teknisi untuk membuat tugas. Atur penanggung jawab pada laporan kerja.',
+                tag: 'Penugasan',
             },
             {
                 num: '02',
-                title: 'Monitoring Kehadiran & Anomali Lapangan',
-                desc: 'Cek "Hasil Kerja Teknisi" dan "Verifikasi Laporan Anomali". Sistem menandai otomatis jika teknisi check-in di luar radius atau pekerjaan diselesaikan terlalu cepat.',
-                tag: 'Risk Engine',
+                title: 'Pemantauan Lokasi dan Tinjauan',
+                desc: 'Buka Laporan Kerja dan pilih laporan yang perlu ditinjau untuk memeriksa bukti, lokasi, dan durasi.',
+                tag: 'Tinjauan',
             },
             {
                 num: '03',
                 title: 'Ekspor Berkas & Riwayat Kerja',
-                desc: 'Unduh rekap laporan pekerjaan teknisi ke format PDF formal ber-watermark atau ekspor CSV/Excel untuk rekonsiliasi akhir bulan.',
+                desc: 'Unduh laporan PDF, rekap CSV/Excel, atau arsip foto ZIP.',
                 tag: 'Ekspor Dokumen',
             },
         ],
         tips: [
             'Setelah teknisi melakukan Check-in di lokasi, detail proyek dikunci oleh sistem untuk mencegah manipulasi data.',
-            'Alokasi chemical gudang dapat dipantau dari menu Alokasi Proyek tanpa menampilkan angka keuntungan rahasia direktur.',
+            'Arsip foto ZIP tidak menghapus foto asli.',
         ],
     },
     MARKETING: {
@@ -185,37 +185,37 @@ const ROLE_GUIDES: Record<GuideRole, RoleGuideContent> = {
         id: 'TEKNISI_LAPANGAN',
         badge: 'Pelaksana Lapangan',
         title: 'Teknisi Lapangan',
-        subtitle: 'Aplikasi mobile PWA untuk eksekusi tugas, presensi GPS, foto bukti, dan input dosis perlakuan.',
+        subtitle: 'Mengerjakan tugas, mencatat lokasi, dan melengkapi laporan lapangan.',
         accentColor: 'from-emerald-700 to-teal-800',
         icon: <Smartphone size={20} className="text-emerald-400" />,
         responsibilities: [
-            'Melakukan GPS Check-in di lokasi proyek dalam batas toleransi radius (maksimal 300 meter).',
-            'Mengambil foto dokumentasi WebP bertanda watermark (sebelum, progres, dan sesudah perlakuan).',
-            'Mencatat formulir aplikasi chemical berstandar SNI 2404 dan meminta tanda tangan digital klien.',
+            'Lakukan check-in di lokasi proyek. Kehadiran di luar radius masuk tinjauan Admin.',
+            'Ambil foto dokumentasi melalui kamera aplikasi.',
+            'Catat temuan, tindakan, bahan, dan dosis. Minta tanda tangan pelanggan.',
         ],
         steps: [
             {
                 num: '01',
                 title: 'Buka Jadwal di Menu "Tugas"',
-                desc: 'Buka antarmuka ponsel Anda, lihat jadwal pekerjaan hari ini, dan tekan tombol "Check-in GPS" saat sudah tiba di lokasi klien.',
+                desc: 'Buka tugas dan lakukan check-in saat tiba di lokasi pelanggan.',
                 tag: 'GPS Check-in',
             },
             {
                 num: '02',
-                title: 'Eksekusi & Lampirkan Bukti Foto',
-                desc: 'Gunakan kamera bawaan aplikasi. Ambil minimal 3 foto (Sebelum, Progres, Sesudah). Gunakan alat ukur AR atau Fallback Foto jika perlu mengukur panjang pondasi.',
-                tag: 'Foto Evidence',
+                title: 'Isi Laporan dan Dokumentasi',
+                desc: 'Isi temuan dan dokumentasi yang diperlukan sesuai jenis layanan.',
+                tag: 'Dokumentasi',
             },
             {
                 num: '03',
-                title: 'Input Dosis & Check-out Selesai',
-                desc: 'Isi catatan bahan kimia yang disemprotkan/diinjeksi. Minta paraf digital klien pada layar ponsel, lalu tekan "Check-out GPS". Jika sinyal hilang, sistem menyimpan di antrean offline.',
-                tag: 'Offline Resilience',
+                title: 'Tanda Tangan dan Check-out',
+                desc: 'Lengkapi formulir, tanda tangan teknisi, dan data pelanggan. Serahkan perangkat untuk tanda tangan pelanggan. Ambil foto akhir sebelum menyelesaikan laporan.',
+                tag: 'Check-out',
             },
         ],
         tips: [
-            'Aplikasi tetap berfungsi penuh di basement/tanpa sinyal — data otomatis terkirim begitu ponsel mendapat sinyal kembali.',
-            'Navigasi melayang Dynamic Island di bawah akan otomatis sembunyi saat keyboard muncul agar layar tidak tertutup.',
+            'Check-in, pengiriman tanda tangan, dan check-out memerlukan koneksi internet.',
+            'Periksa status laporan jika koneksi terputus saat pengiriman. Jangan mengirim ulang bukti tanpa memeriksa status.',
         ],
     },
 };
@@ -304,7 +304,7 @@ export function RoleGuidebookModal({ isOpen, onClose, initialRole }: RoleGuidebo
                     <div className="space-y-2">
                         <h4 className="font-extrabold text-xs uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
                             <Layers size={13} className="text-[var(--accent)]" />
-                            Wewenang &amp; Tanggung Jawab Utama
+                            Tanggung Jawab
                         </h4>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                             {currentGuide.responsibilities.map((resp, i) => (
@@ -324,7 +324,7 @@ export function RoleGuidebookModal({ isOpen, onClose, initialRole }: RoleGuidebo
                     <div className="space-y-2.5">
                         <h4 className="font-extrabold text-xs uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
                             <ArrowRight size={13} className="text-[var(--accent)]" />
-                            Alur 3 Langkah Praktis
+                            Alur Kerja
                         </h4>
                         <div className="space-y-2.5">
                             {currentGuide.steps.map(step => (
@@ -357,7 +357,7 @@ export function RoleGuidebookModal({ isOpen, onClose, initialRole }: RoleGuidebo
                     <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-1.5">
                         <div className="flex items-center gap-1.5 text-amber-900 font-bold text-xs">
                             <Sparkles size={14} className="text-amber-600" />
-                            Catatan Penting &amp; Batasan Keamanan Role
+                            Hal yang Perlu Diperhatikan
                         </div>
                         <ul className="list-disc list-inside space-y-1 text-[11px] text-amber-950/90 leading-relaxed pl-1">
                             {currentGuide.tips.map((tip, i) => (
@@ -377,7 +377,7 @@ export function RoleGuidebookModal({ isOpen, onClose, initialRole }: RoleGuidebo
                         onClick={onClose}
                         className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-xs transition-colors cursor-pointer ml-auto flex items-center justify-center gap-1.5 shadow-2xs"
                     >
-                        <CheckCircle2 size={14} /> Mengerti, Lanjut Bekerja
+                        <CheckCircle2 size={14} /> Tutup Panduan
                     </button>
                 </div>
             </div>

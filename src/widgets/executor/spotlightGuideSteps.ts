@@ -1,3 +1,5 @@
+import { VOICE_TO_TEXT_ENABLED } from './voiceFeatureFlag';
+
 export type GuidePageId =
   | 'home'
   | 'jobs'
@@ -31,9 +33,9 @@ export const TECH_HOME_GUIDE_STEPS: SpotlightStep[] = [
     page: 'home',
     sectionLabel: 'Beranda',
     target: 'header-status',
-    title: 'Status Internet & Data Tersimpan',
+    title: 'Status Koneksi',
     description:
-      'Cek apakah HP sedang tersambung internet atau tidak. Jika sinyal hilang, laporan tetap tersimpan aman di HP dan bisa dikirim ulang lewat tombol ini.',
+      'Periksa koneksi internet sebelum memulai pekerjaan. Bukti dan tanda tangan tidak dikirim otomatis saat koneksi terputus.',
   },
   {
     id: 'kpi-strip',
@@ -49,19 +51,19 @@ export const TECH_HOME_GUIDE_STEPS: SpotlightStep[] = [
     page: 'home',
     sectionLabel: 'Beranda',
     target: 'primary-task',
-    title: 'Tugas Berikutnya & Absen Lokasi',
+    title: 'Tugas Berikutnya dan Check-in',
     description:
-      'Jadwal terdekat selalu muncul di paling atas beserta alamat klien. Tekan tombol hijau untuk mulai jalan, absen GPS di lokasi, atau lanjut isi laporan.',
-    tip: 'Buka rincian tugas jika ingin melihat peta, target pengerjaan, atau nomor PIC lokasi.',
+      'Lihat jadwal terdekat, alamat pelanggan, dan tindakan berikutnya.',
+    tip: 'Buka rincian tugas untuk melihat peta, sasaran pekerjaan, dan kontak lokasi.',
   },
   {
     id: 'quick-actions',
     page: 'home',
     sectionLabel: 'Beranda',
     target: 'quick-actions',
-    title: 'Tambah Tugas & Ambil Jadwal Baru',
+    title: 'Tambah Tugas dan Muat Jadwal',
     description:
-      'Gunakan Tugas Baru jika ada lokasi tambahan mendadak di lapangan. Tekan Sinkron Data untuk menarik jadwal terbaru dari kantor. Bukti pekerjaan memerlukan internet; draf lokal dikirim secara manual saat online.',
+      'Gunakan Tugas Baru untuk pekerjaan tambahan. Muat jadwal terbaru saat terhubung internet.',
   },
   {
     id: 'upcoming-jobs',
@@ -70,7 +72,7 @@ export const TECH_HOME_GUIDE_STEPS: SpotlightStep[] = [
     target: 'upcoming-jobs',
     title: 'Jadwal Kunjungan Selanjutnya',
     description:
-      'Daftar tugas berikutnya sudah diurutkan berdasarkan jam mulai supaya Anda mudah mengatur rute perjalanan.',
+      'Lihat jadwal kunjungan berdasarkan waktu mulai.',
   },
   {
     id: 'home-history-preview',
@@ -79,7 +81,7 @@ export const TECH_HOME_GUIDE_STEPS: SpotlightStep[] = [
     target: 'home-history-preview',
     title: 'Laporan yang Baru Selesai',
     description:
-      'Pekerjaan terakhir yang sudah beres tampil ringkas di sini. Ketuk salah satu laporan untuk melihat rinciannya atau menyimpan PDF.',
+      'Buka laporan terbaru untuk melihat rincian atau mengunduh PDF.',
   },
 ];
 
@@ -91,25 +93,25 @@ export const TECH_JOBS_GUIDE_STEPS: SpotlightStep[] = [
     target: 'jobs-day-tabs',
     title: 'Pilih Hari Jadwal',
     description:
-      'Ganti tab Kemarin, Hari Ini, Besok, atau Semua untuk mengecek pekerjaan yang sudah selesai atau persiapan jadwal besok.',
+      'Pilih Kemarin, Hari Ini, Besok, Arsip, atau Semua untuk melihat jadwal.',
   },
   {
     id: 'jobs-search',
     page: 'jobs',
     sectionLabel: 'Daftar Tugas',
     target: 'jobs-search',
-    title: 'Cari Proyek atau Klien',
+    title: 'Cari Tugas atau Pelanggan',
     description:
-      'Ketik nomor WO, nama proyek, atau nama pelanggan agar tugas langsung ketemu tanpa perlu menggulir panjang.',
+      'Cari berdasarkan nomor tugas, proyek, atau pelanggan.',
   },
   {
     id: 'jobs-list',
     page: 'jobs',
     sectionLabel: 'Daftar Tugas',
     target: 'jobs-list',
-    title: 'Daftar Kartu Tugas',
+    title: 'Daftar Tugas',
     description:
-      'Setiap kartu menampilkan nomor WO, jenis layanan (Anti Rayap atau Pest Control), dan status pengerjaan. Ketuk kartu untuk melihat alamat lengkap sebelum absen.',
+      'Buka tugas untuk melihat alamat, jenis layanan, dan status sebelum melakukan check-in.',
   },
 ];
 
@@ -121,7 +123,7 @@ export const TECH_HISTORY_GUIDE_STEPS: SpotlightStep[] = [
     target: 'history-search-date',
     title: 'Cari Laporan & Pilih Tanggal',
     description:
-      'Cari laporan lama berdasarkan nama klien atau nomor WO. Tekan tombol Tanggal jika ingin memilih rentang hari dari awal sampai akhir.',
+      'Cari berdasarkan pelanggan atau nomor tugas. Gunakan filter Tanggal untuk memilih rentang waktu.',
     tip: 'Tanggal dengan titik hijau di kalender berarti ada laporan selesai pada hari itu.',
   },
   {
@@ -140,7 +142,7 @@ export const TECH_HISTORY_GUIDE_STEPS: SpotlightStep[] = [
     target: 'history-groups',
     title: 'Daftar Laporan per Tanggal & Simpan PDF',
     description:
-      'Laporan dikelompokkan berdasarkan tanggal pengerjaan. Anda bisa langsung membuka rinciannya atau menekan Unduh PDF untuk menyimpan salinan di HP.',
+      'Pilih laporan berdasarkan tanggal pengerjaan untuk melihat rincian atau mengunduh PDF.',
   },
 ];
 
@@ -152,7 +154,7 @@ export const TECH_PROFILE_GUIDE_STEPS: SpotlightStep[] = [
     target: 'profile-metrics',
     title: 'Ringkasan Kerja Bulan Ini',
     description:
-      'Lihat jumlah kunjungan bulan ini, laporan yang sudah masuk ke kantor, dan apakah masih ada data yang belum terkirim.',
+      'Lihat jumlah kunjungan bulan ini, laporan selesai, dan data yang belum terkirim.',
   },
   {
     id: 'profile-theme',
@@ -170,7 +172,7 @@ export const TECH_PROFILE_GUIDE_STEPS: SpotlightStep[] = [
     target: 'profile-actions',
     title: 'Penyimpanan HP, Kata Sandi & Panduan',
     description:
-      'Bersihkan sisa foto sementara agar memori HP tetap lega (data laporan tetap aman), ganti kata sandi, atau buka lagi panduan ini kapan saja.',
+      'Kelola penyimpanan perangkat, kata sandi, dan panduan.',
   },
 ];
 
@@ -180,18 +182,18 @@ export const WORKSHEET_GUIDE_STEPS: SpotlightStep[] = [
     page: 'worksheet',
     sectionLabel: 'Form Laporan',
     target: 'worksheet-locked',
-    title: 'Jenis Form Otomatis Sesuai Tugas',
+    title: 'Lembar Kerja Sesuai Layanan',
     description:
-      'Form otomatis menyesuaikan tugas Anda (Anti Rayap saja atau Pest Control saja) supaya tidak salah isi.',
+      'Lembar kerja menyesuaikan jenis layanan yang ditugaskan.',
   },
   {
     id: 'worksheet-gps',
     page: 'worksheet',
     sectionLabel: 'Form Laporan',
     target: 'worksheet-gps',
-    title: 'Tandai Lokasi Kerja (GPS)',
+    title: 'Lokasi Pekerjaan',
     description:
-      'Tekan Simpan Lokasi Saat Ini untuk mencatat titik koordinat pengerjaan. Lokasinya otomatis muncul sebagai peta kecil di hasil laporan.',
+      'Tekan Baca GPS untuk Pratinjau untuk melihat koordinat. Bukti lokasi disimpan saat check-in dan check-out.',
   },
   {
     id: 'worksheet-findings',
@@ -200,25 +202,26 @@ export const WORKSHEET_GUIDE_STEPS: SpotlightStep[] = [
     target: 'worksheet-findings',
     title: 'Isi Temuan, Cara Kerja & Area',
     description:
-      'Pilih temuan hama, metode pengerjaan, dan area yang ditangani. Semua isian tersimpan otomatis di HP meskipun aplikasi sempat tertutup.',
+      'Isi temuan hama, metode, area, dan dokumentasi. Draf catatan dapat disimpan di perangkat; bukti dan tanda tangan membutuhkan koneksi internet.',
   },
   {
     id: 'worksheet-voice',
     page: 'worksheet',
     sectionLabel: 'Form Laporan',
     target: 'worksheet-voice',
-    title: 'Tulis Catatan Pakai Suara',
-    description:
-      'Jika tangan sedang kotor atau pakai sarung tangan, tekan tombol suara lalu bicara. Ucapan Anda langsung tertulis ke kolom catatan.',
+    title: VOICE_TO_TEXT_ENABLED ? 'Dikte Suara' : 'Catatan dan Saran',
+    description: VOICE_TO_TEXT_ENABLED
+      ? 'Tahan tombol saat bicara, lalu lepas untuk memproses teks. Periksa hasilnya sebelum menyimpan.'
+      : 'Tulis temuan lapangan dan saran untuk pelanggan. Periksa catatan sebelum menyimpan.',
   },
   {
     id: 'worksheet-sign',
     page: 'worksheet',
     sectionLabel: 'Form Laporan',
     target: 'worksheet-sign',
-    title: 'Tanda Tangan Teknisi & PIC',
+    title: 'Tanda Tangan',
     description:
-      'Isi tanda tangan teknisi dan nama penanggung jawab lokasi, lalu lanjut ke tanda tangan pelanggan untuk menyelesaikan laporan.',
+      'Isi tanda tangan teknisi dan data perwakilan pelanggan. Serahkan perangkat untuk tanda tangan pelanggan. Ambil foto akhir setelah proses tersebut selesai.',
   },
 ];
 
@@ -230,7 +233,7 @@ export const COMPLETION_GUIDE_STEPS: SpotlightStep[] = [
     target: 'summary-minimap',
     title: 'Info Proyek & Peta Lokasi',
     description:
-      'Cek kembali nama proyek, jam mulai-selesai, durasi kerja, serta peta kecil titik lokasi pengerjaan yang sudah disimpan.',
+      'Periksa proyek, waktu kerja, durasi, dan titik lokasi.',
   },
   {
     id: 'summary-docs',
@@ -239,7 +242,7 @@ export const COMPLETION_GUIDE_STEPS: SpotlightStep[] = [
     target: 'summary-docs',
     title: 'Foto Bukti & Tanda Tangan',
     description:
-      'Semua foto lapangan (ketuk foto untuk memperbesar), nama tim, dan tanda tangan teknisi beserta PIC tersusun di bagian ini.',
+      'Periksa foto dokumentasi, tim pelaksana, dan kedua tanda tangan.',
   },
   {
     id: 'summary-actions',
@@ -248,7 +251,7 @@ export const COMPLETION_GUIDE_STEPS: SpotlightStep[] = [
     target: 'summary-actions',
     title: 'Simpan PDF & Kirim WhatsApp',
     description:
-      'Simpan salinan laporan berbentuk PDF ke HP Anda, atau langsung kirim ringkasannya ke pelanggan lewat WhatsApp.',
+      'Unduh laporan PDF atau bagikan ringkasannya melalui WhatsApp.',
   },
 ];
 
@@ -288,7 +291,7 @@ export function getMainGuideSectionCards(): GuideSectionCard[] {
     {
       id: 'home',
       label: 'Beranda',
-      subtitle: 'Tugas hari ini, absen GPS & kirim data',
+      subtitle: 'Tugas hari ini dan check-in',
       stepCount: TECH_HOME_GUIDE_STEPS.length,
     },
     {

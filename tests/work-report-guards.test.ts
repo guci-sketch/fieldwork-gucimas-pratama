@@ -35,3 +35,17 @@ test('backend rejects replay and invalid accuracy, while permitting valid GPS on
     assert.throws(() => requireOnlineServerEvidence({ latitude: -6, longitude: 106, accuracy }));
   }
 });
+
+test('alternate multipart progress route preserves PROCESS/null, caps slots, and keeps legacy omitted tag', async () => {
+  const { resolveProgressPhotoTag, declaredProgressPhotoSource, validateAttendancePhotoSource } = await import('../backend-src/modules/workReports/workReportRoutes');
+  assert.equal(resolveProgressPhotoTag([], undefined), 'BEFORE');
+  assert.equal(resolveProgressPhotoTag(['BEFORE'], 'PROCESS'), null);
+  assert.equal(resolveProgressPhotoTag([null], null), null);
+  assert.throws(() => resolveProgressPhotoTag([null, null], 'PROCESS'), /Slot/);
+  assert.throws(() => resolveProgressPhotoTag(['AFTER'], 'AFTER'), /Slot/);
+  assert.throws(() => resolveProgressPhotoTag(['BEFORE', null, null, 'AFTER'], undefined), /Slot/);
+  assert.deepEqual(declaredProgressPhotoSource('GALLERY'), { source: 'GALLERY', locationBasis: 'UPLOAD_DEVICE', timestampBasis: 'UPLOAD_TIME' });
+  assert.deepEqual(declaredProgressPhotoSource('CAMERA'), {});
+  assert.throws(() => validateAttendancePhotoSource('GALLERY'), /kamera/);
+  assert.doesNotThrow(() => validateAttendancePhotoSource(undefined));
+});

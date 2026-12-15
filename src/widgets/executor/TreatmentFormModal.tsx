@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, FlaskConical, Ruler, Loader2, AlertTriangle, Info, Users, UserPlus, Trash2, Check, Plus, ChevronDown, ChevronUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ApplicationMethod, ServiceType, TreatmentRecord } from '@/entities/types';
@@ -12,7 +12,7 @@ import {
   parsePestFindingsFromNotes,
   serializePestFindingsToNotes,
 } from '@/shared/lib/permenkesRecapEngine';
-import { VoiceDictationButton } from './VoiceDictationButton';
+import { ReportNotesVoiceControl } from './ReportNotesVoiceControl';
 
 interface TreatmentFormModalProps {
   serviceType: ServiceType;
@@ -88,6 +88,18 @@ export const TreatmentFormModal: React.FC<TreatmentFormModalProps> = ({
   const [aerationCompletedAt, setAerationCompletedAt] = useState(toLocalInputValue(existing?.aerationCompletedAt));
   const [safetyNotes, setSafetyNotes] = useState(existing?.safetyNotes ?? '');
   const [technicianNotes, setTechnicianNotes] = useState(parsedExisting.cleanNotes);
+  const [dictationActive, setDictationActive] = useState(false);
+  const dictationActiveRef = useRef(false);
+  const handleDictationActivity = (active: boolean) => {
+    dictationActiveRef.current = active;
+    setDictationActive(active);
+  };
+  const closeForm = () => {
+    if (!dictationActiveRef.current) onClose();
+  };
+  const skipForm = () => {
+    if (!dictationActiveRef.current) onSkip?.();
+  };
 
   // Progressive Disclosure state: hanya tampilkan input inti di permukaan, detail teknis dibuka on-click
   const [showAdvancedTechDetails, setShowAdvancedTechDetails] = useState(false);
@@ -194,6 +206,10 @@ export const TreatmentFormModal: React.FC<TreatmentFormModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (dictationActiveRef.current) {
+      setError('Lepas tombol bicara dan tunggu hingga dikte selesai.');
+      return;
+    }
     if (!chemicalName.trim() || !dosage.trim()) {
       setError('Nama produk dan dosis wajib diisi.');
       return;
@@ -235,7 +251,7 @@ export const TreatmentFormModal: React.FC<TreatmentFormModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs"
-      onClick={onClose}
+      onClick={closeForm}
     >
       <motion.div
         initial={{ opacity: 0, y: 24 }}
@@ -258,7 +274,8 @@ export const TreatmentFormModal: React.FC<TreatmentFormModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeForm}
+            disabled={dictationActive || isSubmitting}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
           >
             <X size={18} />
@@ -525,16 +542,18 @@ export const TreatmentFormModal: React.FC<TreatmentFormModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <VoiceDictationButton
+              <ReportNotesVoiceControl
                 value={technicianNotes}
                 onChange={setTechnicianNotes}
-                fieldLabel="catatan observasi dan saran klien"
+                onActivityChange={handleDictationActivity}
+                disabled={isSubmitting}
+                fieldLabel="catatan dan saran untuk pelanggan"
                 variant="compact"
               />
               <textarea
-                aria-label="Catatan observasi lapangan dan saran klien"
+                aria-label="Catatan dan saran untuk pelanggan"
                 rows={2}
-                placeholder="Ketik atau gunakan Dikte Suara untuk mencatat observasi lapangan & saran klien..."
+                placeholder="Catat temuan dan saran untuk pelanggan."
                 value={technicianNotes}
                 onChange={e => setTechnicianNotes(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs resize-none"
@@ -725,6 +744,12 @@ export const TreatmentFormModal: React.FC<TreatmentFormModalProps> = ({
             </div>
           )}
 
+          {dictationActive && (
+            <p role="status" className="text-[11px] text-slate-600">
+              Lepas tombol bicara dan tunggu hingga dikte selesai.
+            </p>
+          )}
+
           {error && (
             <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 font-medium">
               {error}
@@ -735,8 +760,8 @@ export const TreatmentFormModal: React.FC<TreatmentFormModalProps> = ({
             {onSkip && !isFumigation ? (
               <button
                 type="button"
-                onClick={onSkip}
-                disabled={isSubmitting}
+                onClick={skipForm}
+                disabled={isSubmitting || dictationActive}
                 className="text-xs font-semibold text-slate-500 hover:text-slate-800"
               >
                 Isi nanti
@@ -747,8 +772,8 @@ export const TreatmentFormModal: React.FC<TreatmentFormModalProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onClose}
-                disabled={isSubmitting}
+                onClick={closeForm}
+                disabled={isSubmitting || dictationActive}
                 className="px-3.5 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold"
               >
                 Batal
@@ -756,11 +781,11 @@ export const TreatmentFormModal: React.FC<TreatmentFormModalProps> = ({
               <motion.button
                 whileTap={{ scale: 0.98 }}
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || dictationActive}
                 className="px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#13462A] text-white text-xs font-bold shadow-sm flex items-center gap-1.5"
               >
                 {isSubmitting && <Loader2 size={14} className="animate-spin" />}
-                Simpan &amp; Lanjut Tanda Tangan
+                Simpan dan Lanjut
               </motion.button>
             </div>
           </div>

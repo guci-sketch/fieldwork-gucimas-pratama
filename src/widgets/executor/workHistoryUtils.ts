@@ -1,5 +1,5 @@
 import { WorkReport } from '@/entities/types';
-import { formatWoCode, isTermiteService } from './techLiteUtils';
+import { matchesTaskReference, isTermiteService } from './techLiteUtils';
 
 export type HistoryCategoryFilter = 'ALL' | 'AR' | 'PCO';
 export type HistoryDatePreset = 'ALL' | 'TODAY' | 'WEEK' | 'MONTH';
@@ -152,17 +152,15 @@ export function filterHistoryReports<T extends WorkReport>(
     if (options.status && options.status !== 'ALL' && rep.status !== options.status) return false;
 
     if (q) {
-      const wo = formatWoCode(rep.id).toLowerCase();
       const haystack = [
         rep.projectName,
         rep.clientName || '',
         rep.projectAddress || '',
         rep.customerName || '',
-        wo,
       ]
         .join(' ')
         .toLowerCase();
-      if (!haystack.includes(q)) return false;
+      if (!haystack.includes(q) && !matchesTaskReference(rep.id, q)) return false;
     }
 
     const repDate = getReportCompletionDate(rep);

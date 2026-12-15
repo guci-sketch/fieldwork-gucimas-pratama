@@ -1,0 +1,58 @@
+import { isEvidenceImage, MAX_SIGNATURE_DATA_URL } from '@/shared/api/attendanceCommit';
+import type { EvidencePayload } from '@/shared/api/workReports';
+import { hasValidPicFeedback } from './picReviewIntegrity';
+import type { WorksheetClientPrefill } from './TechnicianWorksheet';
+
+export interface CheckoutReviewData {
+  customerName: string;
+  customerPhone: string;
+  customerFeedback: string;
+  customerSignature: string;
+}
+
+/** Only hold a prepared checkout in component-owned memory (never in draft/cache/queue). */
+export interface PendingCheckout {
+  identity: string;
+  reportId: string;
+  prefill: WorksheetClientPrefill;
+  review: CheckoutReviewData;
+}
+
+export function prepareCheckout(pending: PendingCheckout): PendingCheckout {
+  const { identity, reportId, prefill, review } = pending;
+  if (!identity || !reportId || !review.customerName.trim() ||
+      !isEvidenceImage(prefill.technicianSignature, MAX_SIGNATURE_DATA_URL) ||
+      !isEvidenceImage(review.customerSignature, MAX_SIGNATURE_DATA_URL) ||
+      !hasValidPicFeedback(review.customerFeedback)) {
+    throw new Error('Data pengesahan belum lengkap. Periksa formulir sebelum melanjutkan.');
+  }
+  return {
+    identity, reportId,
+    prefill: { ...prefill },
+    review: { ...review },
+  };
+}
+
+export function matchesPendingCheckout(
+  pending: PendingCheckout | null, identity: string, reportId: string,
+): pending is PendingCheckout {
+  return Boolean(pending && pending.identity === identity && pending.reportId === reportId);
+}
+
+/** Bind final camera evidence to the exact account + report that the PIC signed. */
+export function buildCheckoutEvidence(
+  pending: PendingCheckout | null,
+  identity: string,
+  reportId: string,
+  evidence: EvidencePayload,
+): EvidencePayload {
+  if (!matchesPendingCheckout(pending, identity, reportId)) {
+    throw new Error('Data pengesahan tugas ini tidak tersedia. Kembali ke lembar kerja.');
+  }
+  const { prefill, review } = pending;
+  return {
+    ...evidence, ...review,
+    technicianSignature: prefill.technicianSignature,
+    ...(prefill.monitoringNotes ? { notes: prefill.monitoringNotes } : {}),
+  };
+}

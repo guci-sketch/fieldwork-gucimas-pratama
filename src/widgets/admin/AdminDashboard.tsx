@@ -710,7 +710,7 @@ export const AdminDashboard: React.FC = () => {
   const handleGenerateInvite = async (role: AdminUser['role']) => {
     const companyId = (isSuper ? activeCompanyId : user?.companyId) ?? null;
     if (!user || !companyId) {
-      setActionBanner({ tone: 'error', message: 'Pilih perusahaan terlebih dahulu sebelum membuat link undangan.' });
+      setActionBanner({ tone: 'error', message: 'Pilih perusahaan terlebih dahulu sebelum membuat tautan undangan.' });
       return;
     }
     try {
@@ -721,7 +721,7 @@ export const AdminDashboard: React.FC = () => {
     } catch (err) {
       setActionBanner({
         tone: 'error',
-        message: err instanceof Error ? err.message : 'Gagal membuat link undangan. Coba lagi.',
+        message: err instanceof Error ? err.message : 'Gagal membuat tautan undangan. Coba lagi.',
       });
     } finally {
       setIsGeneratingInvite(false);
@@ -769,7 +769,7 @@ export const AdminDashboard: React.FC = () => {
     if (!isDirector && targetUser.role === 'ADMIN') {
       setActionBanner({
         tone: 'error',
-        message: 'Admin tidak memiliki wewenang untuk mengubah status akun Admin lain. Hanya Direktur yang berwenang.',
+        message: 'Hanya Direktur yang dapat mengubah status akun Admin lain.',
       });
       return;
     }
@@ -798,7 +798,7 @@ export const AdminDashboard: React.FC = () => {
     if (!isDirector && targetUser.role === 'ADMIN') {
       setActionBanner({
         tone: 'error',
-        message: 'Admin tidak memiliki wewenang untuk menonaktifkan akun Admin lainnya. Hanya Direktur yang berwenang.',
+        message: 'Hanya Direktur yang dapat menonaktifkan akun Admin lain.',
       });
       return;
     }
@@ -828,14 +828,14 @@ export const AdminDashboard: React.FC = () => {
     if (!isDirector && targetUser?.role === 'ADMIN') {
       setActionBanner({
         tone: 'error',
-        message: 'Admin tidak memiliki wewenang untuk menghapus akun Admin lainnya. Hanya Direktur yang berwenang.',
+        message: 'Hanya Direktur yang dapat menghapus akun Admin lain.',
       });
       return;
     }
     try {
       await deleteUser(id);
       setAdminUsers(prev => prev.filter(u => u.id !== id));
-      setActionBanner({ tone: 'success', message: 'Akun pengguna berhasil dihapus secara permanen.' });
+      setActionBanner({ tone: 'success', message: 'Akun pengguna dihapus permanen.' });
     } catch (e: any) {
       setActionBanner({
         tone: 'error',
@@ -1174,7 +1174,7 @@ export const AdminDashboard: React.FC = () => {
             role="status"
             className="p-4 rounded-xl border border-[var(--status-draft-border)] bg-[var(--status-draft-bg)] text-sm text-[var(--status-draft-text)]"
           >
-            Pilih perusahaan yang akan dikelola pada menu di sidebar untuk mulai melihat ringkasan operasional dan mengatur template.
+            Pilih perusahaan untuk melihat ringkasan dan pengaturan.
           </div>
         )}
 
@@ -1438,21 +1438,19 @@ export const AdminDashboard: React.FC = () => {
                   {activeTab === 'anomalies' && (
                     <div className="bg-[var(--status-flagged-bg)] border border-[var(--status-flagged-border)] rounded-xl p-4 mb-4">
                       <h3 className="text-sm font-bold text-[var(--status-flagged-text)] mb-1.5">
-                        Informasi &amp; Kriteria Anomali
+                        Kriteria Tinjauan
                       </h3>
                       <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-                        Sistem mendeteksi sebuah penugasan sebagai <strong>Anomali</strong> apabila memenuhi salah satu dari kriteria berikut sesuai konfigurasi perusahaan:
+                        Contoh kondisi yang perlu ditinjau, sesuai data proyek dan konfigurasi perusahaan:
                       </p>
                       <ul className="list-disc list-inside text-xs sm:text-sm text-[var(--text-secondary)] mt-2 space-y-1 ml-1">
                         <li>
-                          Radius Check-In &amp; Check-Out melebihi toleransi (maks.{' '}
-                          {riskConfig?.locationDriftThresholdMeters || 200} meter).
+                          Lokasi check-in atau check-out berada di luar radius proyek.
                         </li>
                         <li>
-                          Durasi pekerjaan terlalu singkat (kurang dari{' '}
-                          {riskConfig?.shortDurationCriticalMinutes || 15} menit).
+                          Durasi kerja terlalu singkat sesuai pengaturan risiko.
                         </li>
-                        <li>Pekerjaan tidak memiliki foto progres pekerjaan atau data treatment.</li>
+                        <li>Dokumentasi atau data tindakan belum lengkap.</li>
                       </ul>
                     </div>
                   )}
@@ -1522,10 +1520,10 @@ export const AdminDashboard: React.FC = () => {
                           onClick={() => void handleOpenArchiveForFilteredReports()}
                           disabled={archivePreparing || visibleReports.length === 0}
                           className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
-                          title="Unduh Arsip Foto Raw (.ZIP kompatibel WinRAR), foto asli tetap tersimpan"
+                          title="Unduh arsip foto ZIP tanpa menghapus foto asli"
                         >
                           <Download size={13} />
-                          <span>{archivePreparing ? 'Menyiapkan Foto...' : 'Arsip Foto Raw (RAR/ZIP)'}</span>
+                          <span>{archivePreparing ? 'Menyiapkan Foto...' : 'Arsip Foto (ZIP)'}</span>
                         </button>
 
                         <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden divide-x divide-[var(--border-subtle)]">
@@ -1856,7 +1854,7 @@ export const AdminDashboard: React.FC = () => {
                               <td colSpan={10} className="text-center py-10 text-[var(--text-muted)]">
                                 <div className="space-y-2">
                                   <p className="text-sm font-medium text-[var(--text-secondary)]">
-                                    Tidak ada laporan yang sesuai dengan filter saat ini.
+                                    Tidak ada laporan yang sesuai dengan filter.
                                   </p>
                                   {hasActiveReportFilters && (
                                     <button
@@ -2159,13 +2157,13 @@ export const AdminDashboard: React.FC = () => {
                         <div className="clean-card p-4 sm:p-5 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                           <div className="space-y-1">
                             <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--accent-text)] block">
-                              PENGATURAN RADIUS GEOFENCE TUGAS LAPANGAN
+                              RADIUS LOKASI TUGAS
                             </span>
                             <h3 className="text-sm font-extrabold text-[var(--text-primary)]">
-                              Atur Besar Radius Check-In Teknisi (Sekarang: <span className="font-mono text-[var(--accent-text)]">{defaultGeofenceRadius} Meter</span>)
+                              Atur Radius Check-in (Sekarang: <span className="font-mono text-[var(--accent-text)]">{defaultGeofenceRadius} Meter</span>)
                             </h3>
                             <p className="text-xs text-[var(--text-secondary)]">
-                              Menentukan batas toleransi jarak GPS saat teknisi mengambil foto Check-In &amp; Check-Out di lokasi proyek
+                              Batas jarak dari titik proyek. Bukti di luar radius masuk tinjauan.
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -2203,7 +2201,7 @@ export const AdminDashboard: React.FC = () => {
                       <input
                         type="text"
                         aria-label="Cari proyek, klien, alamat, pelaksana"
-                        placeholder="Cari proyek, klien, alamat, pelaksana..."
+                        placeholder="Cari proyek, pelanggan, alamat, atau teknisi..."
                         className="w-full pl-9 pr-4 py-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-lg text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
                         value={projectSearch}
                         onChange={e => setProjectSearch(e.target.value)}
@@ -2236,7 +2234,7 @@ export const AdminDashboard: React.FC = () => {
 
                   {projects.length === 0 ? (
                     <div className="text-center py-10 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] border-dashed text-[var(--text-muted)] text-sm font-semibold">
-                      Tidak ada proyek yang sesuai dengan pencarian Anda.
+                      Proyek tidak ditemukan.
                     </div>
                   ) : (
                     <>
@@ -2387,7 +2385,7 @@ export const AdminDashboard: React.FC = () => {
                   <div data-app-tour="tracking-mode-switcher" className="clean-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
                     <div>
                       <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                        Pantau Posisi &amp; Rute Perjalanan Teknisi
+                        Posisi Teknisi dan Riwayat Lokasi
                       </h3>
                       <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                         {trackingMode === 'live'
@@ -2750,7 +2748,7 @@ export const AdminDashboard: React.FC = () => {
                           Tambah Akun Staf Baru
                         </h4>
                         <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                          Akun langsung terkonfirmasi dan dapat digunakan untuk login.
+                          Akun aktif setelah berhasil dibuat.
                         </p>
                       </div>
                     </div>
@@ -2803,7 +2801,7 @@ export const AdminDashboard: React.FC = () => {
                       </div>
 
                       <div className="space-y-1">
-                        <label className="block text-xs font-bold text-[var(--text-secondary)]">Pilih Peran / Role *</label>
+                        <label className="block text-xs font-bold text-[var(--text-secondary)]">Peran *</label>
                         <select
                           value={newUser.role}
                           onChange={e => setNewUser({ ...newUser, role: e.target.value as AdminUser['role'] })}
@@ -2832,7 +2830,7 @@ export const AdminDashboard: React.FC = () => {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <h4 className="font-extrabold text-sm text-[var(--text-primary)]">
-                          Buat Tautan Undangan Mandiri (Berlaku 7 Hari)
+                          Undangan Pendaftaran (7 Hari)
                         </h4>
                         <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                           Calon staf dapat mengisi data diri dan kata sandi secara mandiri melalui tautan ini.
@@ -2879,12 +2877,12 @@ export const AdminDashboard: React.FC = () => {
                               navigator.clipboard.writeText(inviteLink.url);
                               setActionBanner({
                                 tone: 'success',
-                                message: 'Link undangan berhasil disalin ke clipboard.',
+                                message: 'Tautan undangan disalin.',
                               });
                             }}
                             className="min-h-[42px] px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-xs shrink-0"
                           >
-                            <Copy size={13} /> Salin Link
+                            <Copy size={13} /> Salin Tautan
                           </button>
                         </div>
                       </div>
@@ -3048,7 +3046,7 @@ export const AdminDashboard: React.FC = () => {
                                   ) : cannotManage ? (
                                     <div
                                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-xs font-semibold"
-                                      title="Admin tidak memiliki wewenang menonaktifkan akun Admin lainnya. Tindakan ini hanya dapat dilakukan oleh Direktur."
+                                      title="Hanya Direktur yang dapat menonaktifkan akun Admin lain."
                                     >
                                       <Lock size={13} className="text-amber-600" />
                                       <span>Khusus Wewenang Direktur</span>
@@ -3061,7 +3059,7 @@ export const AdminDashboard: React.FC = () => {
                                             type="button"
                                             className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors cursor-pointer"
                                           >
-                                            Kirim Tautan Reset Sandi
+                                            Kirim Tautan Atur Ulang Sandi
                                           </button>
                                         </AlertDialogTrigger>
                                         <AlertDialogContent>
@@ -3448,10 +3446,10 @@ export const AdminDashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleOpenArchiveForSingleReport(selectedReport)}
-                        title="Unduh Foto Raw (.ZIP kompatibel WinRAR), tanpa menghapus foto asli"
+                        title="Unduh foto ZIP tanpa menghapus foto asli"
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 transition-colors cursor-pointer"
                       >
-                        <Download size={14} aria-hidden="true" /> Foto Raw (RAR/ZIP)
+                        <Download size={14} aria-hidden="true" /> Foto (ZIP)
                       </button>
                     )}
                     <button
@@ -3634,7 +3632,7 @@ export const AdminDashboard: React.FC = () => {
 
                   <div>
                     <h4 className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-2.5">
-                      Data Perlakuan (Treatment)
+                      Data Tindakan
                     </h4>
                     {!selectedReport.treatmentRecord ? (
                       <div className="bg-[var(--status-draft-bg)] border border-[var(--status-draft-border)] p-3.5 rounded-xl text-[var(--status-draft-text)] text-xs">
@@ -3777,11 +3775,11 @@ export const AdminDashboard: React.FC = () => {
                           )}
                           <div>
                             <span className="text-[var(--text-muted)] block text-[11px] font-bold">
-                              KRITIK &amp; SARAN
+                              PENILAIAN PELANGGAN
                             </span>
                             <p className="font-medium text-[var(--text-primary)] text-sm mt-0.5 whitespace-pre-wrap clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] p-2.5 rounded-lg italic">
                               {selectedReport.customerFeedback || (
-                                <span className="text-[var(--text-muted)] not-italic">Tidak ada ulasan.</span>
+                                <span className="text-[var(--text-muted)] not-italic">Belum ada penilaian.</span>
                               )}
                             </p>
                           </div>
@@ -3816,11 +3814,11 @@ export const AdminDashboard: React.FC = () => {
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition-colors cursor-pointer"
                         >
                           <Download size={12} />
-                          <span>Unduh Foto Raw (ZIP)</span>
+                          <span>Unduh Foto (ZIP)</span>
                         </button>
                       ) : selectedReport.photos.length > 0 ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
-                          ✓ Foto Raw Diarsipkan • Foto di PDF Tetap Tersimpan
+                          Foto asli tidak tersedia untuk diunduh
                         </span>
                       ) : null}
                     </div>
@@ -4199,7 +4197,7 @@ export const AdminDashboard: React.FC = () => {
             <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-extrabold text-[var(--text-primary)]">
-                  Unduh Arsip Foto Raw (RAR / ZIP) &amp; Optimasi Database
+                  Unduh Arsip Foto (ZIP)
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                   Cakupan: <span className="font-semibold text-[var(--text-primary)]">{archiveScopeTitle}</span>
@@ -4218,14 +4216,13 @@ export const AdminDashboard: React.FC = () => {
             <div className="p-5 space-y-4 overflow-y-auto text-xs">
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] p-3.5 space-y-1.5">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] block">
-                  Format Penamaan File Otomatis di Dalam Arsip
+                  Format Nama Berkas
                 </span>
                 <code className="block text-xs font-mono font-bold text-[var(--text-primary)] bg-[var(--bg-card)] px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] break-all">
                   {'{YYYY-MM-DD}_{Nama-Laporan-Pelanggan}_{Nama-Teknisi}_{Tahap-Foto}_{No}.jpg'}
                 </code>
                 <p className="text-[11px] text-[var(--text-secondary)]">
-                  File diunduh dalam format arsip standar (<strong>.zip</strong>) yang dapat langsung dibuka menggunakan{' '}
-                  <strong>WinRAR</strong>, 7-Zip, maupun File Explorer tanpa aplikasi tambahan.
+                  Arsip berformat <strong>.zip</strong>.
                 </p>
               </div>
 
@@ -4233,16 +4230,16 @@ export const AdminDashboard: React.FC = () => {
                 <div className="py-10 text-center space-y-2">
                   <Loader2 size={22} className="animate-spin mx-auto text-[var(--accent)]" />
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Memeriksa foto raw aktif pada laporan kerja...
+                    Memeriksa foto laporan...
                   </p>
                 </div>
               ) : archivePreviewEntries.length === 0 ? (
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] p-6 text-center space-y-1.5">
                   <p className="text-sm font-bold text-[var(--text-primary)]">
-                    Tidak Ada Foto Raw Baru untuk Diarsipkan
+                    Tidak Ada Foto untuk Diunduh
                   </p>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Seluruh foto raw pada laporan ini sudah pernah diunduh &amp; dibersihkan dari database, atau laporan belum memiliki foto dokumentasi. Salinan foto pada dokumen PDF Laporan Kunjungan tetap tersimpan aman.
+                    Tidak ada foto asli yang tersedia dalam laporan yang dipilih.
                   </p>
                 </div>
               ) : (
@@ -4275,7 +4272,7 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  <p className="text-xs text-[var(--text-secondary)]" role="status">Unduhan tidak menghapus foto asli. Pengurangan kuota memerlukan prosedur backup terpisah yang terverifikasi.</p>
+                  <p className="text-xs text-[var(--text-secondary)]" role="status">Unduhan tidak menghapus foto asli.</p>
                 </>
               )}
             </div>
@@ -4430,7 +4427,7 @@ const RiskConfigPanel: React.FC<{
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Kembalikan Konfigurasi Poin ke Nilai Bawaan?</AlertDialogTitle>
+                <AlertDialogTitle>Kembalikan Pengaturan Risiko ke Nilai Bawaan?</AlertDialogTitle>
                 <AlertDialogDescription>
                   Seluruh batas poin kehadiran dan risiko akan dikembalikan ke nilai standar sistem. Anda masih dapat mengurungkan tindakan ini sesaat setelah direset.
                 </AlertDialogDescription>

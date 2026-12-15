@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, Square, AlertCircle } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useId } from 'react';
+import { Mic, LoaderCircle, AlertCircle } from 'lucide-react';
 import {
   buildLiveDictationPreview,
-  extractSpeechEventTranscripts,
   getSpeechRecognitionConstructor,
   mapSpeechErrorToIndonesian,
   mergeDictationText,
-  type SpeechRecognitionLike,
 } from './voiceDictationUtils';
+import { VoiceDictationSession, type DictationStatus } from './voiceDictationSession';
+import { PushToSpeakHold, speakKey } from './pushToSpeakHold';
+import { debugStep, reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 
 interface VoiceDictationButtonProps {
   /** Current textarea value so dictated chunks append cleanly without overwriting manual edits. */
@@ -21,6 +22,8 @@ interface VoiceDictationButtonProps {
   /** Visual style preset matching TechnicianWorksheet ('lite') or modal forms ('compact'). */
   variant?: 'lite' | 'compact';
   disabled?: boolean;
+  /** Keeps parent save actions blocked until recording and final-result processing finish. */
+  onActivityChange?: (active: boolean) => void;
 }
 
 export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
@@ -30,57 +33,90 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
   fieldLabel = 'catatan observasi',
   variant = 'lite',
   disabled = false,
+  onActivityChange,
 }) => {
-  const [isListening, setIsListening] = useState(false);
+  const [status, setStatus] = useState<DictationStatus>('idle');
   const [interimText, setInterimText] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [needsReview, setNeedsReview] = useState(false);
 
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const isActive = status !== 'idle';
+  const isStopping = status === 'stopping';
+  const sessionRef = useRef<VoiceDictationSession | null>(null);
+  const holdRef = useRef(new PushToSpeakHold());
+  const helpId = useId();
+  const stopListening = useCallback(() => sessionRef.current?.stop(), []);
   const latestValueRef = useRef(value);
   const onChangeRef = useRef(onChange);
+  const onActivityRef = useRef(onActivityChange);
 
-  useEffect(() => {
-    latestValueRef.current = value;
-  }, [value]);
+  useLayoutEffect(() => { latestValueRef.current = value; }, [value]);
+  useLayoutEffect(() => { onChangeRef.current = onChange; }, [onChange]);
+  useLayoutEffect(() => { onActivityRef.current = onActivityChange; }, [onActivityChange]);
 
-  useEffect(() => {
-    onChangeRef.current = onChange;
-  }, [onChange]);
-
-  const stopListening = useCallback(() => {
-    const rec = recognitionRef.current;
-    recognitionRef.current = null;
-    if (rec) {
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      rec.onstart = null;
-      try {
-        rec.stop();
-      } catch {
-        // Ignore stop errors when recognizer is already idle
-      }
+  useEffect(() => () => {
+    holdRef.current.reset();
+    if (sessionRef.current) {
+      sessionRef.current.dispose();
+      sessionRef.current = null;
+      onActivityRef.current?.(false);
     }
-    setIsListening(false);
-    setInterimText('');
   }, []);
 
   useEffect(() => {
+    if (disabled) {
+      if (!holdRef.current.cancel(stopListening)) stopListening();
+    }
+  }, [disabled, stopListening]);
+
+  useEffect(() => {
+    const releasePointer = (event: PointerEvent) => {
+      holdRef.current.release({ kind: 'pointer', id: event.pointerId }, stopListening);
+    };
+    const releaseKey = (event: KeyboardEvent) => {
+      const key = speakKey(event.key);
+      if (key) holdRef.current.release({ kind: 'key', id: key }, stopListening);
+    };
+    const interrupt = () => { if (!holdRef.current.cancel(stopListening)) stopListening(); };
+    const onVisibility = () => { if (document.hidden) interrupt(); };
+    // Window listeners also cover pointer capture failure and focus leaving the button.
+    window.addEventListener('pointerup', releasePointer, true);
+    window.addEventListener('pointercancel', releasePointer, true);
+    window.addEventListener('keyup', releaseKey, true);
+    window.addEventListener('blur', interrupt);
+    window.addEventListener('pagehide', interrupt);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      stopListening();
+      window.removeEventListener('pointerup', releasePointer, true);
+      window.removeEventListener('pointercancel', releasePointer, true);
+      window.removeEventListener('keyup', releaseKey, true);
+      window.removeEventListener('blur', interrupt);
+      window.removeEventListener('pagehide', interrupt);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [stopListening]);
 
+  const showError = useCallback((errorCode: string) => {
+    const friendly = mapSpeechErrorToIndonesian(errorCode);
+    if (!friendly) return;
+    const safeName = /^(not-allowed|service-not-allowed|no-speech|audio-capture|network|language-not-supported|start-failed|stop-failed|stop-timeout|unfinalized-speech)$/.test(errorCode)
+      ? errorCode
+      : 'unknown';
+    // Only a known browser error label is sent to diagnostics; never speech,
+    // transcripts, notes, permissions payloads or raw browser error objects.
+    const reference = reportFailure('VOICE_DICTATION', { name: safeName }, friendly).code;
+    setErrorMessage(`${friendly} (Kode: ${reference})`);
+  }, []);
+
   const startListening = useCallback(() => {
-    if (disabled) return;
+    if (disabled || sessionRef.current) return false;
     setErrorMessage(null);
+    setNeedsReview(false);
 
     const SpeechCtor = getSpeechRecognitionConstructor();
     if (!SpeechCtor) {
-      setErrorMessage(
-        'Perangkat atau browser ini belum mendukung dikte suara. Gunakan Chrome/Safari terbaru atau ketik manual.'
-      );
-      return;
+      setErrorMessage('Dikte tidak tersedia di peramban ini. Ketik catatan secara manual.');
+      return false;
     }
 
     try {
@@ -90,65 +126,83 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
 
-      recognition.onstart = () => {
-        setIsListening(true);
-        setErrorMessage(null);
-      };
-
-      recognition.onresult = event => {
-        const { finalText, interimText: liveInterim } = extractSpeechEventTranscripts(event);
-
-        if (finalText) {
-          const merged = mergeDictationText(latestValueRef.current, finalText);
+      const session = new VoiceDictationSession(recognition, {
+        onStatus: nextStatus => {
+          if (sessionRef.current !== session) return;
+          setStatus(nextStatus);
+          if (nextStatus === 'starting') onActivityRef.current?.(true);
+          if (nextStatus === 'idle') {
+            sessionRef.current = null;
+            onActivityRef.current?.(false);
+          }
+        },
+        onPreview: preview => {
+          if (sessionRef.current !== session) return;
+          setInterimText(buildLiveDictationPreview(latestValueRef.current, preview));
+        },
+        onFinal: transcript => {
+          if (sessionRef.current !== session) return;
+          const merged = mergeDictationText(latestValueRef.current, transcript);
           latestValueRef.current = merged;
           onChangeRef.current(merged);
-        }
-
-        setInterimText(buildLiveDictationPreview(latestValueRef.current, liveInterim));
-      };
-
-      recognition.onerror = event => {
-        const msg = mapSpeechErrorToIndonesian(event?.error);
-        if (msg) {
-          setErrorMessage(msg);
-        }
-        setIsListening(false);
-        setInterimText('');
-        recognitionRef.current = null;
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-        setInterimText('');
-        recognitionRef.current = null;
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
+        },
+        onFinish: ({ error, needsReview: review }) => {
+          if (sessionRef.current !== session) return;
+          setNeedsReview(review);
+          if (error) showError(error);
+          else debugStep('VOICE_DICTATION', 'success');
+        },
+      });
+      // Set before start(), including before the browser's async onstart.
+      sessionRef.current = session;
+      debugStep('VOICE_DICTATION', 'start');
+      session.start();
+      return sessionRef.current === session;
     } catch {
-      setIsListening(false);
+      sessionRef.current?.dispose();
+      sessionRef.current = null;
+      setStatus('idle');
       setInterimText('');
-      recognitionRef.current = null;
-      setErrorMessage('Gagal mengaktifkan mikrofon. Pastikan izin mikrofon tersedia lalu coba lagi.');
+      onActivityRef.current?.(false);
+      showError('start-failed');
+      return false;
     }
-  }, [disabled, lang]);
+  }, [disabled, lang, showError]);
 
-  const handleToggle = () => {
-    if (isListening) {
-      stopListening();
-    } else {
-      startListening();
+  const handlePointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || !event.isPrimary || disabled || isStopping) return;
+    event.preventDefault();
+    if (holdRef.current.begin({ kind: 'pointer', id: event.pointerId }, startListening)) {
+      // Prevent the touch scroll/long-press gesture from swallowing the release.
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* window fallback */ }
     }
+  };
+  const handlePointerEnd = (event: React.PointerEvent<HTMLButtonElement>) => {
+    holdRef.current.release({ kind: 'pointer', id: event.pointerId }, stopListening);
+  };
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const key = speakKey(event.key);
+    if (!key) return;
+    event.preventDefault();
+    if (!event.repeat && !disabled && !isStopping) {
+      holdRef.current.begin({ kind: 'key', id: key }, startListening);
+    }
+  };
+  const handleKeyUp = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const key = speakKey(event.key);
+    if (!key) return;
+    event.preventDefault();
+    holdRef.current.release({ kind: 'key', id: key }, stopListening);
   };
 
   const buttonClasses =
     variant === 'lite'
-      ? isListening
-        ? 'inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-rose-600 text-white text-[11px] font-semibold shadow-sm active:scale-[0.98] transition-colors cursor-pointer'
-        : 'inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[11px] font-semibold active:scale-[0.98] transition-colors cursor-pointer disabled:opacity-45'
-      : isListening
-        ? 'inline-flex items-center gap-1.5 min-h-[30px] px-2.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold active:scale-[0.98] transition-colors cursor-pointer'
-        : 'inline-flex items-center gap-1.5 min-h-[30px] px-2.5 rounded-lg bg-[#1B4332] text-white text-[11px] font-semibold active:scale-[0.98] transition-colors cursor-pointer disabled:opacity-45';
+      ? isActive && !isStopping
+        ? 'inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-rose-600 text-white text-[11px] font-semibold shadow-sm active:scale-[0.98] transition-colors cursor-pointer'
+        : 'inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-[11px] font-semibold active:scale-[0.98] transition-colors cursor-pointer disabled:opacity-45'
+      : isActive && !isStopping
+        ? 'inline-flex items-center gap-1.5 min-h-[44px] px-2.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold active:scale-[0.98] transition-colors cursor-pointer'
+        : 'inline-flex items-center gap-1.5 min-h-[44px] px-2.5 rounded-lg bg-[#1B4332] text-white text-[11px] font-semibold active:scale-[0.98] transition-colors cursor-pointer disabled:opacity-45';
 
   return (
     <div className="space-y-1.5" data-testid="voice-dictation-control">
@@ -160,36 +214,45 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
               : 'text-[11px] font-semibold text-slate-700'
           }
         >
-          Catatan Observasi &amp; Saran
+          Catatan dan Saran
         </span>
         <button
           type="button"
-          onClick={handleToggle}
+          onPointerDown={handlePointerDown}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          onLostPointerCapture={handlePointerEnd}
+          onKeyDown={handleKeyDown}
+          onKeyUp={handleKeyUp}
+          onBlur={() => { holdRef.current.cancel(stopListening); }}
+          onClick={event => event.preventDefault()}
+          onContextMenu={event => event.preventDefault()}
           disabled={disabled}
-          aria-pressed={isListening}
-          aria-label={
-            isListening
-              ? `Hentikan dikte suara untuk ${fieldLabel}`
-              : `Mulai dikte suara untuk ${fieldLabel}`
-          }
+          aria-disabled={disabled || isStopping}
+          aria-pressed={isActive && !isStopping}
+          aria-label={`Tahan untuk bicara: ${fieldLabel}`}
+          aria-describedby={helpId}
           data-testid="voice-dictation-btn"
-          className={buttonClasses}
+          className={`${buttonClasses} touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-emerald-600 aria-disabled:opacity-60`}
+          style={{ WebkitTouchCallout: 'none' }}
         >
-          {isListening ? (
+          {isActive ? (
             <>
-              <Square size={11} className="fill-current shrink-0" />
-              <span>Berhenti Rekam</span>
+              {isStopping ? <LoaderCircle size={14} className="shrink-0 motion-safe:animate-spin" /> : <Mic size={14} className="shrink-0" />}
+              <span>{isStopping ? 'Memproses…' : 'Lepas untuk selesai'}</span>
             </>
           ) : (
             <>
               <Mic size={13} className="shrink-0" />
-              <span>Dikte Suara</span>
+              <span>Tahan untuk bicara</span>
             </>
           )}
         </button>
       </div>
 
-      {isListening && (
+      <p id={helpId} className="text-[11px] text-[var(--tl-text-variant)]">Tahan tombol saat bicara, lalu lepas. Dengan keyboard, tahan Spasi atau Enter.</p>
+
+      {isActive && (
         <div
           role="status"
           aria-live="polite"
@@ -200,21 +263,27 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
               : 'rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] text-rose-900 flex items-start gap-2'
           }
         >
-          <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse mt-1 shrink-0" />
+          <span className="w-2 h-2 rounded-full bg-rose-600 motion-safe:animate-pulse mt-1 shrink-0" />
           <div className="min-w-0 leading-snug">
             <strong className="font-semibold block">
-              Mendengarkan suara Anda (Bahasa Indonesia)…
+              {status === 'starting' ? 'Mengaktifkan mikrofon…' : isStopping ? 'Memproses ucapan…' : 'Mendengarkan…'}
             </strong>
             <span className="text-rose-800/90 break-words">
               {interimText
                 ? `“${interimText}”`
-                : 'Ucapkan temuan lapangan, teks akan otomatis masuk ke kotak catatan.'}
+                : isStopping ? 'Tunggu hingga dikte selesai.' : 'Tetap tahan tombol saat berbicara.'}
             </span>
           </div>
         </div>
       )}
 
-      {errorMessage && !isListening && (
+      {needsReview && !isActive && (
+        <p role="status" className="text-[11px] text-[var(--tl-text-variant)]">
+          Periksa kembali hasil dikte sebelum menyimpan.
+        </p>
+      )}
+
+      {errorMessage && !isActive && (
         <div
           role="alert"
           data-testid="voice-dictation-error"

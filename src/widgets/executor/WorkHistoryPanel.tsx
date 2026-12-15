@@ -28,7 +28,7 @@ import {
 import {
   formatDurationId,
   formatTimeWib,
-  formatWoCode,
+  formatTaskDisplayCode,
   getServiceLabel,
   isSampleCompleteReport,
   isTermiteService,
@@ -164,7 +164,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                 data-testid="history-search-input"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                placeholder="Cari WO, proyek, klien..."
+                placeholder="Cari tugas atau pelanggan..."
                 className="w-full h-9 pl-9 pr-8 rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[12.5px] text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
               />
               {search && (
@@ -550,7 +550,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                             <div className="px-3.5 py-2 bg-[var(--tl-low)]/75 border-b border-[var(--tl-border)] flex items-center justify-between gap-2 flex-wrap">
                               <div className="flex items-center gap-1.5 text-[11px] min-w-0">
                                 <span className="font-mono font-bold text-[var(--tl-text)]">
-                                  {formatWoCode(rep.id)}
+                                  {formatTaskDisplayCode(rep.id)}
                                 </span>
                                 <span className="text-[var(--tl-outline)]">·</span>
                                 <span
@@ -676,10 +676,10 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
             </div>
             <div>
               <strong className="block text-[13px] font-bold text-[var(--tl-text)]">
-                Belum ada riwayat pada filter ini
+                {hasActiveFilter ? "Tidak ada laporan yang sesuai" : "Belum ada laporan selesai"}
               </strong>
               <p className="text-[11.5px] text-[var(--tl-text-variant)] mt-0.5">
-                Laporan yang sudah selesai akan otomatis terkelompok rapi berdasarkan tanggal pengerjaan.
+                {hasActiveFilter ? "Ubah filter untuk melihat laporan lain." : "Laporan selesai akan muncul di sini."}
               </p>
             </div>
             {hasActiveFilter && (

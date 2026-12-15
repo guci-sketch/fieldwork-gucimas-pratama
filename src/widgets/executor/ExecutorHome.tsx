@@ -1,4 +1,4 @@
-import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
+import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { isUsableLocation, requireUsableLocation } from '@/shared/utils/locationEvidence';
 import { attendanceSavedMessage, resolveAttendanceAnchor, resolveFieldSyncStatus } from './fieldAttendanceUi';
 import { fieldTaskDate, groupAssignedReportTasks } from './fieldTaskList';
@@ -43,6 +43,8 @@ import { CreateProjectModal } from './CreateProjectModal';
 import { PhotoViewerModal } from '../common/PhotoViewerModal';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { CustomerReviewFormModal } from './CustomerReviewFormModal';
+import { CheckoutHandoffModal } from './CheckoutHandoffModal';
+import { buildCheckoutEvidence, matchesPendingCheckout, prepareCheckout, type CheckoutReviewData, type PendingCheckout } from './checkoutFlow';
 import { ClaimableTasksPanel } from './ClaimableTasksPanel';
 import { TechnicianWorksheet, WorksheetClientPrefill } from './TechnicianWorksheet';
 import { CompletionPdfWaSheet } from './CompletionPdfWaSheet';
@@ -101,7 +103,8 @@ import {
 import {
   formatDurationId,
   formatTimeWib,
-  formatWoCode,
+  formatTaskDisplayCode,
+  matchesTaskReference,
   selectDayItems,
   selectHomeSchedule,
   getInitials,
@@ -226,9 +229,6 @@ const ExecutorHomeSession: React.FC = () => {
     history: [],
   });
   const page = navState.current;
-  const setPage = useCallback((next: TechPage) => {
-    setNavState(prev => ({ current: next, history: prev.history }));
-  }, []);
   const [guideMode, setGuideMode] = useState<'idle' | 'prompt' | 'tour'>('idle');
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -290,14 +290,22 @@ const ExecutorHomeSession: React.FC = () => {
     report: WorkReport;
     photoTag?: PhotoTag;
   } | null>(null);
-  const [clientPrefill, setClientPrefill] = useState<WorksheetClientPrefill | null>(null);
-  // Evidence and PIC handoff are memory-only: JSON cannot safely persist a photo Blob or private review.
-  const [checkoutEvidence, setCheckoutEvidence] = useState<{ report: WorkReport; evidence: EvidencePayload } | null>(null);
+  // Only the non-sensitive handoff stage is rendered. PIC answers remain in this ref,
+  // scoped by identity + task and never written to local/session storage or offline queues.
+  const [checkoutHandoff, setCheckoutHandoff] = useState<
+    | { stage: 'PIC'; report: WorkReport; prefill: WorksheetClientPrefill }
+    | { stage: 'CHECKOUT'; report: WorkReport }
+    | null
+  >(null);
+  const pendingCheckoutRef = useRef<PendingCheckout | null>(null);
+  const checkoutCommitLock = useRef<symbol | null>(null);
   useEffect(() => {
     try { sessionStorage.removeItem('fw_checkout'); } catch { /* storage unavailable */ }
-    setCheckoutEvidence(null);
-    setClientPrefill(null);
+    pendingCheckoutRef.current = null;
+    checkoutCommitLock.current = null;
+    setCheckoutHandoff(null);
     setActiveCameraAction(null);
+    return () => { pendingCheckoutRef.current = null; checkoutCommitLock.current = null; };
   }, [identity]);
 
   const [viewingPhoto, setViewingPhoto] = useState<DocumentationPhoto | null>(null);
@@ -389,7 +397,7 @@ const ExecutorHomeSession: React.FC = () => {
       showNotifications ||
       showCreateProject ||
       activeCameraAction ||
-      checkoutEvidence ||
+      checkoutHandoff ||
       viewingPhoto ||
       showChangePassword ||
       confirmRequest
@@ -413,7 +421,7 @@ const ExecutorHomeSession: React.FC = () => {
     showNotifications,
     showCreateProject,
     activeCameraAction,
-    checkoutEvidence,
+    checkoutHandoff,
     viewingPhoto,
     showChangePassword,
     confirmRequest,
@@ -633,12 +641,24 @@ const ExecutorHomeSession: React.FC = () => {
     return () => clearInterval(interval);
   }, [ongoingJob?.checkInAt]);
 
+  const activeTaskReport = resolveSelectedTask(reports, selectedReportId);
+  // Background refresh or task navigation can invalidate the handoff; never carry a PIC
+  // signature or rating over to a different task or to an obsolete/non-working report.
+  useEffect(() => {
+    if (!checkoutHandoff || checkoutCommitLock.current) return;
+    if (page === 'worksheet' && activeTaskReport?.id === checkoutHandoff.report.id &&
+        activeTaskReport.status === 'WORKING') return;
+    pendingCheckoutRef.current = null;
+    setCheckoutHandoff(null);
+    setActiveCameraAction(null);
+    setActionError('Status tugas telah berubah. Periksa kembali daftar tugas.');
+  }, [checkoutHandoff, page, activeTaskReport?.id, activeTaskReport?.status]);
+
+
   if (!user) return null;
 
   const activeQueueJobs = reports.filter(r => r.status === 'WORKING' || r.status === 'READY');
   const completedJobs = reports.filter(r => ['COMPLETED', 'FLAGGED', 'REVIEWED'].includes(r.status));
-
-  const activeTaskReport = resolveSelectedTask(reports, selectedReportId);
 
   // Prioritise an ongoing job, then today's scheduled tasks. Archived work remains in the task list.
   const projectsById = new Map(projects.map(project => [project.id, project]));
@@ -655,12 +675,11 @@ const ExecutorHomeSession: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return source;
     return source.filter(({ project, report }) => {
-      const wo = formatWoCode(report?.id || project.id).toLowerCase();
       return (
         project.projectName.toLowerCase().includes(q) ||
         (project.clientName && project.clientName.toLowerCase().includes(q)) ||
         project.address.toLowerCase().includes(q) ||
-        wo.includes(q)
+        matchesTaskReference(report?.id || project.id, q)
       );
     });
   }, [categorizedProjects, taskDayTab, taskDateFilter, searchQuery]);
@@ -755,12 +774,14 @@ const ExecutorHomeSession: React.FC = () => {
 
   const handleCaptureComplete = async (capturedData: {
     photoBlob: Blob;
+    photoSource?: 'GALLERY';
     latitude: number;
     longitude: number;
     accuracy: number;
   }) => {
-    if (!activeCameraAction) throw new Error('Tugas tidak tersedia. Buka kembali tugas.');
+    if (identityRef.current !== identity || !identity || !activeCameraAction) throw new Error('Tugas tidak tersedia. Buka kembali tugas.');
     const { type, report, photoTag } = activeCameraAction;
+    if (capturedData.photoSource === 'GALLERY' && type !== 'PROGRESS') throw new Error('Presensi memerlukan foto baru dari kamera.');
     setActionError(null);
     if (!navigator.onLine) throw new Error('Internet wajib untuk menyimpan bukti GPS dan foto. Sambungkan internet lalu ambil ulang.');
     if (attendanceNeedsRefresh.current) throw new Error('Hasil sebelumnya belum terkonfirmasi. Tutup kamera lalu muat ulang tugas.');
@@ -791,8 +812,34 @@ const ExecutorHomeSession: React.FC = () => {
         setActiveCameraAction(null);
         showToast(attendanceSavedMessage(type, refreshed, false));
       } else {
-        setCheckoutEvidence({ report, evidence });
-        setActiveCameraAction(null);
+        // Checkout is the last capture; the PIC form must be complete and bound to this task.
+        if (checkoutCommitLock.current) return;
+        if (!matchesPendingCheckout(pendingCheckoutRef.current, identityRef.current, report.id)) {
+          throw new Error('Data pengesahan tidak tersedia. Kembali ke lembar kerja.');
+        }
+        const fullEvidence = buildCheckoutEvidence(pendingCheckoutRef.current, identity, report.id, evidence);
+        const lock = Symbol('checkout');
+        checkoutCommitLock.current = lock;
+        try {
+          const completed = await checkOut(report.id, fullEvidence);
+          if (identityRef.current !== identity) return;
+          pendingCheckoutRef.current = null;
+          setCheckoutHandoff(null);
+          setActiveCameraAction(null);
+          try { localStorage.removeItem(technicianDraftKey(user.uid, user.companyId, report.id)); } catch { /* storage unavailable */ }
+          // The mutation has committed; leave the worksheet before refreshing so it cannot
+          // be submitted again and a later list-fetch failure never looks like a failed check-out.
+          setReports(prev => prev.map(r => r.id === completed.id ? completed : r));
+          setSelectedReportId(completed.id);
+          setIsViewingHistoryDetail(false);
+          navigateTo('completion', { reset: true });
+          let refreshed = false;
+          try { refreshed = await loadData(); } catch { /* acknowledged data already rendered */ }
+          if (identityRef.current !== identity) return;
+          showToast(attendanceSavedMessage(type, refreshed, completed.status === 'FLAGGED'));
+        } finally {
+          if (checkoutCommitLock.current === lock) checkoutCommitLock.current = null;
+        }
       }
     } catch (err) {
       if (err instanceof AttendanceStateUnknownError || isNetworkOfflineError(err)) {
@@ -801,6 +848,10 @@ const ExecutorHomeSession: React.FC = () => {
         attendanceNeedsRefresh.current = true;
         setFreshness('stale');
         setActiveCameraAction(null);
+        if (type === 'CHECK_OUT') {
+          pendingCheckoutRef.current = null;
+          setCheckoutHandoff(null);
+        }
         if (type !== 'PROGRESS') navigateTo('jobs', { reset: true });
         setActionError(err instanceof AttendanceStateUnknownError
           ? err.message
@@ -833,75 +884,56 @@ const ExecutorHomeSession: React.FC = () => {
   };
 
   const handleProceedToClientSign = (prefill: WorksheetClientPrefill) => {
-    if (!activeTaskReport) return;
+    if (identityRef.current !== identity || checkoutHandoff || activeCameraAction || checkoutCommitLock.current) return;
+    if (!activeTaskReport || activeTaskReport.status !== 'WORKING') {
+      setActionError('Status tugas telah berubah. Periksa kembali daftar tugas.');
+      return;
+    }
     if (attendanceNeedsRefresh.current) {
       setActionError('Hasil presensi sebelumnya belum terkonfirmasi. Muat ulang tugas sebelum melanjutkan.');
       return;
     }
     if (!navigator.onLine) {
-      setActionError('Internet wajib untuk check-out. Draf lembar kerja belum terkirim.');
+      setActionError('Sambungkan internet untuk melanjutkan pengesahan laporan.');
       return;
     }
-    setClientPrefill(prefill);
+    pendingCheckoutRef.current = null;
+    setActionError(null);
+    setGuideMode('idle');
+    setCheckoutHandoff({ stage: 'PIC', report: activeTaskReport, prefill });
+  };
+
+  const handleCustomerReviewSubmit = async (review: CheckoutReviewData) => {
+    if (identityRef.current !== identity || checkoutHandoff?.stage !== 'PIC' ||
+        activeTaskReport?.id !== checkoutHandoff.report.id || activeTaskReport.status !== 'WORKING') {
+      throw new Error('Tugas telah berubah. Buka kembali lembar kerja.');
+    }
+    if (attendanceNeedsRefresh.current) throw new Error('Muat ulang tugas sebelum menyelesaikan laporan.');
+    if (!navigator.onLine) throw new Error('Sambungkan internet untuk melanjutkan.');
+    const { report, prefill } = checkoutHandoff;
+    pendingCheckoutRef.current = prepareCheckout({ identity, reportId: report.id, prefill, review });
+    // Unmount the PIC modal immediately. No review is displayed while the technician captures.
+    setCheckoutHandoff({ stage: 'CHECKOUT', report });
+  };
+
+  const handleOpenCheckoutCamera = () => {
+    if (checkoutHandoff?.stage !== 'CHECKOUT' || checkoutCommitLock.current || activeCameraAction || !navigator.onLine) return;
+    const { report } = checkoutHandoff;
+    if (!matchesPendingCheckout(pendingCheckoutRef.current, identity, report.id) ||
+        activeTaskReport?.id !== report.id || activeTaskReport.status !== 'WORKING' || attendanceNeedsRefresh.current) {
+      pendingCheckoutRef.current = null;
+      setCheckoutHandoff(null);
+      setActionError('Status tugas telah berubah. Muat ulang tugas sebelum melanjutkan.');
+      return;
+    }
     setActiveCameraAction({ type: 'CHECK_OUT', report: activeTaskReport });
   };
 
-  const handleCustomerReviewSubmit = async (reviewData: {
-    customerName: string;
-    customerPhone: string;
-    customerFeedback: string;
-    customerSignature: string;
-  }) => {
-    if (!checkoutEvidence) throw new Error('Bukti check-out tidak tersedia. Kembali ke lembar kerja dan ambil ulang foto.');
-    const { report, evidence } = checkoutEvidence;
-    setActionError(null);
-
-    // Ulasan PIC tidak boleh dimasukkan ke cache atau antrean offline teknisi.
-    // Pertahankan form dan bukti di memori agar PIC dapat mencoba lagi saat online.
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      throw new Error('Tidak ada koneksi. Penilaian belum terkirim; sambungkan internet dan minta PIC mencoba lagi.');
-    }
-    const fullEvidence = {
-      ...evidence, ...reviewData,
-      technicianSignature: clientPrefill?.technicianSignature,
-      ...(clientPrefill?.monitoringNotes ? { notes: clientPrefill.monitoringNotes } : {}),
-    };
-    let completed: WorkReport;
-    try {
-      completed = await checkOut(report.id, fullEvidence);
-    } catch (err) {
-      if (err instanceof AttendanceStateUnknownError || isNetworkOfflineError(err)) {
-        if (identityRef.current !== identity) return;
-        reportFailure('ATTENDANCE_RECONCILE',err,'Presensi belum dapat dipastikan.');
-        attendanceNeedsRefresh.current = true;
-        setFreshness('stale');
-        setCheckoutEvidence(null);
-        setClientPrefill(null);
-        navigateTo('jobs', { reset: true });
-        setActionError(err instanceof AttendanceStateUnknownError ? err.message
-          : 'Koneksi terputus. Penilaian belum dapat dipastikan terkirim; muat ulang tugas sebelum mengambil bukti baru.');
-        await loadData();
-        throw new Error('Penilaian belum dapat dipastikan tersimpan. Periksa status tugas.');
-      }
-      throw new Error(reportFailure('CHECKOUT_SUBMIT',err,'Penyelesaian pekerjaan belum dapat dikonfirmasi. Periksa status tugas.').message);
-    }
-    if (identityRef.current !== identity) return;
-    setCheckoutEvidence(null);
-    setClientPrefill(null);
-    try {
-      localStorage.removeItem(technicianDraftKey(user.uid, user.companyId, report.id));
-    } catch {
-      // ignore
-    }
-    // Check-out has already committed: a later refresh failure must not imply it failed.
-    let refreshFailed = false;
-    try { refreshFailed = !(await loadData()); } catch { refreshFailed = true; }
-    if (identityRef.current !== identity) return;
-    if (refreshFailed) setReports(prev => prev.map(r => r.id === completed.id ? completed : r));
-    setSelectedReportId(completed.id);
-    setIsViewingHistoryDetail(false);
-    navigateTo('completion', { reset: true });
-    showToast(attendanceSavedMessage('CHECK_OUT', !refreshFailed, completed.status === 'FLAGGED'));
+  const handleReturnToWorksheet = () => {
+    if (checkoutCommitLock.current) return;
+    pendingCheckoutRef.current = null;
+    setCheckoutHandoff(null);
+    setActiveCameraAction(null);
   };
 
   const handleRequestSync = () => {
@@ -976,7 +1008,7 @@ const ExecutorHomeSession: React.FC = () => {
           ? 'Pin proyek belum ditetapkan. GPS check-in pertama menjadi pin sementara untuk laporan ini saja. Wajib tinjauan Admin.'
           : 'Kamera dan GPS akan mencatat kehadiran. Di luar radius tetap boleh bekerja, tetapi wajib tinjauan Admin.',
       details: [
-        { label: 'Nomor WO', value: formatWoCode(report.id) },
+        { label: 'Nomor Tugas', value: formatTaskDisplayCode(report.id) },
         { label: 'Lokasi', value: report.projectName },
         { label: 'Radius GPS', value: `${report.projectRadius || 100} meter` },
       ],
@@ -1051,7 +1083,7 @@ const ExecutorHomeSession: React.FC = () => {
   const isAnyModalOpen = Boolean(
     isWorkflowSubpage ||
       activeCameraAction ||
-      checkoutEvidence ||
+      checkoutHandoff ||
       showCreateProject ||
       viewingPhoto ||
       showChangePassword ||
@@ -1199,7 +1231,7 @@ const ExecutorHomeSession: React.FC = () => {
       </AnimatePresence>
 
       {/* Mobile-First Phone Shell */}
-      <div className={`phone-app ${isWorkflowSubpage ? 'workflow-mode' : ''}`}>
+      <div inert={Boolean(checkoutHandoff)} className={`phone-app ${isWorkflowSubpage ? 'workflow-mode' : ''}`}>
         <AnimatePresence initial={false}>
           {actionError && (
             <motion.div
@@ -1355,7 +1387,7 @@ const ExecutorHomeSession: React.FC = () => {
                       </span>
                       <span className="text-[var(--tl-outline)]">·</span>
                       <span className="font-mono font-semibold text-[var(--tl-text-variant)]">
-                        {formatWoCode(homePrimaryTask.id)}
+                        {formatTaskDisplayCode(homePrimaryTask.id)}
                       </span>
                     </div>
                     <ServiceLabel serviceType={homePrimaryTask.serviceType} />
@@ -1700,7 +1732,7 @@ const ExecutorHomeSession: React.FC = () => {
                               <div className="min-w-0 flex-1 space-y-0.5">
                                 <div className="flex items-center gap-1.5 text-[11px]">
                                   <span className="font-mono font-semibold text-[var(--tl-text-variant)]">
-                                    {formatWoCode(rep.id)}
+                                    {formatTaskDisplayCode(rep.id)}
                                   </span>
                                   <span className="text-[var(--tl-outline)]">·</span>
                                   <ServiceLabel serviceType={rep.serviceType} />
@@ -1843,7 +1875,7 @@ const ExecutorHomeSession: React.FC = () => {
                   aria-label="Cari tugas"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Cari WO, lokasi, atau klien..."
+                  placeholder="Cari tugas, lokasi, atau pelanggan…"
                   className="w-full h-11 pl-10 pr-9 rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] shadow-[var(--tl-shadow-card)] text-[12.5px] text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)] transition-shadow"
                 />
                 {searchQuery && (
@@ -1873,7 +1905,7 @@ const ExecutorHomeSession: React.FC = () => {
                       const status = report?.status || (project.lockedAt ? 'COMPLETED' : 'READY');
                       const isDone = ['COMPLETED', 'REVIEWED', 'FLAGGED'].includes(status);
                       const isWorking = status === 'WORKING';
-                      const woCode = formatWoCode(report?.id || project.id);
+                      const woCode = formatTaskDisplayCode(report?.id || project.id);
                       const isDetailsOpen = Boolean(expandedJobIds[report.id]);
 
                       return (
@@ -2087,7 +2119,7 @@ const ExecutorHomeSession: React.FC = () => {
                   <div className="rounded-2xl bg-[var(--tl-card)] shadow-[var(--tl-shadow-card)] p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-mono font-semibold text-[var(--tl-text-variant)]">
-                        {formatWoCode(repObj?.id || projObj?.id)}
+                        {formatTaskDisplayCode(repObj?.id || projObj?.id)}
                       </span>
                       <ServiceLabel serviceType={serviceType} />
                     </div>
@@ -2235,7 +2267,7 @@ const ExecutorHomeSession: React.FC = () => {
                   <Navigation size={23} />
                 </div>
                 <span className="block text-[11px] font-mono font-semibold text-[var(--tl-text-variant)]">
-                  {formatWoCode(activeTaskReport.id)}
+                  {formatTaskDisplayCode(activeTaskReport.id)}
                 </span>
                 <h1 className="text-[15.5px] font-bold text-[var(--tl-text)] leading-snug">
                   {activeTaskReport.projectName}
@@ -2334,7 +2366,7 @@ const ExecutorHomeSession: React.FC = () => {
                   description:
                     'Muat laporan dan bukti dari server, lalu simpan PDF yang dapat Anda buka tanpa internet.',
                   details: [
-                    { label: 'Nomor WO', value: formatWoCode(rep.id) },
+                    { label: 'Nomor Tugas', value: formatTaskDisplayCode(rep.id) },
                     { label: 'Lokasi', value: rep.projectName },
                     { label: 'Dokumentasi', value: `${rep.photos.length} Foto & Pengesahan` },
                   ],
@@ -2718,29 +2750,33 @@ const ExecutorHomeSession: React.FC = () => {
           executorName={user.name}
           onCaptureComplete={handleCaptureComplete}
           onClose={() => {
-            if (activeCameraAction.type === 'CHECK_OUT') setClientPrefill(null);
             setActiveCameraAction(null);
           }}
         />
       )}
 
-      <AnimatePresence>
-        {checkoutEvidence && (
-          <CustomerReviewFormModal
-            key="customer-review-modal"
-            initialName={clientPrefill?.customerName || checkoutEvidence.report.customerName || ''}
-            initialRole={clientPrefill?.customerRole || 'PIC Utama'}
-            initialPhone={clientPrefill?.customerPhone || checkoutEvidence.report.customerPhone || ''}
-            projectName={checkoutEvidence.report.projectName}
-            onClose={() => {
-              setCheckoutEvidence(null);
-              setClientPrefill(null);
-              setPage('worksheet');
-            }}
-            onSubmit={handleCustomerReviewSubmit}
-          />
-        )}
-      </AnimatePresence>
+      {checkoutHandoff?.stage === 'PIC' && !activeCameraAction && (
+        <CustomerReviewFormModal
+          key={checkoutHandoff.report.id}
+          initialName={checkoutHandoff.prefill.customerName || checkoutHandoff.report.customerName || ''}
+          initialRole={checkoutHandoff.prefill.customerRole || 'PIC Utama'}
+          initialPhone={checkoutHandoff.prefill.customerPhone || checkoutHandoff.report.customerPhone || ''}
+          projectName={checkoutHandoff.report.projectName}
+          onClose={() => {
+            pendingCheckoutRef.current = null;
+            setCheckoutHandoff(null);
+          }}
+          onSubmit={handleCustomerReviewSubmit}
+        />
+      )}
+
+      {checkoutHandoff?.stage === 'CHECKOUT' && !activeCameraAction && (
+        <CheckoutHandoffModal
+          isOnline={isOnline}
+          onCapture={handleOpenCheckoutCamera}
+          onReturn={handleReturnToWorksheet}
+        />
+      )}
 
       <AnimatePresence>
         {showCreateProject && (

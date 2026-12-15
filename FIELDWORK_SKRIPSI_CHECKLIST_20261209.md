@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (14 Desember 2026, RUN-Q):** RUN-O staging: sinkronisasi sampel ditutup RUN-P; RUN-Q menemukan PDF/Excel ringkasan kehilangan data, rekap AR/PCO fiktif dan risiko offload raw. Patch kandidat lokal + regresi PASS, menunggu deploy staging. Hidden PIC/dual signature, live GPS/check-out, jaringan, direct RLS/Storage dan audit ACL belum lulus E2E. NO-GO untuk data riil; hash deployment belum diverifikasi.
+**Status keseluruhan (15 Desember 2026, RUN-U):** Owner lapor deploy/SQL RUN-T. Canonical reload + fresh login masih menunjukkan UI lama; RUN-T deployment identity FAIL marker. Ekspor 4 file sample PASS. RUN-U local patches marker, Proses 2, API parity, log redaction; lint/build PASS; thesis 282/282, all 411 PASS/7 SKIP/0 FAIL. RUN-T/R SQL VERIFY, device UAT/RLS live, shared DB compatibility, backup/restore & signoff pending. HOLD / NO-GO data riil.
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -547,6 +547,82 @@ Tidak ditemukan kembali tiga defect RUN-O yang ditargetkan. Tidak ada defect bar
 - [x] Q-11F PIC hidden modal kandidat: nama+signature gate, rating 1–5 wajib, payload dan double submit guard; regression local PASS. [ ] Q-11R E2E worksheet→TTD teknisi→TTD PIC→rating→checkout→Admin→visit PDF/WA→Arsip dengan GPS/foto nyata.
 - [x] Q-12F reference code UI, console safe metadata/optional debug, error boundary dan docs. [ ] Q-12R test error network/auth/permission/ambiguous receipt live.
 - [x] Q-13 Lint exit0, 219/219 thesis, 347 PASS +7 SKIP (354 total), build exit0; 3 existing bundler warning. [ ] Deploy kandidat RUN-Q ke staging lalu Q-R01–Q-R12.
-- [ ] Q-14 SQL audit baca-saja `FIELDWORK_RUN_Q_PIC_PRIVACY_DIAGNOSTIC_20261214.sql` output belum diterima. Frontend menyembunyikan feedback untuk teknisi; server direct SELECT/RPC rating validation belum terverifikasi, same-device privacy terbatas.
+- [x] Q-14 SQL audit baca-saja `FIELDWORK_RUN_Q_PIC_PRIVACY_DIAGNOSTIC_20261214.sql` output diterima RUN-R; RLS enabled, broad ACL, rating marker absent; efektif direct exposure belum dibuktikan. Frontend menyembunyikan feedback untuk teknisi; server direct SELECT/RPC rating validation belum terverifikasi, same-device privacy terbatas.
 - [ ] Q-15 release gate: positive team, negative unauthorized technician, two tenants, concurrent claim/attendance, private storage, legacy RPC ACL, provisioning, ERP compatibility, backup/rollback, credential rotation, real UAT dan QA sign-off.
 Laporan dan WBS: FIELDWORK_RUN_Q_REPORTING_PIC_DEBUG_20261214.md. Paket: FIELDWORK_KANDIDAT_RUN_Q_REPORT_PIC_DEBUG_20261214.zip.
+
+## RUN-20261214-R — Retest RUN-Q dan proteksi penilaian PIC
+- [x] R-01 Owner melaporkan deploy RUN-Q + output SQL: RLS true, broad table/column ACL, rating marker false, legacy completed 1 without rating/tech signature. Column ACL bukan bukti RLS bypass.
+- [x] R-02 Staging Admin reload, KPI selesai 1 dan detail legacy terbaca. PASS sampel.
+- [x] R-03 Q-04/05/06 RETEST PASS sampel: PDF 6991 bytes, project/client/technician values present; XLSX 17523 bytes dan CSV 381 bytes, masing-masing 1 row/12 headers; parity core dan risk 0.
+- [x] R-04 Q-08 RETEST PASS negative/empty: AR December no data, 0 entri dan no false findings; PCO switch 0 entri; unduh disabled. [ ] Positive rekap multiple klien/bulan dan PDF actual data.
+- [x] R-05 Q-09/Q-10 RETEST PASS sample visual/zip: 12 foto, ZIP CRC PASS 12 image entries + 1 manifest, 12 foto tetap terlihat setelah unduh; direct DB raw count belum.
+- [x] R-06 Source root cause dan ERP compatibility: legacy direct read/write ditemukan. Kandidat private schema + immutable one-review/checkout, legacy null guard, scoped admin RPC, server rating and replay validation. ERP read old value blank/direct write denied; no ERP patch.
+- [x] R-07 Source frontend & Express caller-scoped read (no legacy fallback), Tech no request, guard actor shift; local lint PASS, thesis 222/222, all 350 PASS/7 SKIP/357 total, build PASS.
+- [ ] R-08 PREVIEW target DB (transaction rollback) termasuk runtime positive, invalid ratings/signatures, owner/team/anon denies, exact retry, other tenant if available.
+- [ ] R-09 Setelah PREVIEW PASS, backup/stop writes dan APPLY/VERIFY target; deploy ZIP RUN-R. Verify aggregate and actual role runtime. No DDL applied by assistant.
+- [ ] R-10 Active physical GPS/camera/worksheet/PIC dual TTD, check-out review, Tech no rating and Admin approved review, fresh browser network negative. No fake GPS/physical evidence.
+- [ ] R-11 Multiple tenant negative, direct RLS/Storage, legacy RPC, ERP shared checkout compatibility, >1000 dataset, production backup and restore/QA sign-off.
+Laporan: FIELDWORK_RUN_R_PIC_SECURITY_RETEST_20261214.md. SQL: RUN-R PREVIEW/APPLY/VERIFY/REVERT. Paket kandidat RUN-R.
+
+
+## RUN-20261215-S — Signature, final checkout, VTT dan bahasa
+**Status: FIXED LOCAL / DEPLOY & STAGING RETEST PENDING.**
+- [x] S-01 OBSERVED FAIL lama: login Teknisi real, lembar kerja aktif menunjukkan petunjuk penilaian, footer & CTA; WO terlihat. Tidak mengubah data tugas.
+- [x] S-02 FIXED LOCAL: halaman teknisi, kartu signature, CTA dan guide bebas petunjuk evaluasi; signature customer → baru modal rating. Render test PASS. [ ] Retest live.
+- [x] S-03 FIXED LOCAL: simpan dan lanjut → PIC signature → rating → handoff netral → foto/GPS akhir → checkout atomik. Form wajib valid, rating 1–5 tanpa default, dual signature, actor/task guard. [ ] UAT perangkat asli.
+- [x] S-04 FIXED LOCAL: batal kamera kembali handoff; edit ulang membutuhkan signature PIC; data evaluasi hanya memori; status/actor berubah membersihkan; lock commit, receipt ambigu rekonsiliasi tanpa replay. 6/6 independent boundary regression PASS. [ ] UAT offline, double tap, cancel/reload, identity switch.
+- [x] S-05 FIXED LOCAL: ASR result index final per session dedup, 350 ms settle, 2s stop flush timeout, typed text preserved, interim display only, confidence advisory, manual fallback. 25/25 focused voice tests; 18 tes tambahan. [ ] UAT mic Android, noise/acoustic duplicate, permission/network, intentional repeat dan stop.
+- [x] S-06 FIXED LOCAL: Izumi copy 20 file, label Tugas #xxxx, legacy code search/file naming compatible; "Konfirmasi dan Selesaikan", tidak mengubah field/kode canonical. [ ] Retest UI Admin/Teknisi, mobile and output.
+- [x] S-NEW01 ditemukan regresi copy: konteks perusahaan aktif hilang; dipulihkan, assertion asli PASS.
+- [x] S-NEW02 test literal role denial lama gagal setelah copy update; assertion pesan baru, alert, peran yang diizinkan ditambahkan tanpa merubah routing.
+- [x] S-07 final lint PASS; test:thesis 255/255 PASS; test:all 383 PASS / 7 SKIP / 0 FAIL (390 total); build PASS (3 warning lama). Tidak menjumlahkan suite subset.
+- [ ] S-08 Jalankan RUN-R VERIFY (jika belum terpasang, PREVIEW → APPLY → VERIFY sesuai dokumentasi). Tidak ada SQL baru RUN-S.
+- [ ] S-09 Deploy RUN-S; retest staging 17 skenario QA; PIC privacy server/runtime, GPS check-in/out + risk, Tinjauan, ekspor PDF/WA dan Arsip aktual.
+- [ ] S-10 P0/P1 sebelumnya: direct ACL RLS/Storage, multi-tenant, concurrency, ERP shared DB, runtime provisioning/legacy RPC, >1000 rows, rotation, backup/restore, go-live sign-off.
+Laporan: FIELDWORK_RUN_S_IMPLEMENTATION_REPORT_20261215.md. Matriks: FIELDWORK_RUN_S_QA_MATRIX_20261215.md. Paket kandidat: FIELDWORK_KANDIDAT_RUN_S_WORKSHEET_VTT_COPY_20261215.zip.
+
+
+## RUN-20261215-S2 — Push-to-Speak
+- [x] S2-01 FIXED LOCAL: tahan mikrofon untuk berbicara, lepas untuk menyelesaikan recognizer; kedua variant worksheet dan treatment.
+- [x] S2-02 FIXED LOCAL: pointer capture + release global, cancel/blur/pagehide, keyboard hold Space/Enter, no duplicate press/release, no session baru selama processing; late onstart setelah release meminta stop ulang.
+- [x] S2-03 Regression focused 33/33, lint PASS, thesis 263/263, all 391 PASS / 7 SKIP / 0 FAIL (398 total), build PASS (3 warning lama).
+- [ ] S2-04 UAT langsung mobile: hold/release/drag-out, permission delay, background, multi-touch, intentional repetition/ASR acoustic accuracy, manual draft, network, keyboard.
+- [ ] S2-05 Deploy RUN-S2 dan retest alur RUN-S end-to-end; RUN-R verification tetap diperlukan. Tidak ada SQL baru.
+Laporan: FIELDWORK_RUN_S2_PUSH_TO_SPEAK_20261215.md. Paket pengganti RUN-S: FIELDWORK_KANDIDAT_RUN_S2_PUSH_TO_SPEAK_20261215.zip.
+
+ 
+## RUN-20261215-T — Checklist v36 (VTT flag, galeri, UI/UX, QA)
+**Status: FIXED LOCAL / SQL DAN STAGING RETEST PENDING.**
+- [x] T-01 Baseline ZIP RUN-S2 dan checklist v35 diidentifikasi dan dibaca.
+- [x] T-02 Teknisi: sesi, worksheet, validasi inspeksi, tab hari ini/kemarin/arsip/semua, history, profil dan logout PASS UI; self-claim empty state PASS. Arsip positif dan klaim transaksi belum.
+- [x] T-03 Admin login PASS; KPI 11 READY/1 WORKING/1 selesai/0 review; Selesai drilldown 1, notifikasi satu; detail foto/client signature; ekspor UI saja. PDF/XLSX/CSV/ZIP binary belum diuji RUN-T.
+- [x] T-04 Admin pelanggan/garansi/kontrol, roster role 2 Admin+3 Teknisi, peta, pengaturan risiko/template PASS UI sampel. Mutasi dan persistence NOT RUN.
+- [x] T-05 FAIL-LIVE copy lama, VTT, WO/feedback; FIXED LOCAL flag VITE_FIELDWORK_VTT_ENABLED default false, source tetap, dua form manual, guide neutral. [ ] Retest kandidat.
+- [x] T-06 FIXED LOCAL Kamera/Galeri progress, JPEG PNG WebP max 20MB/48MP, watermark waktu/lokasi unggah, preview dan PDF/ZIP label. Presensi tidak mendapat opsi galeri eksplisit. [ ] UAT perangkat.
+- [x] T-07 BUG BARU: client + RUN-K guard mengubah null Proses menjadi BEFORE dan membuang metadata galeri. Client fixed; SQL patch prepared, static fingerprint roundtrip PASS. [ ] PREVIEW/APPLY/VERIFY staging yang benar dan test slot/server concurrency. Tidak ubah data legacy atau RLS.
+- [x] T-08 FIXED LOCAL layout worksheet, PIC/CTA/rating, KPI dashboard, label dan read-only assignment fallback. [ ] Visual mobile/dark/keyboard live.
+- [x] T-09 Cross review suite privacy, attendance, checkout, debug redaction; bukan bukti direct RLS. [ ] RUN-R VERIFY + dua tenant/role/team/direct REST/Storage.
+- [x] T-10 Lint exit0, thesis 274/274, all 402 PASS/7 SKIP/0 FAIL, build exit0 dengan 3 warning existing.
+- [ ] T-11 Deploy RUN-T, env OFF, cek fingerprint UI/versi, test keseluruhan Admin/Teknisi termasuk GPS fisik, pin sementara, luar radius, checkout, rating, dua tanda tangan, retry/offline, review, arsip, export dan import besar.
+- [ ] T-12 Shared DB compatibility dan go-live signoff; ERP/DIPMS source tidak disentuh. Photo SQL hanya staging; REVERT bersyarat tidak menghapus baris foto.
+Laporan: FIELDWORK_RUN_T_QA_BLUEPRINT_20261215.md dan FIELDWORK_RUN_T_QA_MATRIX_20261215.md. Paket: FIELDWORK_KANDIDAT_RUN_T_GALLERY_VTT_UI_20261215.zip. SQL: FIELDWORK_RUN_T_PHOTO_PREVIEW/APPLY/VERIFY/REVERT_20261215.sql. Semua status lama dipertahankan.
+
+ 
+## RUN-20261215-U — Checklist v37, Release retest & hardening
+**Status: HOLD GO-LIVE, kandidat source RUN-U siap staging bersyarat.**
+- [x] U-01 Pemilik melaporkan deploy + SQL RUN-T; E0, bukan hasil VERIFY. Canonical URL dilakukan reload dan fresh login; FAIL marker (UI lama Dikte Suara, WO, feedback sebelum signature, assignment fallback).
+- [x] U-02 Admin sesi, dashboard 11 READY/1 WORKING/1 selesai/0 review dan notifikasi, Selesai drilldown 1; logout kembali login; login Teknisi nyata 1 aktif/0 selesai. PASS UI sampel.
+- [x] U-03 PDF ringkasan 6991 byte 1 halaman; XLSX 17523 byte 1 sheet, CSV 381 byte, kedua 1 data record x 12 kolom identik; nama proyek/teknisi terisi. PASS file.
+- [x] U-04 ZIP 1349912 byte, 12 JPEG + manifest teks 12 nama, CRC dan magic OK, UI konfirmasi non-destruktif. PASS file sampel. [ ] Count DB before/after dan galeri terbaru; visit PDF/WA/rekap/pagination live.
+- [x] U-05 Defect P2 Proses 2 bisa dipilih pertama lalu mengisi slot 1; FIXED LOCAL urutan Proses 1 dahulu dan capturedAt + ID; 20/20 focused Nia.
+- [x] U-06 API parity alternate route PROGRESS/null, source metadata allowlist, max slot/total, deny galeri attendance, raw DB error pesan aman; FIXED LOCAL. DB trigger tetap authoritative; UAT API belum.
+- [x] U-07 Kei error middleware allowlist metadata, fail closed production/unset, dev/test stack; 4/4 focused PASS. [ ] Observability live.
+- [x] U-08 Marker static /fieldwork-release.json, meta HTML, backend /api/health RUN-U-20261215; no-store, valid commit SHA bila tersedia; bukan DB readiness. [ ] Deploy canonical dan verify.
+- [x] U-09 Regresi akhir lint exit0, thesis 282/282 PASS, all 411 PASS/7 SKIP/0 FAIL (418 total), build exit0 (3 warning lama).
+- [ ] U-10 Konektor tidak menemukan project Vercel Fieldwork / Supabase yang benar. Owner kirim URL READY, commit/build ID, RUN-T PHOTO VERIFY dan RUN-R PIC PRIVACY VERIFY.
+- [ ] U-11 P0 live access: legacy RPC/auto-confirm/provisioning, RLS REST/RPC/Storage, antar teknisi/tenant, PIC privacy, assignment/claim/attendance race; owner/Admin integrity boundary belum diputuskan. Tidak melemahkan RLS, tidak menjalankan SQL destructive fixture.
+- [ ] U-12 Perangkat nyata Android/iOS: GPS radius/provisional/failure, galeri, signature/rotate, checkout akhir, rating, offline/retry, review/Arsip, export terbaru; Admin CRUD/impor >1000 dan rekap.
+- [ ] U-13 Backup DB + storage & restore drill terpisah, monitoring, secrets rotation, shared ERP/DIPMS smoke, sign-off. Tidak ada SQL APPLY baru RUN-U. Tidak mengubah ERP/DIPMS source.
+- [ ] U-14 Bukti akademik Haversine/UAT responden, keterbatasan teknologi, rekonsiliasi angka aktual.
+Laporan FIELDWORK_RUN_U_QA_RELEASE_REPORT_20261215.md; runbook FIELDWORK_RUN_U_RELEASE_RUNBOOK_20261215.md (22 gate); source FIELDWORK_KANDIDAT_RUN_U_RELEASE_GATE_20261215.zip. Semua outstanding terdahulu dipertahankan; PASS UI/file tidak disetarakan dengan PASS security/runtime.

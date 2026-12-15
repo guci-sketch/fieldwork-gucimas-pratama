@@ -12,3 +12,10 @@ export function validateAssignment(owner: string, teamIds: string[], activeTechn
   }
   return null;
 }
+
+
+/** Historical report ownership must stay visible even when the active roster is incomplete. */
+export function recordedAssignmentLabel(owner: string, reportOwner: string, reportOwnerName: string, loading: boolean): string {
+  const name = owner === reportOwner ? reportOwnerName.trim() || 'Penanggung jawab tercatat' : 'Penanggung jawab dipilih';
+  return loading ? name : `${name} (tidak tersedia dalam daftar aktif)`;
+}

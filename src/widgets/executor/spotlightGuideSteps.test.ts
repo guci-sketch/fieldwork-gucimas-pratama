@@ -96,3 +96,14 @@ test('getMainGuideSectionCards accurately reflects step counts for the 4 main ta
   const sum = cards.reduce((acc, c) => acc + c.stepCount, 0);
   assert.equal(sum, TECH_FULL_TOUR_STEPS.length);
 });
+
+test('technician guide does not disclose PIC evaluation or promise offline evidence submission', () => {
+  const guide = [...TECH_FULL_TOUR_STEPS, ...WORKSHEET_GUIDE_STEPS, ...COMPLETION_GUIDE_STEPS];
+  for (const step of guide) {
+    assert.doesNotMatch([step.title, step.description, step.tip ?? ''].join(' '), /penilaian|rahasia|feedback|\bWO\b/i);
+  }
+  const connection = TECH_HOME_GUIDE_STEPS.find(step => step.id === 'header-status');
+  assert.match(connection?.description ?? '', /tidak dikirim otomatis/);
+  const signature = WORKSHEET_GUIDE_STEPS.find(step => step.id === 'worksheet-sign');
+  assert.match(signature?.description ?? '', /tanda tangan pelanggan.*[Aa]mbil foto akhir/);
+});

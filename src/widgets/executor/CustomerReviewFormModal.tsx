@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { X, RefreshCw, Star, Lock, ArrowRight, EyeOff, PenTool, CheckCircle2 } from 'lucide-react';
+import { X, RefreshCw, Star, ArrowRight, EyeOff, PenTool, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { PIC_TAGS, MIN_SIGNED_STROKE_PX, canOpenPicEvaluation, buildPicFeedback } from './picReviewIntegrity';
 import { debugStep, reportFailure } from '@/shared/utils/fieldworkDiagnostics';
@@ -22,12 +22,12 @@ interface CustomerReviewFormModalProps {
 const QUICK_REVIEW_TAGS = PIC_TAGS;
 
 const RATING_LABELS: Record<number, string> = {
-  0: 'Ketuk bintang untuk menilai layanan hari ini',
-  1: '1 Bintang: Perlu Banyak Perbaikan',
-  2: '2 Bintang: Kurang Memuaskan',
-  3: '3 Bintang: Cukup Baik',
-  4: '4 Bintang: Sangat Baik & Tepat Waktu',
-  5: '5 Bintang: Sangat Puas & Bersih',
+  0: 'Pilih 1–5 bintang.',
+  1: 'Sangat Tidak Puas',
+  2: 'Tidak Puas',
+  3: 'Cukup Puas',
+  4: 'Puas',
+  5: 'Sangat Puas',
 };
 
 export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = ({
@@ -41,7 +41,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
   const [step, setStep] = useState<'SIGN_STAGE' | 'STRICT_BLIND_EVAL_STAGE'>('SIGN_STAGE');
   const [name, setName] = useState(initialName);
   const [roleTitle, setRoleTitle] = useState(initialRole);
-  const [phone, setPhone] = useState(initialPhone);
+  const phone = initialPhone;
   const [lockedSignatureBase64, setLockedSignatureBase64] = useState('');
 
   // Confidential evaluation state (starts at 0 — wiped immediately on submit)
@@ -49,6 +49,8 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [feedback, setFeedback] = useState('');
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
   const strokeRef = useRef(0);
@@ -58,6 +60,23 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
   const [hasSignature, setHasSignature] = useState(false);
   const [error, setError] = useState('');
   const { confirmRequest, confirmAction, closeConfirm } = useConfirmAction();
+
+  useEffect(() => { headingRef.current?.focus(); }, [step]);
+
+  const trapFocus = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Tab' || confirmRequest) return;
+    const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled)'
+    ) || []).filter(el => el.getClientRects().length > 0);
+    const first = controls[0], last = controls[controls.length - 1];
+    if (!first) { event.preventDefault(); headingRef.current?.focus(); return; }
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === headingRef.current)) {
+      event.preventDefault(); last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault(); first.focus();
+    }
+  };
+
 
   useEffect(() => {
     if (step !== 'SIGN_STAGE') return;
@@ -145,11 +164,11 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
   const handleProceedToStrictEval = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Nama penandatangan / PIC wajib diisi.');
+      setError('Nama penandatangan wajib diisi.');
       return;
     }
     if (!hasSignature) {
-      setError('Silakan bubuhkan tanda tangan customer terlebih dahulu.');
+      setError('Isi tanda tangan terlebih dahulu.');
       return;
     }
     const sigData = canvasRef.current?.toDataURL('image/png') || '';
@@ -164,8 +183,8 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
     if (hasSignature) {
       confirmAction({
         tone: 'danger',
-        title: 'Batalkan Tanda Tangan Customer?',
-        description: 'Goresan tanda tangan yang sudah dibuat akan dibuang dan Anda kembali ke Form Laporan.',
+        title: 'Batalkan Tanda Tangan?',
+        description: 'Tanda tangan akan dihapus. Anda akan kembali ke lembar kerja.',
         confirmLabel: 'Ya, Batalkan',
         cancelLabel: 'Tetap di Sini',
         onConfirm: () => onClose(),
@@ -189,8 +208,8 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
   const handleRequestClearSignature = () => {
     confirmAction({
       tone: 'danger',
-      title: 'Hapus Tanda Tangan Customer?',
-      description: 'Bidang tanda tangan akan dikosongkan sehingga customer perlu menggoreskan ulang.',
+      title: 'Hapus Tanda Tangan?',
+      description: 'Silakan isi ulang tanda tangan setelah dihapus.',
       confirmLabel: 'Ya, Bersihkan',
       onConfirm: () => clearSignature(),
     });
@@ -200,9 +219,9 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
     if (submitLock.current || step !== 'STRICT_BLIND_EVAL_STAGE' || !lockedSignatureBase64) return;
     let compiledFeedback: string;
     try { compiledFeedback = buildPicFeedback(rating, roleTitle, selectedTags, feedback); }
-    catch { setError('Silakan pilih 1 hingga 5 bintang kepuasan.'); return; }
+    catch { setError('Pilih 1–5 bintang.'); return; }
     submitLock.current = true; setSubmitting(true);
-    debugStep('PIC_CHECKOUT','start');
+    debugStep('PIC_HANDOFF','start');
     const finalPayload = {
       customerName: name.trim(),
       customerPhone: phone.trim(),
@@ -216,10 +235,10 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
       setRating(0);
       setSelectedTags([]);
       setFeedback(''); setLockedSignatureBase64('');
-      debugStep('PIC_CHECKOUT','success');
+      debugStep('PIC_HANDOFF','success');
     } catch (err) {
-      setError(reportFailure('PIC_CHECKOUT',err,'Penilaian belum dapat dikirim. Periksa koneksi dan coba lagi.').message);
-      // Keep the PIC form visible; neither feedback nor the signature is queued offline.
+      setError(reportFailure('PIC_HANDOFF',err,'Belum dapat melanjutkan. Periksa koneksi dan coba lagi.').message);
+      // The PIC may retry this handoff; neither feedback nor signature is queued offline.
     } finally { submitLock.current = false; setSubmitting(false); }
   };
 
@@ -227,23 +246,12 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
     e.preventDefault();
     if (submitting || submitLock.current) return;
     if (step !== 'STRICT_BLIND_EVAL_STAGE' || !lockedSignatureBase64 || !Number.isInteger(rating) || rating < 1 || rating > 5) {
-      setError('Silakan pilih 1 hingga 5 bintang kepuasan.');
+      setError('Pilih 1–5 bintang.');
       return;
     }
 
-    confirmAction({
-      tone: 'primary',
-      title: 'Selesaikan & Kunci Pekerjaan?',
-      description:
-        'Laporan kerja dan tanda tangan pengesahan akan dikunci permanen. Penilaian akan dikirim ke manajemen saat koneksi berhasil.',
-      details: [
-        { label: 'Penandatangan', value: name.trim() },
-        ...(projectName ? [{ label: 'Lokasi', value: projectName }] : []),
-      ],
-      confirmLabel: 'Ya, Selesaikan WO',
-      cancelLabel: 'Periksa Lagi',
-      onConfirm: executeFinalStrictSubmit,
-    });
+    // The report is not submitted yet. The technician must take the final photo.
+    void executeFinalStrictSubmit();
   };
 
   return (
@@ -253,20 +261,20 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20 }}
         transition={{ duration: 0.18, ease: 'easeOut' }}
-        role="dialog" aria-modal="true" aria-labelledby="pic-sign-review-title"
+        ref={dialogRef} onKeyDown={trapFocus} role="dialog" aria-modal="true" aria-labelledby="pic-sign-review-title"
         className="tech-lite-shell bg-[var(--tl-card)] rounded-t-2xl sm:rounded-2xl w-full max-w-[430px] overflow-hidden flex flex-col max-h-[92dvh] shadow-2xl"
       >
         {/* Reference-matched Bottom-Sheet Header */}
-        <div className="px-4 pt-4 pb-3 border-b border-[var(--tl-container)] flex items-center justify-between shrink-0">
+        <div className="px-4 pt-4 pb-3 border-b border-[var(--tl-container)] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-full bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] flex items-center justify-center shrink-0">
               {step === 'SIGN_STAGE' ? <PenTool size={16} /> : <Star size={16} />}
             </div>
             <div className="min-w-0">
-              <h2 id="pic-sign-review-title" className="text-[14.5px] font-bold text-[var(--tl-text)] leading-tight truncate">
-                {step === 'SIGN_STAGE' ? 'Tanda Tangan Customer' : 'Feedback Kualitas Pelayanan'}
+              <h2 ref={headingRef} tabIndex={-1} id="pic-sign-review-title" className="text-[14.5px] font-bold text-[var(--tl-text)] leading-tight break-words">
+                {step === 'SIGN_STAGE' ? 'Tanda Tangan Pelanggan' : 'Penilaian Layanan'}
               </h2>
-              <p className="text-[11px] text-[var(--tl-text-variant)] truncate mt-0.5">
+              <p className="text-[11px] text-[var(--tl-text-variant)] break-words line-clamp-2 mt-0.5">
                 {name ? `${name}${projectName ? ` · ${projectName}` : ''}` : projectName || 'Pengesahan Berita Acara'}
               </p>
             </div>
@@ -276,7 +284,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
               type="button"
               onClick={handleRequestClose}
               aria-label="Tutup"
-              className="w-9 h-9 rounded-full bg-[var(--tl-container)] flex items-center justify-center text-[var(--tl-text)] hover:bg-[var(--tl-high)] cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-full bg-[var(--tl-container)] flex items-center justify-center text-[var(--tl-text)] hover:bg-[var(--tl-high)] cursor-pointer shrink-0"
             >
               <X size={18} />
             </button>
@@ -292,7 +300,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
               exit={{ opacity: 0, x: -10 }}
               transition={{ duration: 0.16 }}
               onSubmit={handleProceedToStrictEval}
-              className="overflow-y-auto p-5 space-y-4 pb-6"
+              className="overflow-y-auto p-4 sm:p-5 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
             >
               {error && (
                 <div role="alert" className="px-3.5 py-2.5 bg-[var(--tl-error-container)] rounded-xl text-[var(--tl-on-error-container)] text-xs font-semibold">
@@ -301,36 +309,39 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
               )}
 
               {/* Compact Pre-filled Recipient Info */}
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 min-[375px]:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mb-1">
+                  <label htmlFor="pic-sign-name" className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mb-1">
                     Nama Penandatangan
                   </label>
                   <input
+                    id="pic-sign-name"
                     type="text"
+                    aria-required="true"
                     value={name}
                     onChange={e => setName(e.target.value)}
                     placeholder="Nama PIC"
-                    className="w-full h-11 px-3 bg-[var(--tl-low)] rounded-lg text-xs font-medium text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
+                    className="w-full min-w-0 h-11 px-3 bg-[var(--tl-low)] rounded-lg text-base sm:text-sm font-medium text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mb-1">
-                    Jabatan / Status
+                  <label htmlFor="pic-sign-role" className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mb-1">
+                    Jabatan
                   </label>
                   <input
+                    id="pic-sign-role"
                     type="text"
                     value={roleTitle}
                     onChange={e => setRoleTitle(e.target.value)}
                     placeholder="Supervisor GA / PIC"
-                    className="w-full h-11 px-3 bg-[var(--tl-low)] rounded-lg text-xs font-medium text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
+                    className="w-full min-w-0 h-11 px-3 bg-[var(--tl-low)] rounded-lg text-base sm:text-sm font-medium text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
                   />
                 </div>
               </div>
 
               {/* Touch Signature Canvas Area */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-[var(--tl-text-variant)]">
                     Goreskan tanda tangan pada bidang di bawah:
                   </span>
@@ -338,7 +349,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                     <button
                       type="button"
                       onClick={handleRequestClearSignature}
-                      className="text-[11px] font-semibold text-[var(--tl-error)] flex items-center gap-1 cursor-pointer"
+                      className="min-h-11 px-2 text-xs font-semibold text-[var(--tl-error)] flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       <RefreshCw size={13} /> Bersihkan
                     </button>
@@ -346,7 +357,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                 </div>
                 <div className="h-48 rounded-xl bg-white border border-[var(--tl-container)] shadow-inner relative overflow-hidden touch-none">
                   {!hasSignature && (
-                    <div className="absolute inset-0 flex items-center justify-center gap-1.5 text-slate-400 pointer-events-none text-xs font-medium">
+                    <div className="absolute inset-0 flex items-center justify-center gap-1.5 text-slate-600 pointer-events-none text-xs font-medium">
                       <PenTool size={15} />
                       <span>Tanda tangan di sini</span>
                     </div>
@@ -375,10 +386,10 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                 </button>
                 <button
                   type="submit"
-                  className="flex-[2] min-h-[48px] bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98] transition-transform cursor-pointer"
+                  className="flex-[2] min-w-0 px-2 min-h-[48px] bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98] transition-transform cursor-pointer"
                 >
                   <span>Konfirmasi Tanda Tangan</span>
-                  <ArrowRight size={16} />
+                  <ArrowRight size={16} className="shrink-0" />
                 </button>
               </div>
             </motion.form>
@@ -390,12 +401,12 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
               exit={{ opacity: 0, x: 12 }}
               transition={{ duration: 0.16 }}
               onSubmit={handleFinalStrictSubmit}
-              className="overflow-y-auto p-5 space-y-4 pb-6"
+              className="overflow-y-auto p-4 sm:p-5 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
             >
               {/* Calm Privacy Assurance */}
               <div className="px-3.5 py-2.5 rounded-xl bg-[var(--tl-low)] flex items-center gap-2.5 text-xs text-[var(--tl-text-variant)]">
                 <EyeOff size={16} className="text-[var(--tl-secondary)] shrink-0" />
-                <span>Silakan isi sendiri tanpa didampingi teknisi. Hasil penilaian tidak ditampilkan kembali di menu teknisi.</span>
+                <span>Mohon isi sendiri. Hasil penilaian tidak ditampilkan di menu teknisi.</span>
               </div>
 
               {error && (
@@ -405,17 +416,14 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
               )}
 
               {/* Confidential Customer Feedback Box */}
-              <div className="bg-[var(--tl-low)] p-4 rounded-xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[var(--tl-text)]">Kepuasan Layanan (Rahasia)</span>
-                  <span className="text-[11px] font-semibold text-[var(--tl-secondary)]">1 Tap</span>
-                </div>
+              <div className="bg-[var(--tl-low)] p-3 min-[375px]:p-4 rounded-xl space-y-3">
+                <span className="text-xs font-bold text-[var(--tl-text)]">Kepuasan Layanan</span>
                 <p className="text-xs text-[var(--tl-text-variant)] leading-relaxed">
-                  Bagaimana kepuasan Anda terhadap ketepatan waktu &amp; kerapihan kerja teknisi hari ini?
+                  Bagaimana kepuasan Anda terhadap layanan hari ini?
                 </p>
 
                 {/* Star Rating */}
-                <div className="flex items-center justify-center gap-2.5 py-1.5">
+                <div className="grid grid-cols-5 gap-1 sm:gap-2 py-1.5">
                   {[1, 2, 3, 4, 5].map(star => {
                     const filled = star <= rating;
                     return (
@@ -427,7 +435,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                           setRating(star);
                         }}
                         aria-label={`${star} bintang`} aria-pressed={star === rating} disabled={submitting}
-                        className="w-11 h-11 rounded-xl bg-[var(--tl-card)] flex items-center justify-center shadow-xs active:scale-90 transition-transform cursor-pointer"
+                        className="w-full min-w-0 min-h-11 rounded-xl bg-[var(--tl-card)] flex items-center justify-center shadow-xs active:scale-90 transition-transform cursor-pointer"
                       >
                         <Star
                           size={24}
@@ -442,13 +450,13 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                   })}
                 </div>
 
-                <p className="text-center text-xs font-bold text-[var(--tl-secondary)]">
+                <p role="status" className="text-center text-xs font-bold text-[var(--tl-secondary)]">
                   {RATING_LABELS[rating]}
                 </p>
               </div>
 
               {/* 4 Quick Positive Tags */}
-              <div className="flex flex-wrap justify-center gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 {QUICK_REVIEW_TAGS.map(tag => {
                   const active = selectedTags.includes(tag);
                   return (
@@ -456,7 +464,8 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                       key={tag}
                       type="button"
                       onClick={() => toggleTag(tag)}
-                      className={`min-h-[38px] px-3 rounded-full text-xs font-semibold transition-all active:scale-[0.98] cursor-pointer ${
+                      aria-pressed={active} disabled={submitting}
+                      className={`min-h-11 px-2 rounded-xl text-xs font-semibold transition-all active:scale-[0.98] cursor-pointer ${
                         active
                           ? 'bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] shadow-xs'
                           : 'bg-[var(--tl-container)] text-[var(--tl-text-variant)] hover:text-[var(--tl-text)]'
@@ -475,8 +484,9 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                 rows={2}
                 maxLength={1000}
                 disabled={submitting}
-                placeholder="Tulis masukan singkat untuk manajemen (opsional)..."
-                className="w-full p-3 bg-[var(--tl-low)] rounded-xl text-xs text-[var(--tl-text)] resize-none focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
+                aria-label="Masukan untuk manajemen (opsional)"
+                placeholder="Masukan untuk manajemen (opsional)"
+                className="w-full p-3 bg-[var(--tl-low)] rounded-xl text-base sm:text-sm text-[var(--tl-text)] resize-none focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
               />
 
               <button
@@ -484,13 +494,12 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                 className="w-full min-h-[48px] bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] font-semibold rounded-xl text-xs flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <CheckCircle2 size={17} />
-                <span>{submitting ? "Mengirim penilaian..." : "Konfirmasi & Selesaikan WO"}</span>
+                <span>{submitting ? "Memproses…" : "Konfirmasi dan Selesaikan"}</span>
               </button>
 
-              <div className="flex items-center justify-center gap-1.5 text-[11px] text-[var(--tl-text-variant)]">
-                <Lock size={13} />
-                <span>Penilaian dikirim setelah koneksi berhasil.</span>
-              </div>
+              <p className="text-center text-[11px] text-[var(--tl-text-variant)]">
+                Setelah konfirmasi, serahkan kembali perangkat kepada teknisi.
+              </p>
             </motion.form>
           )}
         </AnimatePresence>
