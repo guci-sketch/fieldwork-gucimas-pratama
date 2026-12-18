@@ -6,8 +6,8 @@ const feedback = '[STRICT_BLIND_PIC_REVIEW] [Rating: 3/5]';
 const pending: PendingCheckout = {
   identity: 'company:technician',
   reportId: 'work-report',
-  prefill: { customerName: 'QA PIC', customerRole: 'PIC', customerPhone: '', technicianSignature: signature, monitoringNotes: 'QA monitoring' },
-  review: { customerName: 'QA PIC', customerPhone: '', customerSignature: signature, customerFeedback: feedback },
+  prefill: { customerName: 'QA PIC', customerRole: 'PIC', customerPhone: '+6281234567890', technicianSignature: signature, monitoringNotes: 'QA monitoring' },
+  review: { customerName: 'QA PIC', customerPhone: '+6281234567890', customerSignature: signature, customerFeedback: feedback },
 };
 const evidence = { latitude: -6.1, longitude: 106.1, accuracy: 10, photoBlob: new Blob(['synthetic-test-only'], {type:'image/jpeg'}), capturedAt: '2026-12-15T00:00:00Z' };
 
@@ -54,4 +54,11 @@ test('PIC confirmation closes modal; explicit final button opens; dismissal pres
   assert.equal(isCheckoutPrepared(prepared, pending.identity, 'other','WORKING','SIGNED',false),false);
   assert.equal(isCheckoutPrepared(prepared, pending.identity, pending.reportId,'COMPLETED','SIGNED',false),false);
   assert.equal(isCheckoutPrepared(prepared, pending.identity, pending.reportId,'WORKING','SIGNED',true),false);
+});
+
+test('mandatory PIC phone is checked and bound to signed checkout',()=>{
+  assert.throws(()=>prepareCheckout({...pending,review:{...pending.review,customerPhone:''}}),/WhatsApp PIC/);
+  const prepared=prepareCheckout({...pending,review:{...pending.review,customerPhone:'081234567890'}});
+  assert.equal(prepared.review.customerPhone,'+6281234567890');
+  assert.equal(buildCheckoutEvidence(prepared,pending.identity,pending.reportId,evidence).customerPhone,'+6281234567890');
 });

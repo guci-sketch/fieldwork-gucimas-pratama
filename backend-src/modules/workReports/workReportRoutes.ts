@@ -1,3 +1,4 @@
+import { normalizePicPhone, PIC_PHONE_ERROR } from '../../../src/shared/utils/picContact.js';
 import type { Request } from 'express';
 import { getCallerClient, readPicFeedbackForCaller } from '../../lib/callerSupabase.js';
 import { Router } from 'express';
@@ -138,6 +139,9 @@ async function commitAttendanceForCaller(req: Request, action: 'CHECK_IN' | 'CHE
   assertOwnerOrAdmin(req.user!, report);
   if (action === 'CHECK_OUT') {
     requireCompletionSignatures(evidence, report);
+    const phone = normalizePicPhone(evidence.customerPhone);
+    if (!phone) throw new HttpError(400, PIC_PHONE_ERROR);
+    evidence.customerPhone = phone;
     if (!evidence.customerName?.trim() || !/^\[STRICT_BLIND_PIC_REVIEW\] \[Rating: [1-5]\/5\](?: |$)/.test(evidence.customerFeedback ?? '')) {
       throw new HttpError(400, 'Nama PIC dan penilaian 1–5 bintang wajib diisi setelah tanda tangan.');
     }

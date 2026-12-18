@@ -14,6 +14,7 @@ export interface ConfirmActionRequest {
   title: string;
   description: string;
   details?: ConfirmActionDetail[];
+  previewText?: string;
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: ConfirmActionTone;
@@ -102,7 +103,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
             animate="animate"
             exit="exit"
             onClick={e => e.stopPropagation()}
-            className="tech-lite-shell bg-[var(--tl-card)] text-[var(--tl-text)] rounded-t-3xl sm:rounded-2xl w-full max-w-[400px] shadow-2xl overflow-hidden"
+            className="tech-lite-shell bg-[var(--tl-card)] text-[var(--tl-text)] rounded-t-3xl sm:rounded-2xl w-full max-w-[400px] shadow-2xl max-h-[90dvh] overflow-y-auto"
           >
             {/* Header & Close */}
             <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3">
@@ -155,6 +156,11 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
               </div>
             )}
 
+            {request.previewText && <div className="px-5 pb-3">
+              <label className="block mb-1 text-xs font-semibold text-[var(--tl-text)]">Pratinjau pesan</label>
+              <textarea aria-label="Pratinjau pesan" readOnly value={request.previewText}
+                className="w-full h-32 max-h-[24vh] resize-none p-3 rounded-xl bg-[var(--tl-low)] text-[var(--tl-text)] text-sm leading-relaxed" />
+            </div>}
             {/* Footer Action Buttons (Thumb-friendly min-h-[46px]) */}
             <div className="px-5 pt-2 pb-6 sm:pb-5 flex items-center gap-2.5">
               <button

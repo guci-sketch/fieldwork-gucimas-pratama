@@ -1,3 +1,4 @@
+import { normalizePicPhone, PIC_PHONE_ERROR, validPicRole, PIC_ROLE_ERROR } from '@/shared/utils/picContact';
 import React, { useRef, useState, useEffect } from 'react';
 import { X, RefreshCw, Star, ArrowRight, EyeOff, PenTool, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -41,7 +42,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
   const [step, setStep] = useState<'SIGN_STAGE' | 'STRICT_BLIND_EVAL_STAGE'>('SIGN_STAGE');
   const [name, setName] = useState(initialName);
   const [roleTitle, setRoleTitle] = useState(initialRole);
-  const phone = initialPhone;
+  const [phone, setPhone] = useState(initialPhone);
   const [lockedSignatureBase64, setLockedSignatureBase64] = useState('');
 
   // Confidential evaluation state (starts at 0 — wiped immediately on submit)
@@ -167,6 +168,8 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
       setError('Nama penandatangan wajib diisi.');
       return;
     }
+    if (!validPicRole(roleTitle)) { setError(PIC_ROLE_ERROR); return; }
+    if (!normalizePicPhone(phone)) { setError(PIC_PHONE_ERROR); return; }
     if (!hasSignature) {
       setError('Isi tanda tangan terlebih dahulu.');
       return;
@@ -217,6 +220,8 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
 
   const executeFinalStrictSubmit = async () => {
     if (submitLock.current || step !== 'STRICT_BLIND_EVAL_STAGE' || !lockedSignatureBase64) return;
+    const normalizedPhone = normalizePicPhone(phone);
+    if (!normalizedPhone || !validPicRole(roleTitle)) { setError(!normalizedPhone ? PIC_PHONE_ERROR : PIC_ROLE_ERROR); return; }
     let compiledFeedback: string;
     try { compiledFeedback = buildPicFeedback(rating, roleTitle, selectedTags, feedback); }
     catch { setError('Pilih 1–5 bintang.'); return; }
@@ -224,7 +229,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
     debugStep('PIC_HANDOFF','start');
     const finalPayload = {
       customerName: name.trim(),
-      customerPhone: phone.trim(),
+      customerPhone: normalizedPhone,
       customerFeedback: compiledFeedback,
       customerSignature: lockedSignatureBase64,
     };
@@ -326,17 +331,24 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                 </div>
                 <div>
                   <label htmlFor="pic-sign-role" className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mb-1">
-                    Jabatan
+                    Jabatan *
                   </label>
                   <input
                     id="pic-sign-role"
-                    type="text"
+                    type="text" aria-required="true" maxLength={150}
                     value={roleTitle}
                     onChange={e => setRoleTitle(e.target.value)}
                     placeholder="Supervisor GA / PIC"
                     className="w-full min-w-0 h-11 px-3 bg-[var(--tl-low)] rounded-lg text-base sm:text-sm font-medium text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="pic-sign-phone" className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mb-1">Nomor WhatsApp PIC *</label>
+                <input id="pic-sign-phone" type="tel" inputMode="tel" autoComplete="tel" aria-required="true" maxLength={40}
+                  value={phone} onChange={e => setPhone(e.target.value)} placeholder="081234567890"
+                  className="w-full min-w-0 h-11 px-3 bg-[var(--tl-low)] rounded-lg text-base sm:text-sm font-medium text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]" />
               </div>
 
               {/* Touch Signature Canvas Area */}

@@ -61,7 +61,7 @@ test('checkout requires dual signatures and confirms only matching receipt and p
     assert.equal(writes.length, 0);
   }
   const { deps, writes } = harness(working, completed);
-  const result = await commitAttendance('task', 'CHECK_OUT', { ...evidence, customerSignature: photo, technicianSignature: photo, customerName: "PIC Uji", customerFeedback: "[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]" }, deps);
+  const result = await commitAttendance('task', 'CHECK_OUT', { ...evidence, customerSignature: photo, technicianSignature: photo, customerName: "PIC Uji", customerPhone: "+6281234567890", customerFeedback: "[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]" }, deps);
   assert.equal(result.status, 'FLAGGED');
   assert.equal(writes[0].p_evidence.technicianSignature, photo);
 });
@@ -104,4 +104,15 @@ test('checkout without actual PIC name/rating cannot send attendance RPC',async(
  const {deps,writes}=harness(working,completed);
  await assert.rejects(commitAttendance('task','CHECK_OUT',{...evidence,customerSignature:photo,technicianSignature:photo,customerName:' ',customerFeedback:'[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]'},deps),/Nama PIC/);
  assert.equal(writes.length,0);
+});
+
+test('RUN-X checkout requires unambiguous PIC phone before compression or database RPC', async () => {
+  for (const customerPhone of [undefined,'','0812','invalid']) {
+    const {deps,writes}=harness(working,completed);
+    await assert.rejects(commitAttendance('task','CHECK_OUT',{...evidence,customerSignature:photo,technicianSignature:photo,customerName:'PIC QA',customerPhone,customerFeedback:'[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]'},deps),/WhatsApp PIC/);
+    assert.equal(writes.length,0);
+  }
+  const {deps,writes}=harness(working,completed);
+  await commitAttendance('task','CHECK_OUT',{...evidence,customerSignature:photo,technicianSignature:photo,customerName:'PIC QA',customerPhone:'081234567890',customerFeedback:'[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]'},deps);
+  assert.equal(writes[0].p_evidence.customerPhone,'+6281234567890');
 });

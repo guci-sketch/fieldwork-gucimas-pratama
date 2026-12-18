@@ -1,5 +1,5 @@
 import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -27,6 +27,7 @@ import { DocumentationPhoto, WorkReport } from '@/entities/types';
 import { exportReportToPdf } from '@/shared/utils/pdfExport';
 import { formatFileSizeKb } from '@/shared/utils/pdfReportHelpers';
 import { parsePestFindingsFromNotes } from '@/shared/lib/permenkesRecapEngine';
+import { buildCompletionShare } from './completionShare';
 import { AuthedImage } from '../common/AuthedImage';
 import {
   extractColonyFromFindings,
@@ -46,7 +47,7 @@ import {
   resolveReportDisplayLocation,
 } from './workPointLocationUtils';
 
-interface CompletionPdfWaSheetProps {
+export interface CompletionPdfWaSheetProps {
   report: WorkReport;
   companyId?: string | null;
   technicianName?: string;
@@ -58,45 +59,6 @@ interface CompletionPdfWaSheetProps {
   onSyncNow: () => void;
   onViewPhoto: (photo: DocumentationPhoto) => void;
   onBack: () => void;
-}
-
-function normalizeWaPhone(raw?: string | null): string {
-  const digits = String(raw || '').replace(/\D+/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
-  if (digits.startsWith('8')) return `62${digits}`;
-  return digits;
-}
-
-function buildFormalWaMessage(report: WorkReport): string {
-  const isTermite = isTermiteService(report.serviceType);
-  const serviceLabel = isTermite ? 'Pengendalian Rayap (Anti Rayap)' : 'Pengendalian Hama (Pest Control)';
-  const dateStr = new Date(report.checkOutAt || report.createdAt).toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-  const parsed = parsePestFindingsFromNotes(report.treatmentRecord?.technicianNotes || report.notes);
-  const recipient = report.customerName ? `Bapak/Ibu ${report.customerName}` : 'Bapak/Ibu Pengelola Lokasi';
-  const summaryNote = parsed.cleanNotes ? `\nCatatan lapangan: ${parsed.cleanNotes}` : '';
-
-  return [
-    `Yth. ${recipient},`,
-    ``,
-    `Berikut ringkasan laporan kunjungan *PT Guci Emas Pratama* (${formatTaskDisplayCode(report.id)}):`,
-    ``,
-    `• Lokasi: ${report.projectName}`,
-    `• Layanan: ${serviceLabel}`,
-    `• Tanggal: ${dateStr}`,
-    `• Teknisi: ${report.executorName || 'Tim Lapangan'}`,
-    `• Dokumentasi: ${report.photos.length} foto bukti tersimpan${summaryNote}`,
-    ``,
-    `Untuk pertanyaan terkait layanan, silakan balas pesan ini.`,
-    ``,
-    `Terima kasih,`,
-    `*PT Guci Emas Pratama*`,
-  ].join('\n');
 }
 
 function getPhotoCaption(photo: DocumentationPhoto, index: number): string {
@@ -133,6 +95,8 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const [pdfNotice, setPdfNotice] = useState<string | null>(null);
   const [copiedWa, setCopiedWa] = useState(false);
   const { confirmRequest, confirmAction, closeConfirm } = useConfirmAction();
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const isTermite = isTermiteService(report.serviceType);
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
@@ -154,11 +118,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const isSampleReport = isSampleCompleteReport(report.id);
   const displayLocation = useMemo(() => resolveReportDisplayLocation(report), [report]);
 
-  const waText = buildFormalWaMessage(report);
-  const waPhone = normalizeWaPhone(report.customerPhone);
-  const waHref = waPhone
-    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(waText)}`
-    : `https://wa.me/?text=${encodeURIComponent(waText)}`;
+  const share = useMemo(() => buildCompletionShare(report), [report]);
+  const waText = share.message;
+  const waPhone = share.phone;
+  const waHref = share.href;
 
   const workDateLabel = new Date(report.checkOutAt || report.createdAt).toLocaleDateString('id-ID', {
     day: 'numeric',
@@ -187,7 +150,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
       const result = await exportReportToPdf(report, undefined, {
         companyId,
         createdBy: displayTechName,
-        petugasSignature: resolvedTechSig || undefined,
+        isCurrent: () => mounted.current,
       });
       setPdfNotice(`Salinan PDF tersimpan (${formatFileSizeKb(result.sizeBytes)}): ${result.filename}`);
       setTimeout(() => setPdfNotice(null), 5000);
@@ -201,10 +164,12 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const handleCopyWaDraft = async () => {
     try {
       await navigator.clipboard.writeText(waText);
+      setPdfNotice('Ringkasan tersalin ke clipboard perangkat. Tempel di percakapan yang diinginkan.');
       setCopiedWa(true);
       setTimeout(() => setCopiedWa(false), 2500);
     } catch (err) {
-      setPdfNotice(reportFailure('WA_COPY',err,'Teks WhatsApp belum tersalin. Salin manual atau coba lagi.').message);
+      setPdfNotice(reportFailure('WA_COPY',err,'Ringkasan belum tersalin. Salin teks dari pratinjau atau coba kembali.').message);
+      throw err;
     }
   };
 
@@ -390,9 +355,9 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                 </strong>
               </div>
             </div>
-            {report.customerPhone && (
+            {waPhone && (
               <a
-                href={`tel:${report.customerPhone.replace(/\s+/g, '')}`}
+                href={`tel:${waPhone}`}
                 aria-label={`Hubungi ${report.customerName || 'PIC'}`}
                 className="min-h-[38px] px-3 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-primary)] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
               >
@@ -726,38 +691,43 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
           <span>{downloadingPdf ? 'Menyiapkan PDF...' : 'Unduh PDF'}</span>
         </button>
 
+        <p className="text-[11px] leading-relaxed text-[var(--tl-text-variant)] break-words">
+          {waPhone ? `Tujuan WhatsApp: ${share.recipient} · ${waPhone}` : 'Nomor WhatsApp PIC belum tercatat atau tidak valid. WhatsApp tidak dapat dibuka; hubungi Admin. Ringkasan tetap dapat disalin.'}
+        </p>
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            disabled={isOffline}
-            onClick={() =>
+            disabled={isOffline || !waHref}
+            onClick={() => {
+              if (!waHref) return;
               confirmAction({
                 tone: 'primary',
-                title: 'Kirim Ringkasan via WhatsApp?',
-                description: 'WhatsApp akan membuka draf ringkasan untuk perwakilan pelanggan.',
+                title: 'Bagikan Ringkasan via WhatsApp?',
+                description: 'Buka draf untuk nomor PIC berikut. Periksa penerima dan tekan Kirim sendiri di WhatsApp. PDF tidak terlampir otomatis.',
                 details: [
-                  { label: 'Penerima', value: report.customerName || 'Perwakilan Lokasi' },
-                  { label: 'Nomor WhatsApp', value: report.customerPhone || 'Pilih kontak di WhatsApp' },
+                  { label: 'Penerima', value: share.recipient },
+                  { label: 'Nomor WhatsApp', value: waPhone! },
                   { label: 'Nomor Tugas', value: woCode },
                 ],
                 confirmLabel: 'Buka WhatsApp',
+                previewText: waText,
                 confirmHref: waHref,
-              })
-            }
-            className="min-h-[42px] px-3 rounded-xl bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
+              });
+            }}
+            className="min-h-[42px] px-3 rounded-xl bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <MessageCircle size={15} />
-            <span className="truncate">Kirim WhatsApp</span>
+            <span className="truncate">Buka WhatsApp</span>
           </button>
 
           <button
             type="button"
             disabled={isOffline}
-            onClick={handleCopyWaDraft}
+            onClick={() => confirmAction({ tone: 'primary', title: 'Salin Ringkasan', description: 'Teks disalin ke clipboard perangkat, bukan dikirim ke pelanggan. Tempel sendiri di percakapan yang sesuai. Jika penyalinan gagal, salin teks dari pratinjau.', previewText: waText, confirmLabel: 'Salin', onConfirm: handleCopyWaDraft })}
             className="min-h-[42px] px-3 rounded-xl bg-[var(--tl-low)] hover:bg-[var(--tl-container)] text-[var(--tl-text)] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
           >
             {copiedWa ? <Check size={15} className="text-[var(--tl-secondary)]" /> : <Copy size={15} />}
-            <span>{copiedWa ? 'Tersalin' : 'Salin Pesan'}</span>
+            <span>{copiedWa ? 'Tersalin' : 'Salin Ringkasan'}</span>
           </button>
         </div>
       </div>

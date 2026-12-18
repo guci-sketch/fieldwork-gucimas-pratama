@@ -4,7 +4,7 @@ import test from 'node:test';
 
 test('release marker is identical for static artifact, HTML and backend, uncached', () => {
   const release = JSON.parse(readFileSync('public/fieldwork-release.json', 'utf8')).release;
-  assert.equal(release, 'RUN-W-20261218');
+  assert.equal(release, 'RUN-X-20261218');
   assert.ok(readFileSync('index.html', 'utf8').includes('name="fieldwork-release" content="' + release + '"'));
   assert.ok(readFileSync('backend-src/app.ts', 'utf8').includes("release: '" + release + "'"));
   const config = JSON.parse(readFileSync('vercel.json', 'utf8'));

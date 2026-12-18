@@ -14,7 +14,7 @@ const evidence: EvidencePayload = {
   latitude: -6.123, longitude: 106.456, accuracy: 8,
   photoBlob: new Blob(['synthetic photo'], { type: 'image/png' }),
   capturedAt: '2026-12-15T01:00:00.000Z',
-  technicianSignature: png, customerSignature: png, customerName: 'PIC QA',
+  technicianSignature: png, customerSignature: png, customerName: 'PIC QA', customerPhone: '+6281234567890',
   customerFeedback: feedback,
 };
 const working = {
@@ -117,10 +117,10 @@ test('RUN-S stale technician actor between camera capture and RPC cannot submit 
 test('RUN-S signed handoff is scoped, read-only preparation; only matching final camera reaches RPC', async () => {
   const { prepareCheckout, buildCheckoutEvidence } = await import('../../widgets/executor/checkoutFlow');
   const review = {
-    customerName: 'PIC QA', customerPhone: '', customerFeedback: feedback, customerSignature: png,
+    customerName: 'PIC QA', customerPhone: '+6281234567890', customerFeedback: feedback, customerSignature: png,
   };
   const prefill = {
-    customerName: 'PIC QA', customerRole: 'PIC', customerPhone: '', technicianSignature: png,
+    customerName: 'PIC QA', customerRole: 'PIC', customerPhone: '+6281234567890', technicianSignature: png,
     monitoringNotes: 'Catatan teknisi sintetis',
   };
   const identity = 'company-A:technician-A';

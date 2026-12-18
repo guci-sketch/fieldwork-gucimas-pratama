@@ -1,3 +1,4 @@
+import { requirePicPhone } from '../utils/picContact';
 import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
 import { hasValidPicFeedback } from '@/widgets/executor/picReviewIntegrity';
 import type { WorkReport } from '@/entities/types';
@@ -87,6 +88,7 @@ export async function commitAttendance(
     if (!isEvidenceImage(technicianSignature, MAX_SIGNATURE_DATA_URL)) throw new Error('Tanda tangan teknisi yang valid wajib tersedia.');
     if (!evidence.customerName?.trim() || !hasValidPicFeedback(evidence.customerFeedback)) throw new Error('Nama PIC dan penilaian 1–5 bintang wajib diisi setelah tanda tangan.');
   }
+  const customerPhone = action === 'CHECK_OUT' ? requirePicPhone(evidence.customerPhone) : undefined;
   const photoDataUrl = await deps.compress(evidence.photoBlob);
   if (!isEvidenceImage(photoDataUrl)) throw new Error('Foto tidak valid atau terlalu besar.');
   deps.ensureActor();
@@ -96,7 +98,7 @@ export async function commitAttendance(
     latitude: evidence.latitude, longitude: evidence.longitude, accuracy: evidence.accuracy,
     photoDataUrl, photoTag: expectedTag, notes: evidence.notes,
     ...(action === 'CHECK_OUT' ? {
-      customerName: evidence.customerName, customerPhone: evidence.customerPhone,
+      customerName: evidence.customerName, customerPhone,
       customerFeedback: evidence.customerFeedback, customerSignature, technicianSignature,
     } : {}),
   };

@@ -34,7 +34,7 @@ export function createApp() {
   app.get('/api/health', (_req, res) => {
     res.set('Cache-Control', 'no-store');
     const sha = process.env.VERCEL_GIT_COMMIT_SHA;
-    res.json({ ok: true, service: 'fieldwork-api', release: 'RUN-W-20261218',
+    res.json({ ok: true, service: 'fieldwork-api', release: 'RUN-X-20261218',
       ...(sha && /^[a-f0-9]{40}$/i.test(sha) ? { commit: sha } : {}) });
   });
 

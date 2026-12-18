@@ -48,7 +48,7 @@ import { CheckoutHandoffModal } from './CheckoutHandoffModal';
 import { buildCheckoutEvidence, matchesPendingCheckout, prepareCheckout, isCheckoutPrepared, CHECKOUT_STAGE, type CheckoutReviewData, type PendingCheckout } from './checkoutFlow';
 import { ClaimableTasksPanel } from './ClaimableTasksPanel';
 import { TechnicianWorksheet, WorksheetClientPrefill } from './TechnicianWorksheet';
-import { CompletionPdfWaSheet } from './CompletionPdfWaSheet';
+import { CompletionReportScreen } from './CompletionReportScreen';
 import { NotificationsSheet, TechNotificationItem } from './NotificationsSheet';
 import { ConfirmActionModal, useConfirmAction } from './ConfirmActionModal';
 import { TechnicianSpotlightGuide, TECH_GUIDE_STORAGE_KEY } from './TechnicianSpotlightGuide';
@@ -320,7 +320,7 @@ const ExecutorHomeSession: React.FC = () => {
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   // On-demand hydration: hanya unduh payload Base64 foto & tanda tangan saat teknisi membuka 1 laporan spesifik (hemat ~85% Supabase Egress)
   useEffect(() => {
-    if (!selectedReportId || !identity) return;
+    if (!selectedReportId || !identity || page === 'completion') return;
     const target = reports.find(r => r.id === selectedReportId);
     if (!target) return;
     const needsPhotoHydration = target.photos.some(p => p.url.startsWith('/api/photos/'));
@@ -334,7 +334,7 @@ const ExecutorHomeSession: React.FC = () => {
       })
       .catch(err => { if (!cancelled && identityRef.current === identity) reportFailure('TECH_DETAIL_REFRESH',err,'Detail laporan belum dapat dimuat.'); });
     return () => { cancelled = true; };
-  }, [selectedReportId, identity]);
+  }, [selectedReportId, identity, page]);
 
   const [selectedProjectDetailId, setSelectedProjectDetailId] = useState<string | null>(null);
   const [isViewingHistoryDetail, setIsViewingHistoryDetail] = useState(false);
@@ -2307,8 +2307,11 @@ const ExecutorHomeSession: React.FC = () => {
         {/* DETAIL PEKERJAAN TERPADU & PDF / WHATSAPP                         */}
         {/* ================================================================= */}
         {page === 'completion' && activeTaskReport && (
-          <CompletionPdfWaSheet
-            report={activeTaskReport}
+          <CompletionReportScreen
+            key={`${identity}:${activeTaskReport.id}`}
+            reportId={activeTaskReport.id}
+            identity={identity}
+            online={isOnline}
             companyId={user.companyId}
             technicianName={user.name}
             technicianNip={user.nip}

@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (18 Desember 2026, RUN-W v46):** RUN-W candidate standardizes Smart Permission Recovery Alert across technician entry, attendance/progress camera and gallery, worksheet GPS preview, new task pin and customer edit. Admin dashboard GPS optional. Shared handler aborts optional pending reads when dismissed, manual selection or submit; granted recovery retries without reload when supported by browser. RUN-V checkout/private PIC flow preserved. Local lint/build PASS; thesis 310/310; all 446 total, 439 PASS/7 SKIP/0 FAIL. No SQL/RLS/ERP/DIPMS changes. RUN-W staging and physical-device/UAT/security/export/Admin/backup/sign-off pending. GO LIVE HOLD / NO-GO real data.
+**Status keseluruhan (18 Desember 2026, RUN-X v47):** Perbaikan PIC phone wajib, jabatan kustom, full-detail signature/UI-PDF, explicit WhatsApp recipient dan clipboard preview diterapkan pada kandidat lokal RUN-X. Lint/build PASS; thesis 319/319; all 455 total, 448 PASS/7 SKIP/0 FAIL. Staging login teknisi terhambat gate GPS, sehingga alur pascadeploy belum teruji live. RPC guard disiapkan dengan preview/verify/revert; belum dijalankan. RUN-W GPS, privacy RUN-R, VTT OFF, RLS dan source ERP/DIPMS dipertahankan. GO LIVE HOLD / NO-GO real data.
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -752,3 +752,20 @@ Report FIELDWORK_RUN_V_GPS_CHECKOUT_QA_20261218.md. ZIP FIELDWORK_KANDIDAT_RUN_V
 - [ ] W-15 seluruh gate release sebelumnya: tenant/RLS/Storage, Admin retest, backup/restore, ERP compatibility, UAT sign-off.
 
 Report: FIELDWORK_RUN_W_SMART_GPS_QA_20261218.md. Kandidat: FIELDWORK_KANDIDAT_RUN_W_SMART_GPS_20261218.zip. Release HOLD untuk data riil hingga UAT dan sign-off.
+
+
+## RUN-X 20261218 — PIC wajib, tanda tangan dan WhatsApp (v47)
+
+- [x] X-01 Defect baru UAT pemilik: nomor PIC kosong boleh lanjut. FIX LOCAL: validasi worksheet, modal PIC dan checkout, canonical E.164, unit PASS; RPC patch disiapkan.
+- [x] X-02 Defect baru: jabatan terbatas. FIX LOCAL: pilihan Jabatan Lainnya, custom text tervalidasi, persisted melalui private review existing.
+- [x] X-03 Defect baru: UI TTD tidak tersedia ketika PDF dilaporkan tampil. FIX LOCAL: dedicated full detail per identity/report ID, shared UI/PDF, timeout/retry, stale guard. PASS kontrak source, belum render live.
+- [x] X-04 Defect baru: ambigu tujuan WhatsApp. FIX LOCAL: nomor PIC eksplisit, pratinjau, konfirmasi, tanpa fallback picker, legacy invalid disabled. PASS test URL.
+- [x] X-05 Defect baru: ambigu Salin Pesan. FIX LOCAL: Salin Ringkasan, clipboard, notice dan fallback pratinjau. PASS kontrak source.
+- [x] X-06 Staging browser login teknisi, Smart GPS gate terlihat, recovery dicoba tetap denied. BLOCKED sebelum worksheet; tidak spoof atau mutasi.
+- [x] X-07 npm run lint & build exit 0; thesis 319 PASS; all 448 PASS/7 SKIP/0 FAIL (455 total).
+- [x] X-08 Patch RPC nomor mandatory offline reconstruction, RUN-R hash cocok, target f08d03cc5bb644f618975f54b6721391, preview rollback dan revert exact. Bukan eksekusi DB.
+- [ ] X-09 SQL PREVIEW → APPLY → VERIFY pada database benar; direct RPC negative/positive/replay, privacy/RLS tetap.
+- [ ] X-10 Deploy kandidat, cek marker, uji nomor invalid/valid, jabatan custom, PIC privacy, signature immediate/refresh/archive/PDF, clipboard, nomor uji WhatsApp dan legacy tanpa nomor.
+- [ ] X-11 GPS fisik, perangkat Android/iOS, Admin/security/backup dan sign-off. Semua release gate sebelumnya yang belum tertutup tetap pending.
+
+Laporan: FIELDWORK_RUN_X_PIC_SIGNATURE_WHATSAPP_QA_20261218.md. Tidak mengubah data lama, source ERP/DIPMS atau RLS; shared RPC enforcement dapat memblokir checkout ERP lama tanpa nomor kanonik. Status GO LIVE HOLD.

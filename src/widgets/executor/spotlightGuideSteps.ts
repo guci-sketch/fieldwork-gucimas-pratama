@@ -249,9 +249,9 @@ export const COMPLETION_GUIDE_STEPS: SpotlightStep[] = [
     page: 'completion',
     sectionLabel: 'Ringkasan Laporan',
     target: 'summary-actions',
-    title: 'Simpan PDF & Kirim WhatsApp',
+    title: 'Unduh PDF & Bagikan Ringkasan',
     description:
-      'Unduh laporan PDF atau bagikan ringkasannya melalui WhatsApp.',
+      'Unduh PDF, buka draf WhatsApp ke nomor PIC, atau salin ringkasan.',
   },
 ];
 

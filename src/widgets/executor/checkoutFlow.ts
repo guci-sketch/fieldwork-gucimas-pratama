@@ -1,3 +1,4 @@
+import { requirePicPhone } from '@/shared/utils/picContact';
 import { isEvidenceImage, MAX_SIGNATURE_DATA_URL } from '@/shared/api/attendanceCommit';
 import type { EvidencePayload } from '@/shared/api/workReports';
 import { hasValidPicFeedback } from './picReviewIntegrity';
@@ -29,7 +30,7 @@ export function prepareCheckout(pending: PendingCheckout): PendingCheckout {
   return {
     identity, reportId,
     prefill: { ...prefill },
-    review: { ...review },
+    review: { ...review, customerPhone: requirePicPhone(review.customerPhone) },
   };
 }
 
@@ -51,7 +52,7 @@ export function buildCheckoutEvidence(
   }
   const { prefill, review } = pending;
   return {
-    ...evidence, ...review,
+    ...evidence, ...review, customerPhone: requirePicPhone(review.customerPhone),
     technicianSignature: prefill.technicianSignature,
     ...(prefill.monitoringNotes ? { notes: prefill.monitoringNotes } : {}),
   };

@@ -1,4 +1,6 @@
-import { readFreshDeviceLocation, gpsFailureKind, gpsHelp } from '@/shared/utils/deviceGps';
+import { normalizePicPhone, PIC_PHONE_ERROR, validPicRole, PIC_ROLE_ERROR, requirePicPhone } from '@/shared/utils/picContact';
+import { useGpsRequest } from '@/shared/hooks/useGpsRequest';
+import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
 import { WorksheetCheckoutActions } from './WorksheetCheckoutActions';
 import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -383,6 +385,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
     return buildDefaultDraft(report);
   });
 
+  const [customPicRole, setCustomPicRole] = useState(() => !CLIENT_ROLES.includes(draft.clientRole));
   const [newSpeciesInput, setNewSpeciesInput] = useState('');
   const [newPestInput, setNewPestInput] = useState('');
   const [newMethodInput, setNewMethodInput] = useState('');
@@ -396,11 +399,6 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
     dictationActiveRef.current = active;
     setDictationActive(active);
   }, []);
-  const [isCapturingLocation, setIsCapturingLocation] = useState(false);
-  const previewGpsRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => previewGpsRequest.current?.abort(), []);
-  useEffect(() => { if (checkoutPrepared) { previewGpsRequest.current?.abort(); setIsCapturingLocation(false); } }, [checkoutPrepared]);
-  const [locationError, setLocationError] = useState<string | null>(null);
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
   const [draftSaved, setDraftSaved] = useState(false);
   const mounted = useRef(true);
@@ -588,6 +586,8 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
       setValidationMsg(OFFLINE_TREATMENT_ERROR);
       return;
     }
+    if (!validPicRole(draft.clientRole)) { setValidationMsg(PIC_ROLE_ERROR); return; }
+    if (!normalizePicPhone(draft.clientPhone)) { setValidationMsg(PIC_PHONE_ERROR); return; }
     proceedLock.current = true;
     setIsSaving(true);
     try {
@@ -596,8 +596,8 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
       if (!sessionCurrent()) return;
       onProceedToClientSign({
         customerName: draft.clientName.trim(),
-        customerRole: draft.clientRole.trim() || 'PIC Utama',
-        customerPhone: draft.clientPhone.trim(),
+        customerRole: draft.clientRole.trim(),
+        customerPhone: requirePicPhone(draft.clientPhone),
         technicianSignature: draft.technicianSignature,
         monitoringNotes: submission.monitoringNotes,
       });
@@ -612,32 +612,22 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
     }
   };
 
-  const handleSaveCurrentLocation = () => {
+  const previewGps = useGpsRequest('GPS_PREVIEW', pos => {
     if (!sessionCurrent() || checkoutPrepared) return;
-    setLocationError(null);
-    previewGpsRequest.current?.abort();
-    const controller = new AbortController(); previewGpsRequest.current = controller;
-    setIsCapturingLocation(true);
-    void readFreshDeviceLocation({ signal: controller.signal }).then(pos => {
-      if (!sessionCurrent() || controller.signal.aborted) return;
-      updateDraft('workPointLocation', {
-        latitude: pos.coords.latitude, longitude: pos.coords.longitude,
-        accuracy: Math.round(pos.coords.accuracy), capturedAt: new Date(pos.timestamp).toISOString(),
-        source: 'MANUAL_GPS',
-      });
-    }).catch(err => {
-      if (!sessionCurrent() || controller.signal.aborted) return;
-      const kind = gpsFailureKind(err);
-      setLocationError(reportFailure('GPS_PREVIEW_'+kind,err,gpsHelp(kind)).message);
-    }).finally(() => {
-      if (sessionCurrent() && previewGpsRequest.current === controller) {
-        previewGpsRequest.current = null; setIsCapturingLocation(false);
-      }
+    updateDraft('workPointLocation', {
+      latitude: pos.coords.latitude, longitude: pos.coords.longitude,
+      accuracy: Math.round(pos.coords.accuracy), capturedAt: new Date(pos.timestamp).toISOString(),
+      source: 'MANUAL_GPS',
     });
+  });
+  useEffect(() => { if (checkoutPrepared) previewGps.cancel(); }, [checkoutPrepared, previewGps.cancel]);
+  const handleSaveCurrentLocation = () => {
+    if (sessionCurrent() && !checkoutPrepared) previewGps.request();
   };
 
   const handleProceed = () => {
     if (!sessionCurrent() || proceedLock.current || checkoutPrepared) return;
+    previewGps.cancel();
     if (dictationActiveRef.current) {
       setValidationMsg('Lepas tombol bicara dan tunggu hingga dikte selesai.');
       return;
@@ -663,6 +653,10 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
       return;
     }
 
+    if (!validPicRole(draft.clientRole)) { setValidationMsg(PIC_ROLE_ERROR); document.getElementById('worksheet-pic-role-custom')?.focus(); return; }
+    const phone = normalizePicPhone(draft.clientPhone);
+    if (!phone) { setValidationMsg(PIC_PHONE_ERROR); document.getElementById('worksheet-pic-phone')?.focus(); return; }
+
     confirmAction({
       tone: 'primary',
       title: 'Simpan dan lanjutkan?',
@@ -672,7 +666,8 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
         { label: 'Layanan', value: isTermite ? 'Anti Rayap' : 'Pest Control' },
         { label: 'Pekerjaan', value: draft.operationMode === 'MONITORING' ? 'Monitoring saja' : `${allMethods.length} tindakan` },
         { label: 'Area Tindakan', value: `${draft.selectedAreas.length} area` },
-        { label: 'Penerima / PIC', value: `${draft.clientName.trim()} (${draft.clientRole.trim() || 'PIC Utama'})` },
+        { label: 'Penerima / PIC', value: `${draft.clientName.trim()} (${draft.clientRole.trim()})` },
+        { label: 'Nomor WhatsApp PIC', value: phone },
       ],
       confirmLabel: 'Simpan dan Lanjut',
       cancelLabel: 'Periksa Kembali',
@@ -934,34 +929,15 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
             )}
 
             <p className="text-[10.5px] text-[var(--tl-text-variant)]">Pratinjau ini tidak mengubah pin proyek atau bukti check-in/check-out di server.</p>
-            {locationError && (
-              <p
-                role="alert"
-                className="text-[11px] font-medium text-[var(--tl-on-error-container)] bg-[var(--tl-error-container)] rounded-lg px-2.5 py-1.5"
-              >
-                {locationError}
-              </p>
+            {previewGps.status !== 'idle' ? (
+              <GpsPermissionRecoveryAlert status={previewGps.status} onRetry={handleSaveCurrentLocation}
+                onCancel={previewGps.cancel} cancelLabel="Tutup" />
+            ) : (
+              <button type="button" data-testid="save-current-location-btn" onClick={handleSaveCurrentLocation} disabled={!isOnline}
+                className="w-full min-h-[40px] px-3 rounded-xl bg-[var(--tl-card)] hover:bg-[var(--tl-container)] text-[var(--tl-primary)] border border-[var(--tl-primary)]/15 text-[12px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                <LocateFixed size={14} /><span>Baca GPS untuk Pratinjau</span>
+              </button>
             )}
-
-            <button
-              type="button"
-              data-testid="save-current-location-btn"
-              onClick={handleSaveCurrentLocation}
-              disabled={isCapturingLocation || !isOnline}
-              className="w-full min-h-[40px] px-3 rounded-xl bg-[var(--tl-card)] hover:bg-[var(--tl-container)] text-[var(--tl-primary)] border border-[var(--tl-primary)]/15 text-[12px] font-semibold inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.99] disabled:opacity-60 cursor-pointer"
-            >
-              {isCapturingLocation ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" />
-                  <span>Mengambil Koordinat GPS...</span>
-                </>
-              ) : (
-                <>
-                  <LocateFixed size={14} />
-                  <span>Baca GPS untuk Pratinjau</span>
-                </>
-              )}
-            </button>
           </div>
         </section>
 
@@ -1960,16 +1936,16 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
 
               <div>
                 <label className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mb-1">
-                  Jabatan / Peran
+                  Jabatan / Peran *
                 </label>
                 <div className="grid grid-cols-2 gap-2 mb-2" role="group" aria-label="Jabatan perwakilan pelanggan">
                   {CLIENT_ROLES.map(role => (
                     <button
                       key={role}
                       type="button"
-                      onClick={() => updateDraft('clientRole', role)} aria-pressed={draft.clientRole === role}
+                      onClick={() => { setCustomPicRole(false); updateDraft('clientRole', role); }} aria-pressed={!customPicRole && draft.clientRole === role}
                       className={`min-h-11 px-2.5 py-2 rounded-xl text-[11px] font-semibold cursor-pointer ${
-                        draft.clientRole === role
+                        !customPicRole && draft.clientRole === role
                           ? 'bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)]'
                           : 'bg-[var(--tl-card)] text-[var(--tl-text-variant)]'
                       }`}
@@ -1977,23 +1953,33 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                       {role}
                     </button>
                   ))}
+                  <button type="button" aria-pressed={customPicRole}
+                    onClick={() => { if (!customPicRole) updateDraft('clientRole', ''); setCustomPicRole(true); }}
+                    className={`col-span-2 min-h-11 px-3 rounded-xl text-xs font-semibold ${customPicRole ? 'bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)]' : 'bg-[var(--tl-card)] text-[var(--tl-text-variant)]'}`}>
+                    Jabatan Lainnya
+                  </button>
                 </div>
+                {customPicRole && <input id="worksheet-pic-role-custom" aria-label="Jabatan lainnya" aria-required="true"
+                  type="text" maxLength={150} value={draft.clientRole} onChange={e => updateDraft('clientRole', e.target.value)}
+                  placeholder="Tulis jabatan PIC"
+                  className="w-full min-w-0 h-11 px-3 rounded-xl bg-[var(--tl-card)] text-base sm:text-sm text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]" />}
               </div>
 
               <div>
                 <label htmlFor="worksheet-pic-phone" className="block text-[11px] font-semibold text-[var(--tl-text-variant)] mb-1">
-                  Nomor WhatsApp (opsional)
+                  Nomor WhatsApp PIC *
                 </label>
                 <input
                   id="worksheet-pic-phone"
-                  type="tel"
+                  type="tel" inputMode="tel" autoComplete="tel" aria-required="true" maxLength={40}
                   value={draft.clientPhone}
                   onChange={e => updateDraft('clientPhone', e.target.value)}
-                  placeholder="cth: 081234567890"
+                  placeholder="cth: 081234567890" aria-describedby="worksheet-pic-phone-hint"
                   className="w-full min-w-0 h-11 px-3 rounded-xl bg-[var(--tl-card)] text-base sm:text-sm font-mono text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
                 />
               </div>
 
+              <p id="worksheet-pic-phone-hint" className="text-[11px] text-[var(--tl-text-variant)]">Nomor ini digunakan untuk membagikan ringkasan laporan kepada PIC.</p>
               <p className="text-[11px] text-[var(--tl-text-variant)] leading-relaxed">
                 Serahkan perangkat kepada perwakilan pelanggan untuk tanda tangan.
               </p>
