@@ -1,18 +1,13 @@
 import { useState } from 'react';
 import type { WorkReport } from '@/entities/types';
+import { signatureImageSource } from '@/shared/utils/storedSignatureImage';
+export { signatureImageSource } from '@/shared/utils/storedSignatureImage';
 
 type SignatureReport = Pick<WorkReport,
   'id' | 'status' | 'checkOutAt' | 'executorName' | 'customerName' |
   'technicianSignature' | 'customerSignature' | 'technicianSignedAt'>;
 
 const closedStatuses = new Set<WorkReport['status']>(['COMPLETED', 'FLAGGED', 'REVIEWED']);
-
-/** Stored image data only. Historical SVG image data is supported; external URLs are not fetched. */
-export function signatureImageSource(value?: string | null): string | null {
-  const source = value?.trim();
-  if (!source || !/^data:image\/(?:png|jpeg|webp|svg\+xml)(?:;[^,\r\n]*)?,.+$/i.test(source)) return null;
-  return source;
-}
 
 export function signatureDateWib(value?: string | null): string | null {
   if (!value) return null;
@@ -34,12 +29,12 @@ function SignatureCard({ title, alt, value, name, timestamp, timestampLabel }:
   return (
     <div className="min-w-0 flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
       <h5 className="text-xs font-semibold text-[var(--text-secondary)]">{title}</h5>
-      <div className="h-28 sm:h-32 flex items-center justify-center bg-white border border-[var(--border-subtle)] rounded-lg p-2 overflow-hidden">
+      <div className="h-28 sm:h-32 flex items-center justify-center signature-evidence-surface border border-[var(--border-subtle)] rounded-lg p-2 overflow-hidden">
         {source && !failed ? (
           <img src={source} alt={alt} onError={() => setFailedSource(source)}
             className="max-h-full max-w-full object-contain" />
         ) : (
-          <span className="text-xs text-slate-600 text-center">
+          <span className="text-xs text-center">
             {value?.trim() ? 'Tanda tangan belum dapat ditampilkan' : 'Tanda tangan belum tersedia'}
           </span>
         )}

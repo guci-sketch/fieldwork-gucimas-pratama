@@ -1066,3 +1066,10 @@ details > summary::-webkit-details-marker {
   contain-intrinsic-size: auto 150px;
 }
 
+
+/* Ink on stored signatures must be visible on white paper in either application theme. */
+.signature-evidence-surface {
+  background-color: #fff;
+  color: #475569;
+  color-scheme: light;
+}

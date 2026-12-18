@@ -7,6 +7,7 @@ import { generateMonthlyRecapPDF, type MonthlyRecapReportData } from '@/shared/l
 import { fetchPhotoDataUrl, rasterizeImageUrlToDataUrl } from '@/shared/utils/photoData';
 import { resolveDocumentConfig, reportOptionsFromTemplates } from '@/shared/api/documentConfig';
 import { GUCI_LETTERHEAD } from '@/shared/lib/quotationLetterPdf';
+import { prepareSignatureForPdf } from '@/shared/utils/pdfSignature';
 import { guciTemplates } from '@/shared/lib/documentPresets';
 import {
   buildPdfPhotoCaption,
@@ -52,12 +53,6 @@ async function resolveConfigOfflineSafe(companyId?: string | null) {
   }
 }
 
-async function prepareSignatureForPdf(raw?: string | null): Promise<string | undefined> {
-  if (!raw) return undefined;
-  if (!needsRasterizationForPdf(raw)) return raw;
-  return (await rasterizeImageUrlToDataUrl(raw, 'image/png', 640)) ?? undefined;
-}
-
 /**
  * Unduh PDF Laporan Kunjungan secara langsung ke perangkat (bekerja penuh secara offline).
  * Otomatis membedakan format & nama file antara:
@@ -94,18 +89,16 @@ export async function exportReportToPdf(
   // Prepare both technician and customer signatures (rasterizing SVG data URLs so jsPDF embeds them)
   const rawTechSig = report.technicianSignature || undefined;
   const [petugasSignature, customerSignature, cfg] = await Promise.all([
-    prepareSignatureForPdf(rawTechSig),
-    prepareSignatureForPdf(report.customerSignature),
+    prepareSignatureForPdf(rawTechSig, rasterizeImageUrlToDataUrl),
+    prepareSignatureForPdf(report.customerSignature, rasterizeImageUrlToDataUrl),
     resolveConfigOfflineSafe(opts.companyId),
   ]);
 
   if (photos.some((p,i) => !p.dataUrl && !sorted[i].purgedAt)) throw new Error('Foto bukti belum dapat dibaca lengkap.');
-  if ((rawTechSig && !petugasSignature) || (report.customerSignature && !customerSignature)) throw new Error('Tanda tangan tersimpan belum dapat dibaca.');
   const ro = reportOptionsFromTemplates(cfg.templates);
   const data = visitReportFromWorkReport(report, {
     letterhead: opts.letterhead ?? cfg.letterhead,
     judul: ro.judul,
-    jenisPekerjaan: ro.jenisPekerjaan,
     tampilkanFooter: ro.tampilkanFooter,
     createdBy: opts.createdBy ?? report.executorName ?? '-',
     photos,

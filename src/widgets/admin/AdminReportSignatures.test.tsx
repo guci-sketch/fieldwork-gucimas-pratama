@@ -55,10 +55,10 @@ test('Unsigned ready report does not display an unnecessary signature section', 
 
 test('Only image-data sources are accepted; malformed or remote content is not loaded', () => {
   for (const source of [null, undefined, '', 'data:image/png;base64,', 'https://example.test/signature.png',
-    'javascript:alert(1)', 'data:text/html,<h1>unsafe</h1>']) {
+    'javascript:alert(1)', 'data:text/html,<h1>unsafe</h1>', 'data:image/jpeg;base64,AAAA', 'data:image/webp;base64,AAAA']) {
     assert.equal(signatureImageSource(source), null);
   }
-  for (const source of [tech, client, 'data:image/jpeg;base64,AAAA', 'data:image/webp;base64,AAAA']) {
+  for (const source of [tech, client]) {
     assert.equal(signatureImageSource(source), source);
   }
   const html = render({ technicianSignature: 'https://example.test/signature.png' });
@@ -90,4 +90,13 @@ test('Admin detail and PDF share the scoped full report, including both signatur
   assert.match(pdf, /customerSignature/);
   assert.match(view, /onError=\{\(\) => setFailedSource\(source\)\}/);
   assert.doesNotMatch(view, /customerFeedback|localStorage|sessionStorage|supabase|console\./);
+});
+
+
+test('Both Admin signatures and missing-image messages use a white paper surface isolated from dark utility overrides', () => {
+  const html = render({ customerSignature: null });
+  const css = readFileSync('src/app/index.css', 'utf8');
+  assert.equal((html.match(/signature-evidence-surface/g) || []).length, 2);
+  assert.doesNotMatch(html, /\bbg-white\b|text-slate-600/);
+  assert.match(css, /\.signature-evidence-surface\s*\{[^}]*background-color:\s*#fff;[^}]*color:\s*#475569;[^}]*color-scheme:\s*light;/);
 });

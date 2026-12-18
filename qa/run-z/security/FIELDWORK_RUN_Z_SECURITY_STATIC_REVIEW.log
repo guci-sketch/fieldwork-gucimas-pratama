@@ -1,0 +1,8 @@
+FILE FIELDWORK_RUN_Z_SECURITY_COUNTS_READONLY.sql bytes=22379 sha256=9aef97fcd3c7d5fbde875f3deb5160e77787fe595a5c5e37bef84d1e7cb39dfa
+PASS lexical transaction structure, parentheses, timeouts, no mutation statement starts
+PASS 34 unique fixed SELECT/CTE templates, valid JSON requirements, all relation refs listed in guards; no template DML/DDL
+FILE FIELDWORK_RUN_Z_SECURITY_METADATA_READONLY.sql bytes=16682 sha256=7b036357ead8b024ed12d3a40b02cb4c743acc8b6a27cc3ccee23d04e46a8c64
+PASS lexical transaction structure, parentheses, timeouts, no mutation statement starts
+PASS 12 local source hashes reconstructed; 2 prior owner target hashes copied from historical verify contracts
+PASS raw function/trigger/policy definitions not emitted (metadata uses digests/flags only)
+LIMIT: lexical/static only; no PostgreSQL parser, database execution, XML test, fixture test, network or role runtime performed.

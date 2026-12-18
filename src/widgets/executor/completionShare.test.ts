@@ -40,7 +40,9 @@ test('completion screen reads full server detail independently of periodic list 
  assert.match(screen,/fetchWorkReport\(reportId\)/);
  assert.match(screen,/if \(active\) setResult/);
  assert.match(screen,/if \(online && current\?\.report\) return <CompletionPdfWaSheet/);
- assert.match(sheet,/src=\{resolvedTechSig\}/); assert.match(sheet,/src=\{report.customerSignature\}/);
+ assert.match(sheet,/src=\{resolvedTechSig\}/); assert.match(sheet,/src=\{resolvedCustomerSig\}/);
+ assert.match(sheet,/signatureImageSource\(report.technicianSignature\)/); assert.match(sheet,/signatureImageSource\(report.customerSignature\)/);
+ assert.match(sheet,/signature-evidence-surface/); assert.match(sheet,/buildPdfWorkTimes\(report\)/); assert.match(sheet,/onError=\{\(\) => setFailedTechSig\(resolvedTechSig\)\}/); assert.match(sheet,/onError=\{\(\) => setFailedCustomerSig\(resolvedCustomerSig\)\}/);
  assert.match(sheet,/disabled=\{isOffline \|\| !waHref\}/);
  assert.match(sheet,/navigator.clipboard.writeText\(waText\)/);
 });

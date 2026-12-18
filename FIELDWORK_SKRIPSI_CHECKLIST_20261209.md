@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (18 Desember 2026, RUN-Y v52):** defect detail Admin hanya menampilkan tanda tangan pelanggan sudah diperbaiki pada kandidat lokal RUN-Y. Dua tanda tangan berasal dari detail terotorisasi yang sama dengan PDF; placeholder legacy dan waktu WIB. Lint/build PASS; thesis 327/327; all 463 total, 456 PASS/7 SKIP/0 FAIL. RUN-X staging Admin read-only QA laporan/penilaian/TTD pelanggan/6 foto/PDF/ZIP/KPI/filter PASS; RUN-Y staging belum deploy/retest. SQL RUN-X V2 VERIFY dari pemilik PASS metadata; tidak perlu SQL baru atau menjalankan ulang. RUN-W GPS, privacy RUN-R, VTT OFF, RLS dan source ERP/DIPMS dipertahankan. GPS fisik, isi PDF, WhatsApp, negative RLS runtime, backup/sign-off masih pending. GO LIVE HOLD / NO-GO real data.
+**Status keseluruhan (18 Desember 2026, RUN-Z kandidat lokal v55):** enam defect Y-B01–06 diperbaiki pada source; hardening signature dan dialog/arsip terintegrasi; lint/build exit 0, thesis 346 PASS, all 475 PASS/7 SKIP/0 FAIL (482 total). PDF sintetis render 2 halaman diperiksa, ZIP format asli diuji. RUN-Y staging historis 32 PASS / 6 FAIL / 1 BLOCKED; semua retest RUN-Z live NOT RUN. SQL diagnostik read-only disiapkan (bukan patch; belum dijalankan). RLS/auth/privasi runtime, GPS fisik, backup/restore, ERP shared compatibility dan sign-off pending. GO LIVE HOLD / NO-GO data riil.
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -820,3 +820,53 @@ Laporan: FIELDWORK_RUN_X_PIC_SIGNATURE_WHATSAPP_QA_20261218.md. Tidak mengubah d
 - [ ] Y-REG-02 UAT teknisi GPS fisik, mandatory PIC/custom role, privacy, final checkout, immediate/refresh/archive signature, clipboard/WhatsApp tujuan uji; negative tenant/RLS runtime, backup dan sign-off. GO LIVE HOLD.
 
 Laporan: FIELDWORK_RUN_Y_ADMIN_DUAL_SIGNATURE_QA_20261218.md. Kandidat staging, bukan release produksi.
+
+### RUN-Y staging blackbox — 18 Desember 2026 (v53)
+
+- [x] Y-DEP-01 marker JSON fresh, meta HTML, health API RUN-Y-20261218; health ok, commit teramati 61bba777b43ecce36e25c8bd49042f73ffe7c824. Identitas target Supabase belum verified independently.
+- [x] Y-ADM-03a defect X-ADM-08 CLOSED fixture QA_RUN_L_20261214_SELF_CLAIM: teknisi 820x444, pelanggan 649x352, src berbeda dan loaded; enam foto loaded. A→B READY tanpa gambar→A dua gambar kembali. Admin positive PIC review; assignment selesai disabled.
+- [x] Y-ADM-03b PDF aktual 2 halaman: dua tanda tangan visual page1, enam foto page2. ZIP CRC valid, 6 WebP + manifest; CSV dan XLSX 1 data row/12 kolom, fixture benar. PDF tidak memuat marker penilaian privat pada fixture. 31 PASS / 6 FAIL dari 37 skenario blackbox Admin/akses.
+- [x] Y-ADM-04 KPI/filter status/7 hari/layanan/search positive and negative, map last GPS/no point/empty route, pelanggan/garansi 1 aktif/126 hari, form tindak lanjut Batal, Tim & Akun dua role UI, pengaturan, logout/redirect login. Tidak ada mutasi data operasional.
+- [x] Y-REG-03 Codi independent fresh package tests: targeted 9 PASS, thesis 327 PASS, all 456 PASS/7 SKIP/0 FAIL, lint/build exit 0; migration tree identical RUN-X. Suite overlap.
+- [ ] Y-B01 (P1) PDF monitoring-only tetapi header Treatment, FIX/RETEST.
+- [ ] Y-B02 (P2) PDF nama panjang keluar kotak signature, FIX/RETEST.
+- [ ] Y-B03 (P1) PDF tanggal multi-hari tidak jelas (15–18 Des), FIX/RETEST.
+- [ ] Y-B04 (P2) dark signature background tidak putih (global CSS override), FIX/RETEST.
+- [ ] Y-B05 (P2) dialog detail tidak menutup dengan Escape; focus/photo viewer audit source-only, FIX/RETEST.
+- [ ] Y-B06 (P2) preview ZIP .jpg namun 6 WebP valid dalam arsip; copy/extension perlu sinkron.
+- [ ] Y-ADM-03c device mobile/landscape/legacy terminal absent/corrupt; visual kontras dan accessibility lengkap belum teruji.
+- [ ] Y-T01 login teknisi via form aman; tidak ada shortcut demo pada login. GPS/worksheet/check-in/out, PIC, arsip, PDF, gallery dan WhatsApp/clipboard masih NOT RUN di RUN-Y.
+- [ ] Y-S01 audit legacy RPC invite/trigger live/ACL dan negative auth; Kei source/metadata P0 risk, tidak ada eksploitasi diuji.
+- [ ] Y-S02 RLS/Storage runtime role matrix dua tenant owner/team/nonmember/inactive/anon/expired, idempotency/replay privasi. RUN-X V2 metadata PASS tidak membuktikan runtime; ERP compatibility shared DB belum dibuktikan. Potensi PDF remote signature URL source-only perlu allowlist audit.
+- [ ] Y-G01 backup DB+Storage / restore drill, target project/flags, credential rotation, sign-off. GO LIVE HOLD.
+
+Laporan: FIELDWORK_RUN_Y_STAGING_BLACKBOX_QA_20261218.md. RUN-Y tidak memerlukan SQL baru; tidak ada perubahan source atau DB pada retest ini.
+
+### RUN-Y staging — Teknisi GPS gate retest (v54)
+
+- [x] Y-L38 / Y-T01a secure login setelah logout Admin berhasil mencapai / dengan modal GPS gate khusus teknisi, meta RUN-Y-20261218, tidak ada kontrol dashboard Admin; PASS gating dan panduan izin GPS pada sesi tanpa izin. Identitas nama teknisi belum ditampilkan karena gate.
+- [ ] Y-L39 / Y-T01b Sambungkan Kembali tetap denied pada cloud browser; BLOCKED recovery, bukan bukti code defect recovery. Tidak melakukan spoof atau override izin.
+- [ ] Y-T02/03/04 UAT GPS fisik, check-in/out + radius/provisional, worksheet, PIC mandatory/custom role, dual sign/hidden feedback, camera/gallery, hasil/arsip, PDF, WhatsApp/clipboard — belum dijalankan karena gate.
+- [x] Total live blackbox 39 skenario: 32 PASS, 6 FAIL, 1 BLOCKED. Tes lokal independen tidak dijumlahkan.
+- [ ] Enam defect Y-B01–06, security/runtime RLS dan legacy auth, backup/restore, ERP shared impact dan sign-off masih open; NO-GO data riil.
+
+### RUN-Z — Integrated defect fix (18 Desember 2026, v55)
+
+- [x] Z-PM01 PRD/Blueprint/WBS dan matriks tes dipetakan ke Y-B01–06 dan release gate; baseline RUN-Y hash diverifikasi.
+- [x] Z-F01 Y-B01 PDF label kerja bersumber dari evidence monitoring/treatment; legacy unknown jujur. Unit & synthetic PDF PASS lokal, staging belum.
+- [x] Z-F02 Y-B02 layout tanda tangan PDF tinggi dinamis, nama panjang wrap, kedua image bersama saat page break. Unit & visual synthetic PASS lokal, staging belum.
+- [x] Z-F03 Y-B03 jadwal vs check-in/out WIB jelas, termasuk lintas hari; invalid/missing tidak direkayasa. Tested lokal.
+- [x] Z-F04 Y-B04 signature surface putih scoped, Admin dan teknisi share filter gambar; SSR/CSS contract PASS lokal; dark mode visual browser belum.
+- [x] Z-F05 Y-B05 managed Radix detail/project/archive/photo, Escape order, focus restore/containment, tindakan in-flight dilindungi. Unit/source PASS lokal; browser keyboard/modal belum.
+- [x] Z-F06 Y-B06 preview base name tanpa ekstensi spekulatif; ZIP mendeteksi JPEG/PNG/WebP/GIF, raw bytes dan manifest akurat; unsupported fail closed. Synthetic ZIP tests PASS lokal.
+- [x] Z-F07 sumber signature hanya encoded image lokal valid, passive legacy SVG terbatas; URL eksternal ditolak, error jujur tanpa signature fiktif. Local tests PASS. Tidak mengubah data historis.
+- [x] Z-REG01 lint/build exit 0; thesis 346 PASS, all 482 total 475 PASS 7 SKIP 0 FAIL. Test suite overlap; build 3 warning baseline. PDF visual synthetic 2 page; no DB/browser write.
+- [x] Z-SEC01 dua SQL diagnostik metadata/aggregate read-only dan handoff keamanan dibuat, belum dieksekusi; tidak ada APPLY/migration/grant baru. Existing Supabase migration tree dan ERP/DIPMS source tidak diubah.
+- [ ] Z-DEP01 deploy ZIP RUN-Z, cek marker JSON/HTML/API RUN-Z-20261218 pada staging, verifikasi target Supabase.
+- [ ] Z-LIVE01 retest enam defect Y-B01–06 pada fixture live; seluruhnya FIXED LOCAL / RETEST REQUIRED, bukan CLOSED live.
+- [ ] Z-LIVE02 real device GPS grant/revoke/recovery, check-in/out inside/outside, provisional, network retry; worksheet, VTT OFF, valid PIC/custom jabatan, dua signature, private rating, final photo, archive, PDF/WA/clipboard pada penerima uji.
+- [ ] Z-LIVE03 Admin KPI/filter tanggal, garansi, self-claim & tim, import, review, akun, ekspor CSV/XLSX/ZIP; mobile/landscape/dark/keyboard, legacy dan gambar gagal.
+- [ ] Z-S01 review hasil SQL benar, audit legacy auth incl invite/RPC/trigger, dua tenant RLS/REST/RPC/Storage, active/inactive/nonmember, expired/anon; private rating runtime / replay.
+- [ ] Z-G01 backup DB+Storage, isolated restore, ERP compatible sign-off, credential rotation, config and rollback; owner acceptance. GO LIVE HOLD sampai mandatory gates pass.
+
+Referensi: FIELDWORK_RUN_Z_PRD_20261218.md, FIELDWORK_RUN_Z_BLUEPRINT_20261218.md, FIELDWORK_RUN_Z_TEST_CHECKLIST_20261218.md, FIELDWORK_RUN_Z_IMPLEMENTATION_QA_20261218.md.

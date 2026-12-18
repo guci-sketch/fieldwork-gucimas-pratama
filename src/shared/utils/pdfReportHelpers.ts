@@ -1,6 +1,8 @@
 import type { DocumentationPhoto, WorkReport } from '@/entities/types';
 import { resolveReportCategoryMode } from '@/shared/lib/permenkesRecapEngine';
 
+import { DOC_TIMEZONE } from '@/shared/lib/quotationConfig';
+
 const SAFE_FILENAME_CHARS = /[^\p{L}\p{N}]+/gu;
 
 export function sanitizePdfSegment(raw: string): string {
@@ -28,13 +30,60 @@ export function buildReportPdfFilename(
   const clientSegment = sanitizePdfSegment(report.clientName || report.projectName || 'Klien').slice(0, 42);
   const woTag = formatShortWoTag(report.id);
 
-  const rawDate = report.checkOutAt || report.checkInAt || report.createdAt;
-  const parsed = rawDate ? new Date(rawDate) : new Date();
-  const dateSegment = Number.isNaN(parsed.getTime())
-    ? new Date().toISOString().slice(0, 10)
-    : new Date(parsed.getTime() + 7*3600000).toISOString().slice(0, 10);
+  const actualDate = parseRecordedInstant(report.checkOutAt) ?? parseRecordedInstant(report.checkInAt);
+  const dateSegment = actualDate ? formatWibCalendarDate(actualDate).split('-').reverse().join('-') : 'Tanggal_Belum_Tercatat';
 
   return `${prefix}_${clientSegment}_${woTag}_${dateSegment}.pdf`;
+}
+
+/** Attendance timestamps are recorded instants, not local/no-zone dates or document creation time. */
+export function parseRecordedInstant(raw?: string | null): Date | null {
+  if (!raw) return null;
+  const iso = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/i);
+  if (!iso || !formatScheduledDate(iso[1])) return null;
+  const date = new Date(raw);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+export function formatWibCalendarDate(date: Date): string {
+  if (!Number.isFinite(date.getTime())) return 'Tanggal tidak valid';
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit', month: '2-digit', year: 'numeric', timeZone: DOC_TIMEZONE,
+  }).format(date).replace(/\//g, '-');
+}
+
+/** workDate describes the schedule only, not actual execution. */
+export function formatScheduledDate(raw?: string | null): string | null {
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+  const date = new Date(raw + 'T00:00:00Z');
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== raw) return null;
+  return raw.split('-').reverse().join('-');
+}
+
+function formatAttendance(raw?: string | null): string {
+  const date = parseRecordedInstant(raw);
+  if (!date) return raw?.trim() ? 'Tanggal/waktu tidak valid' : 'Belum tercatat';
+  const time = new Intl.DateTimeFormat('id-ID', {
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: DOC_TIMEZONE,
+  }).format(date);
+  return `${formatWibCalendarDate(date)} ${time} WIB`;
+}
+
+export function buildPdfWorkTimes(report: Pick<WorkReport, 'checkInAt' | 'checkOutAt' | 'durationSeconds' | 'workDate'>) {
+  const start = parseRecordedInstant(report.checkInAt);
+  const end = parseRecordedInstant(report.checkOutAt);
+  const sameChronology = start && end && end.getTime() >= start.getTime();
+  const recorded = report.durationSeconds;
+  const duration = sameChronology && typeof recorded === 'number' && Number.isFinite(recorded) && recorded >= 0
+    ? `${Math.round(recorded / 60)} menit (tercatat)`
+    : sameChronology ? `${Math.round((end.getTime() - start.getTime()) / 60000)} menit (dari waktu)`
+      : start && end ? 'Urutan waktu tidak valid' : 'Belum tercatat';
+  return {
+    tanggal: start,
+    waktuKerja: `Check-in: ${formatAttendance(report.checkInAt)}\nCheck-out: ${formatAttendance(report.checkOutAt)}`,
+    jadwal: formatScheduledDate(report.workDate) || (report.workDate?.trim() ? 'Tanggal tidak valid' : 'Belum tercatat'),
+    durasi: duration,
+  };
 }
 
 /**

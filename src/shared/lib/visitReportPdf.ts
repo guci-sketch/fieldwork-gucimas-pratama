@@ -11,11 +11,13 @@
  *           serta tanda tangan Petugas & Customer.
  *   Hal. 2: Dokumentasi foto grid 2x3 ("Foto - 1" s/d "Foto - 6").
  */
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
 import type { Letterhead } from './quotationLetterPdf';
 import { GUCI_LETTERHEAD } from './quotationLetterPdf';
 import { DOC_TIMEZONE } from './quotationConfig';
 import type { WorkReport } from '@/entities/types';
+import { buildPdfWorkTimes, formatWibCalendarDate, needsRasterizationForPdf } from '@/shared/utils/pdfReportHelpers';
+import { signatureImageSource } from '@/shared/utils/storedSignatureImage';
 import {
     parsePestFindingsFromNotes,
     resolveReportCategoryMode,
@@ -39,8 +41,10 @@ export interface VisitReportData {
     customerName: string;
     kategori?: string;
     alamat: string;
-    tanggal: Date;
+    tanggal: Date | null; // Actual check-in date, never a scheduled/created date
+    jadwal?: string;
     waktuKerja?: string;
+    durasi?: string;
     petugas: string;
     jenisPekerjaan: string;
     chemicalSummary?: string;
@@ -61,9 +65,6 @@ export interface VisitReportData {
 const PW = 210, ML = 12, MR = 12, TW = PW - ML - MR;
 const FOOT_Y = 288;
 const BOTTOM = 281;
-
-const fmtLongDate = (d: Date) =>
-    d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: DOC_TIMEZONE }).replace(/\//g, '-');
 
 function fmtStamp(d: Date): string {
     const parts = new Intl.DateTimeFormat('en-GB', {
@@ -121,43 +122,76 @@ class VisitRenderer {
             : defaultTitle;
 
         doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
-        doc.text(`${effectiveTitle.toUpperCase()} - ${d.customerName.toUpperCase()}`, ML + 3, this.y + 3);
-        this.y += 10;
+        const titleLines = doc.splitTextToSize(`${effectiveTitle.toUpperCase()} - ${d.customerName.toUpperCase()}`, TW - 6) as string[];
+        for (const line of titleLines) {
+            this.ensure(6);
+            doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
+            doc.text(line, ML + 3, this.y + 3);
+            this.y += 5;
+        }
+        this.y += 5;
 
         const row = (l1: string, v1: string, l2?: string, v2?: string, boldVals = true) => {
+            const lineHeight = 4.2;
             doc.setFontSize(8.8);
-            doc.setFont('helvetica', 'bold'); doc.text(l1, ML + 3, this.y);
-            doc.text(':', ML + 28, this.y);
             doc.setFont('helvetica', boldVals ? 'bold' : 'normal');
-            doc.text(v1, ML + 31, this.y);
-            if (l2) {
-                doc.setFont('helvetica', 'bold'); doc.text(l2, 122, this.y);
-                doc.text(':', 148, this.y);
-                doc.setFont('helvetica', 'normal'); doc.text(v2 ?? '', 151, this.y);
+            const left = doc.splitTextToSize(v1, 76) as string[];
+            doc.setFont('helvetica', 'normal');
+            const right = doc.splitTextToSize(v2 ?? '', PW - MR - 151) as string[];
+            const count = Math.max(left.length, right.length, 1);
+            // Typical rows remain together, and extraordinarily long values flow across pages.
+            if (count * lineHeight + 1 < BOTTOM - 50) this.ensure(count * lineHeight + 1);
+            for (let i = 0; i < count; i++) {
+                this.ensure(lineHeight + 1);
+                doc.setFontSize(8.8);
+                if (i === 0) {
+                    doc.setFont('helvetica', 'bold'); doc.text(l1, ML + 3, this.y);
+                    doc.text(':', ML + 28, this.y);
+                    if (l2) {
+                        doc.text(l2, 122, this.y);
+                        doc.text(':', 148, this.y);
+                    }
+                }
+                doc.setFont('helvetica', boldVals ? 'bold' : 'normal');
+                if (left[i]) doc.text(left[i], ML + 31, this.y);
+                doc.setFont('helvetica', 'normal');
+                if (l2 && right[i]) doc.text(right[i], 151, this.y);
+                this.y += lineHeight;
             }
-            this.y += 5;
+            this.y += 1;
         };
-        row('ID Customer', d.idCustomer ?? '-', 'Tanggal', fmtLongDate(d.tanggal));
-        row('Customer', d.customerName.length > 34 ? d.customerName.slice(0, 33) + '…' : d.customerName, 'Petugas', d.petugas);
+        row('ID Customer', d.idCustomer ?? '-', 'Tanggal mulai', d.tanggal ? formatWibCalendarDate(d.tanggal) : 'Belum tercatat');
+        row('Customer', d.customerName, 'Petugas', d.petugas);
         row(
             'Kategori',
             d.kategori || (this.isTermite ? 'Anti Rayap (Termite Control)' : 'Pest & Rodent Control'),
             'Waktu Kerja',
             d.waktuKerja || '-'
         );
+        if (d.jadwal !== undefined || d.durasi !== undefined) {
+            row('Tanggal jadwal', d.jadwal ?? 'Belum tercatat', 'Durasi', d.durasi ?? 'Belum tercatat');
+        }
         if (this.isTermite && d.warrantyStatusLabel) {
             row('Status Garansi', d.warrantyStatusLabel, 'Metode Utama', d.jenisPekerjaan);
         }
 
+        this.ensure(4.5);
         doc.setFontSize(8.8); doc.setFont('helvetica', 'bold'); doc.text('Alamat', ML + 3, this.y);
         doc.text(':', ML + 28, this.y);
         doc.setFont('helvetica', 'normal'); doc.setFontSize(8.2);
         const lines = doc.splitTextToSize(d.alamat || '-', TW - 34) as string[];
-        lines.forEach((l, i) => doc.text(l, ML + 31, this.y + i * 3.8));
-        this.y += Math.max(1, lines.length) * 3.8 + 2.5;
+        for (const l of lines) {
+            this.ensure(4.5);
+            doc.setFontSize(8.2); doc.setFont('helvetica', 'normal');
+            doc.text(l, ML + 31, this.y);
+            this.y += 3.8;
+        }
+        this.y += 2.5;
 
+        this.ensure(5);
         doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.text('Jenis Pekerjaan :', ML + 3, this.y);
-        doc.setFont('helvetica', 'normal'); doc.text(d.jenisPekerjaan, ML + 3 + doc.getTextWidth('Jenis Pekerjaan : ') + 1, this.y);
+        const labelWidth = doc.getTextWidth('Jenis Pekerjaan : ') + 1;
+        doc.setFont('helvetica', 'normal'); doc.text(d.jenisPekerjaan, ML + 3 + labelWidth, this.y);
         this.y += 3;
     }
 
@@ -228,22 +262,61 @@ class VisitRenderer {
     }
 
     private signatures() {
-        this.ensure(40);
         const doc = this.doc, d = this.d;
-        const bw = 50, bh = 24, gap = 3, x2 = PW - MR - bw, x1 = x2 - bw - gap, top = this.y + 6;
-        doc.setFont('times', 'bold'); doc.setFontSize(9.5);
-        doc.text('Petugas', x1 + bw / 2, this.y + 3, { align: 'center' });
-        doc.text('Customer', x2 + bw / 2, this.y + 3, { align: 'center' });
-        const box = (x: number, sig: string | undefined, name: string) => {
-            doc.setDrawColor('#000000'); doc.setLineWidth(0.6); doc.rect(x, top, bw, bh + 7);
-            doc.setLineWidth(0.25); doc.line(x, top + bh, x + bw, top + bh);
-            if (sig) { try { const p = doc.getImageProperties(sig); const r = Math.min((bw - 6) / p.width, (bh - 4) / p.height); doc.addImage(sig, p.fileType, x + (bw - p.width * r) / 2, top + 2 + ((bh - 4) - p.height * r) / 2, p.width * r, p.height * r); } catch { /* lewati */ } }
-            doc.setFont('helvetica', 'normal'); doc.setFontSize(8.8);
-            doc.text(name || '', x + bw / 2, top + bh + 4.8, { align: 'center', maxWidth: bw - 3 });
-        };
-        box(x1, d.petugasSignature, d.petugas);
-        box(x2, d.customerSignature, d.customerNama ?? '');
-        this.y = top + bh + 10;
+        const bw = 50, bh = 24, gap = 3, x2 = PW - MR - bw, x1 = x2 - bw - gap;
+        const nameFontSize = 8.8, lineHeight = 4.2, inset = 3, titleH = 6;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(nameFontSize);
+        const names = [d.petugas, d.customerNama].map(name =>
+            doc.splitTextToSize(name?.trim() || 'Nama belum tercatat', bw - 2 * inset) as string[]
+        );
+        const sigs = [d.petugasSignature, d.customerSignature];
+        const titles = ['Petugas', 'Customer'];
+
+        // Keep the complete pair together when possible. Extremely long legacy names
+        // can continue in a separate boxed name panel instead of clipping.
+        const fullHeight = titleH + bh + inset * 2 + Math.max(...names.map(lines => lines.length)) * lineHeight + 3;
+        this.ensure(fullHeight);
+        let offset = 0;
+        const maxLines = Math.max(...names.map(lines => lines.length));
+        do {
+            const first = offset === 0;
+            const imageH = first ? bh : 0;
+            const available = Math.max(1, Math.floor((BOTTOM - this.y - titleH - imageH - inset * 2 - 3) / lineHeight));
+            const count = Math.min(maxLines - offset, available);
+            const nameH = inset * 2 + count * lineHeight, top = this.y + titleH;
+            [x1, x2].forEach((x, i) => {
+                doc.setFont('times', 'bold'); doc.setFontSize(9.5);
+                doc.text(titles[i] + (first ? '' : ' (lanjutan nama)'), x + bw / 2, this.y + 3, { align: 'center' });
+                doc.setDrawColor('#000000'); doc.setLineWidth(0.6); doc.rect(x, top, bw, imageH + nameH);
+                if (first) {
+                    doc.setLineWidth(0.25); doc.line(x, top + bh, x + bw, top + bh);
+                    const sig = sigs[i]?.trim();
+                    if (sig) {
+                        // Even direct renderer calls must never send an external string to jsPDF.
+                        const source = signatureImageSource(sig);
+                        try {
+                            if (!source || needsRasterizationForPdf(source)) throw new Error();
+                            // Pass decoded bytes rather than a string: jsPDF never falls back to URL loading.
+                            const bytes = Uint8Array.from(atob(source.slice(source.indexOf(',') + 1)), c => c.charCodeAt(0));
+                            const p = doc.getImageProperties(bytes);
+                            if (p.width <= 0 || p.height <= 0 || !Number.isFinite(p.width) || !Number.isFinite(p.height)) throw new Error();
+                            const r = Math.min((bw - 6) / p.width, (bh - 4) / p.height);
+                            doc.addImage(bytes, p.fileType, x + (bw - p.width * r) / 2, top + 2 + ((bh - 4) - p.height * r) / 2, p.width * r, p.height * r);
+                        } catch { throw new Error('Tanda tangan tersimpan belum dapat dibaca.'); }
+                    } else {
+                        doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+                        const emptyLines = doc.splitTextToSize('Tanda tangan belum tersedia', bw - 2 * inset) as string[];
+                        emptyLines.forEach((line, k) => doc.text(line, x + bw / 2, top + bh / 2 + k * 3.8, { align: 'center' }));
+                    }
+                }
+                doc.setFont('helvetica', 'normal'); doc.setFontSize(nameFontSize);
+                names[i].slice(offset, offset + count).forEach((line, k) =>
+                    doc.text(line, x + bw / 2, top + imageH + inset + 2.8 + k * lineHeight, { align: 'center' }));
+            });
+            this.y = top + imageH + nameH + 3;
+            offset += count;
+            if (offset < maxLines) this.newPage();
+        } while (offset < maxLines);
     }
 
     private photos() {
@@ -295,6 +368,23 @@ export function generateVisitReportPDF(data: VisitReportData): Blob {
 
 const humanize = (s: string) => s.replace(/_/g, ' ').toLowerCase().replace(/\b\p{L}/gu, c => c.toUpperCase());
 
+const MONITORING_MARKER = 'Monitoring saja (tanpa treatment).';
+const NO_PEST_MARKER = 'Hasil inspeksi: tidak ditemukan hama.';
+
+function recordedOperation(report: WorkReport): 'TREATMENT' | 'MONITORING' | 'UNKNOWN' {
+    if (report.treatmentRecord) return 'TREATMENT';
+    const { cleanNotes } = parsePestFindingsFromNotes(report.notes);
+    // This exact prefix is serialized by buildActualWorksheetSubmission for monitoring.
+    return cleanNotes.startsWith(MONITORING_MARKER) ? 'MONITORING' : 'UNKNOWN';
+}
+
+function actualWorkLabel(report: WorkReport, isTermite: boolean): string {
+    const operation = recordedOperation(report);
+    if (operation === 'MONITORING') return 'Monitoring saja (tanpa treatment)';
+    if (operation === 'TREATMENT') return isTermite ? 'Treatment Anti Rayap' : 'Treatment Pest Control';
+    return 'Jenis pekerjaan belum tercatat';
+}
+
 export function findingsFromReport(report: WorkReport): VisitFinding[] {
     const t = report.treatmentRecord;
     const isTermite = resolveReportCategoryMode(report.serviceType) === 'AR';
@@ -313,7 +403,13 @@ export function findingsFromReport(report: WorkReport): VisitFinding[] {
 
     const penanganan = t
         ? `${humanize(t.applicationMethod)}${t.chemicalName ? ` (${t.chemicalName}${t.dosage ? `, ${t.dosage}` : ''})` : ''}`
-        : 'Metode belum tercatat';
+        : recordedOperation(report) === 'MONITORING' ? 'Monitoring saja (tanpa treatment)' : 'Metode belum tercatat';
+
+    // Explicit zero findings in the worksheet are not the project's planned focus targets.
+    if (parsed.cleanNotes.includes(NO_PEST_MARKER)) {
+        const location = parsed.cleanNotes.match(/(?:^|\. )Area: (.*?)\. Hasil inspeksi:/)?.[1] || '-';
+        return [{ hama: 'Tidak ditemukan hama', quantity: 0, penanganan, lokasi: location, notes: parsed.cleanNotes }];
+    }
 
     if (isTermite) {
         const pts = t?.drillingPointsCount && t.drillingPointsCount > 0 ? t.drillingPointsCount : '-';
@@ -355,11 +451,7 @@ export function visitReportFromWorkReport(
     const reportMode = resolveReportCategoryMode(report.serviceType);
     const isTermite = reportMode === 'AR';
     const parsed = parsePestFindingsFromNotes(t?.technicianNotes || report.notes);
-    const fmtTime = (iso?: string | null) =>
-        iso ? new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: DOC_TIMEZONE }) : '';
-    const waktuKerja = report.checkInAt
-        ? `${fmtTime(report.checkInAt)}${report.checkOutAt ? ` - ${fmtTime(report.checkOutAt)}` : ''} WIB`
-        : undefined;
+    const workTimes = buildPdfWorkTimes(report);
     const chemicalSummary = t?.chemicalName
         ? `${t.chemicalName}${t.activeIngredient ? ` (${t.activeIngredient})` : ''} — Dosis: ${t.dosage || '-'}`
         : undefined;
@@ -390,10 +482,10 @@ export function visitReportFromWorkReport(
         customerName: report.clientName || report.projectName,
         kategori: isTermite ? 'Anti Rayap (Termite Control)' : `Pest Control (${humanize(report.serviceType)})`,
         alamat: report.projectAddress,
-        tanggal: new Date(report.checkInAt ?? report.createdAt),
-        waktuKerja,
+        ...workTimes,
         petugas: petugasLabel,
-        jenisPekerjaan: o.jenisPekerjaan ?? (isTermite ? 'Injeksi / Monitoring Anti Rayap' : humanize(report.serviceType) === 'General Pest Control' ? 'Treatment Pest Control' : humanize(report.serviceType)),
+        // The template default applies to previews, not authoritative performed work.
+        jenisPekerjaan: actualWorkLabel(report, isTermite),
         chemicalSummary,
         termiteTechnicalSummary,
         warrantyStatusLabel,

@@ -25,14 +25,14 @@ import {
 } from 'lucide-react';
 import { DocumentationPhoto, WorkReport } from '@/entities/types';
 import { exportReportToPdf } from '@/shared/utils/pdfExport';
-import { formatFileSizeKb } from '@/shared/utils/pdfReportHelpers';
+import { buildPdfWorkTimes, formatFileSizeKb, formatWibCalendarDate } from '@/shared/utils/pdfReportHelpers';
+import { signatureImageSource } from '@/shared/utils/storedSignatureImage';
 import { parsePestFindingsFromNotes } from '@/shared/lib/permenkesRecapEngine';
 import { buildCompletionShare } from './completionShare';
 import { AuthedImage } from '../common/AuthedImage';
 import {
   extractColonyFromFindings,
   extractSeverityFromFindings,
-  formatDurationId,
   formatTimeWib,
   formatTaskDisplayCode,
   getInitials,
@@ -114,7 +114,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const isSoloTech = teamList.length <= 1;
 
   // A completed report must use confirmed server evidence, not unsubmitted local signatures/GPS.
-  const resolvedTechSig = report.technicianSignature || '';
+  const resolvedTechSig = signatureImageSource(report.technicianSignature);
+  const resolvedCustomerSig = signatureImageSource(report.customerSignature);
+  const [failedTechSig, setFailedTechSig] = useState<string | null>(null);
+  const [failedCustomerSig, setFailedCustomerSig] = useState<string | null>(null);
   const isSampleReport = isSampleCompleteReport(report.id);
   const displayLocation = useMemo(() => resolveReportDisplayLocation(report), [report]);
 
@@ -123,18 +126,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const waPhone = share.phone;
   const waHref = share.href;
 
-  const workDateLabel = new Date(report.checkOutAt || report.createdAt).toLocaleDateString('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-
-  const timeRangeLabel =
-    report.checkInAt && report.checkOutAt
-      ? `${formatTimeWib(report.checkInAt).replace(' WIB', '')} – ${formatTimeWib(report.checkOutAt)}`
-      : formatTimeWib(report.checkOutAt || report.scheduledStartTime);
-
-  const durationLabel = formatDurationId(report.durationSeconds, report.checkInAt, report.checkOutAt);
+  const workTimes = buildPdfWorkTimes(report);
+  const workDateLabel = workTimes.tanggal ? formatWibCalendarDate(workTimes.tanggal) : 'Belum tercatat';
+  const timeRangeLabel = workTimes.waktuKerja;
+  const durationLabel = workTimes.durasi;
 
   const displayTechName = report.executorName || technicianName || 'Teknisi Lapangan';
   const techInitials = getInitials(displayTechName);
@@ -316,7 +311,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               <div className="p-2.5 flex items-start gap-2">
                 <Calendar size={14} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
                 <div>
-                  <span className="block text-[10.5px] text-[var(--tl-text-variant)]">Tanggal</span>
+                  <span className="block text-[10.5px] text-[var(--tl-text-variant)]">Tanggal mulai aktual</span>
                   <strong className="text-[var(--tl-text)] font-bold">{workDateLabel}</strong>
                 </div>
               </div>
@@ -324,11 +319,12 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                 <Clock size={14} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
                 <div>
                   <span className="block text-[10.5px] text-[var(--tl-text-variant)]">
-                    Waktu{durationLabel !== '-' ? ` (${durationLabel})` : ''}
+                    Waktu aktual
                   </span>
-                  <strong className="text-[var(--tl-text)] font-semibold font-mono text-[11.5px]">
+                  <strong className="text-[var(--tl-text)] font-semibold font-mono text-[11.5px] whitespace-pre-line break-words">
                     {timeRangeLabel}
                   </strong>
+                  <span className="block mt-1 text-[10.5px] text-[var(--tl-text-variant)]">Durasi: {durationLabel}</span>
                 </div>
               </div>
             </div>
@@ -482,23 +478,24 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--tl-text-variant)]">
                   Teknisi Pelaksana
                 </span>
-                <div className="h-16 rounded-lg bg-white border border-[var(--tl-container)] flex items-center justify-center p-1.5 overflow-hidden">
-                  {resolvedTechSig ? (
+                <div className="h-16 rounded-lg signature-evidence-surface border border-[var(--tl-container)] flex items-center justify-center p-1.5 overflow-hidden">
+                  {resolvedTechSig && resolvedTechSig !== failedTechSig ? (
                     <img
                       src={resolvedTechSig}
+                      onError={() => setFailedTechSig(resolvedTechSig)}
                       alt="Tanda tangan teknisi"
                       className="max-h-full max-w-full object-contain"
                     />
                   ) : (
-                    <span className="text-[10px] text-slate-500 text-center">Tanda tangan tidak tersedia</span>
+                    <span className="text-[10px] text-center">{report.technicianSignature?.trim() ? "Tanda tangan belum dapat ditampilkan" : "Tanda tangan tidak tersedia"}</span>
                   )}
                 </div>
                 <div className="min-w-0">
-                  <strong className="block text-[11px] font-bold text-[var(--tl-text)] truncate">
+                  <strong className="block text-[11px] font-bold text-[var(--tl-text)] break-words">
                     {displayTechName}
                   </strong>
                   <span className="block text-[10px] font-mono text-[var(--tl-text-variant)]">
-                    {resolvedTechSig && report.technicianSignedAt ? formatTimeWib(report.technicianSignedAt) : "—"}
+                    {resolvedTechSig && resolvedTechSig !== failedTechSig && report.technicianSignedAt ? formatTimeWib(report.technicianSignedAt) : "—"}
                   </span>
                 </div>
               </div>
@@ -508,23 +505,24 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--tl-text-variant)]">
                   Perwakilan Pelanggan
                 </span>
-                <div className="h-16 rounded-lg bg-white border border-[var(--tl-container)] flex items-center justify-center p-1.5 overflow-hidden">
-                  {report.customerSignature ? (
+                <div className="h-16 rounded-lg signature-evidence-surface border border-[var(--tl-container)] flex items-center justify-center p-1.5 overflow-hidden">
+                  {resolvedCustomerSig && resolvedCustomerSig !== failedCustomerSig ? (
                     <img
-                      src={report.customerSignature}
+                      src={resolvedCustomerSig}
+                      onError={() => setFailedCustomerSig(resolvedCustomerSig)}
                       alt="Tanda tangan pelanggan"
                       className="max-h-full max-w-full object-contain"
                     />
                   ) : (
-                    <span className="text-[10px] text-slate-500 text-center">Tanda tangan tidak tersedia</span>
+                    <span className="text-[10px] text-center">{report.customerSignature?.trim() ? "Tanda tangan belum dapat ditampilkan" : "Tanda tangan tidak tersedia"}</span>
                   )}
                 </div>
                 <div className="min-w-0">
-                  <strong className="block text-[11px] font-bold text-[var(--tl-text)] truncate">
+                  <strong className="block text-[11px] font-bold text-[var(--tl-text)] break-words">
                     {report.customerName || 'Perwakilan Lokasi'}
                   </strong>
                   <span className="block text-[10px] font-mono text-[var(--tl-text-variant)]">
-                    {report.customerSignature && report.checkOutAt ? formatTimeWib(report.checkOutAt) : "—"}
+                    {resolvedCustomerSig && resolvedCustomerSig !== failedCustomerSig && report.checkOutAt ? `Check-out: ${formatTimeWib(report.checkOutAt)}` : "—"}
                   </span>
                 </div>
               </div>

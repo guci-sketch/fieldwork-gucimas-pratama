@@ -53,6 +53,7 @@ import {
   AlertDialogTrigger,
 } from '@/shared/ui/alert-dialog';
 import { Skeleton } from '@/shared/ui/skeleton';
+import { ManagedModal, captureDialogFocusTargets } from '@/shared/ui/ManagedModal';
 import { fetchTrackingSnapshot } from '@/shared/api/location';
 import { trackingClock, trackingFreshness, type TrackingSnapshot } from '@/shared/api/trackingEvidence';
 import { ApiError } from '@/shared/api/client';
@@ -297,6 +298,7 @@ export const AdminDashboard: React.FC = () => {
 
   const [detailSelection, setDetailSelection] = useState<ReportSelectionTicket | null>(null);
   const detailSelectionRef = useRef<ReportSelectionTicket | null>(null);
+  const reportReturnFocusRef = useRef<HTMLElement | null>(null);
   const selectedReportId = detailSelection?.scope === dashboardScope ? detailSelection.id : null;
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [detailResult, setDetailResult] = useState<{ ticket: ReportSelectionTicket; report: WorkReport } | null>(null);
@@ -309,6 +311,21 @@ export const AdminDashboard: React.FC = () => {
   const [adminReviewNotes, setAdminReviewNotes] = useState('');
   const [isReviewing, setIsReviewing] = useState(false);
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const reviewTriggerRef = useRef<HTMLButtonElement>(null);
+  const reviewNotesRef = useRef<HTMLTextAreaElement>(null);
+  const returnReviewFocusRef = useRef(false);
+  const cancelInlineReview = () => {
+    if (isSubmittingReview) return;
+    returnReviewFocusRef.current = true;
+    setIsReviewing(false);
+  };
+  useEffect(() => {
+    if (isReviewing) reviewNotesRef.current?.focus();
+    else if (returnReviewFocusRef.current) {
+      returnReviewFocusRef.current = false;
+      reviewTriggerRef.current?.focus();
+    }
+  }, [isReviewing]);
   const [isExporting, setIsExporting] = useState(false);
   const [page, setPage] = useState(1);
   const reviewPendingRef = useRef(new Set<string>());
@@ -316,6 +333,12 @@ export const AdminDashboard: React.FC = () => {
   const isDetailCurrent = useCallback((ticket: ReportSelectionTicket | null, reportId?: string) =>
     isCurrentReportSelection(detailSelectionRef.current, ticket, dashboardScopeRef.current, reportId), []);
   const setSelectedReportId = useCallback((id: string | null) => {
+    // Opening a report from a project detail replaces that project dialog;
+    // its original page launcher, not the soon-removed project row button, is the return target.
+    if (id && !detailSelectionRef.current && typeof document !== 'undefined') {
+      const candidates = captureDialogFocusTargets(document.activeElement);
+      reportReturnFocusRef.current = candidates[candidates.length - 1] ?? null;
+    }
     const ticket = id ? createReportSelection(dashboardScopeRef.current, id) : null;
     detailSelectionRef.current = ticket;
     setDetailSelection(ticket);
@@ -324,6 +347,7 @@ export const AdminDashboard: React.FC = () => {
     setDetailLoading(Boolean(ticket));
     setViewingPhoto(null);
     setAdminReviewNotes('');
+    returnReviewFocusRef.current = false;
     setIsReviewing(false);
     setIsSubmittingReview(!!ticket && reviewPendingRef.current.has(reviewKey(ticket)));
   }, []);
@@ -3385,37 +3409,79 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Report Detail Modal */}
-      <AnimatePresence>
-        {selectedReportId && (
-          <motion.div
-            key="admin-report-detail-modal"
-            variants={MODAL_BACKDROP_VARIANTS}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:p-6"
-            onClick={() => setSelectedReportId(null)}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Detail Laporan Pekerjaan"
-          >
-            <motion.div
-              variants={MODAL_PANEL_VARIANTS}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="relative w-full max-w-3xl clean-card bg-[var(--bg-card)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col max-h-[90vh] sm:max-h-[85vh] overflow-hidden text-[var(--text-primary)]"
-              onClick={e => e.stopPropagation()}
+      {selectedReportId && (
+        <ManagedModal
+          title="Detail Laporan Pekerjaan"
+          onClose={() => setSelectedReportId(null)}
+          returnFocusTo={reportReturnFocusRef.current}
+          dismissBlocked={isSubmittingReview}
+          consumeEscape={() => {
+            if (!isReviewing) return false;
+            cancelInlineReview();
+            return true;
+          }}
+          panelClassName="max-w-3xl clean-card bg-[var(--bg-card)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col overflow-hidden text-[var(--text-primary)]"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 sm:px-5 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-tertiary)] shrink-0">
+            <div className="flex flex-1 items-center gap-3 min-w-0">
+              {selectedReport && (
+                <RiskBadge level={selectedReport.riskLevel} score={selectedReport.riskScore} status={selectedReport.status} size="lg" />
+              )}
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-[var(--text-primary)] truncate">
+                  {selectedReport?.projectName || 'Detail Laporan Pekerjaan'}
+                </h2>
+                {selectedReport && (
+                  <p className="text-xs text-[var(--text-muted)] truncate">
+                    Pelaksana: <span className="font-semibold text-[var(--text-secondary)]">{selectedReport.executorName}</span>
+                    {' '}• {new Date(selectedReport.createdAt).toLocaleDateString('id-ID')}
+                  </p>
+                )}
+              </div>
+            </div>
+            {!detailLoading && selectedReport && (
+              <div className="order-3 sm:order-none flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                {selectedReport.photos.some(p => !p.purgedAt && Boolean(p.url)) && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenArchiveForSingleReport(selectedReport)}
+                    title="Unduh foto ZIP tanpa menghapus foto asli"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 transition-colors cursor-pointer"
+                  >
+                    <Download size={14} aria-hidden="true" /> Foto (ZIP)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDownloadVisitReport}
+                  disabled={pdfBusy}
+                  title="Unduh Laporan Kunjungan (PDF)"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-card)] disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  <Download size={14} aria-hidden="true" /> {pdfBusy ? 'Membuat PDF...' : selectedReport.serviceType === 'TERMITE_CONTROL' ? 'PDF Anti Rayap' : 'PDF Pest Control'}
+                </button>
+              </div>
+            )}
+            <button
+              data-dialog-initial-focus=""
+              type="button"
+              aria-label="Tutup detail laporan"
+              disabled={isSubmittingReview}
+              onClick={() => setSelectedReportId(null)}
+              className="shrink-0 min-w-10 min-h-10 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card)] transition-colors cursor-pointer disabled:opacity-50"
             >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
             {detailLoading && (
-              <div className="p-8 space-y-4" aria-busy="true">
+              <div className="p-8 space-y-4 overflow-y-auto" aria-busy="true">
                 <Skeleton className="h-6 w-56" />
                 <Skeleton className="h-24 w-full rounded-xl" />
                 <Skeleton className="h-48 w-full rounded-xl" />
               </div>
             )}
             {!detailLoading && detailError && (
-              <div className="p-6 space-y-4" role="alert">
+              <div className="p-6 space-y-4 overflow-y-auto" role="alert">
                 <h2 className="font-bold">Detail laporan gagal dimuat</h2>
                 <p>{detailError}</p>
                 <div className="flex items-center gap-3">
@@ -3426,54 +3492,7 @@ export const AdminDashboard: React.FC = () => {
             )}
             {!detailLoading && selectedReport && (
               <>
-                <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-tertiary)] shrink-0">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <RiskBadge level={selectedReport.riskLevel} score={selectedReport.riskScore} status={selectedReport.status} size="lg" />
-                    <div className="min-w-0">
-                      <h2 className="text-base font-bold text-[var(--text-primary)] truncate">
-                        {selectedReport.projectName}
-                      </h2>
-                      <p className="text-xs text-[var(--text-muted)] truncate">
-                        Pelaksana:{' '}
-                        <span className="font-semibold text-[var(--text-secondary)]">
-                          {selectedReport.executorName}
-                        </span>{' '}
-                        • {new Date(selectedReport.createdAt).toLocaleDateString('id-ID')}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {selectedReport.photos.some(p => !p.purgedAt && Boolean(p.url)) && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenArchiveForSingleReport(selectedReport)}
-                        title="Unduh foto ZIP tanpa menghapus foto asli"
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 transition-colors cursor-pointer"
-                      >
-                        <Download size={14} aria-hidden="true" /> Foto (ZIP)
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleDownloadVisitReport}
-                      disabled={pdfBusy}
-                      title="Unduh Laporan Kunjungan (PDF)"
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-card)] disabled:opacity-50 transition-colors cursor-pointer"
-                    >
-                      <Download size={14} aria-hidden="true" /> {pdfBusy ? 'Membuat PDF...' : selectedReport.serviceType === 'TERMITE_CONTROL' ? 'PDF Anti Rayap' : 'PDF Pest Control'}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Tutup detail laporan"
-                      onClick={() => setSelectedReportId(null)}
-                      className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card)] transition-colors cursor-pointer"
-                    >
-                      <X size={20} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
+                <div className="min-h-0 p-4 sm:p-5 space-y-4 overflow-y-auto">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[var(--bg-tertiary)] p-4 rounded-xl border border-[var(--border-subtle)] text-xs">
                     <div>
                       <span className="text-[var(--text-muted)] block text-[11px]">KLIEN</span>
@@ -3905,6 +3924,7 @@ export const AdminDashboard: React.FC = () => {
                     <div className="pt-4 border-t border-[var(--border-subtle)]">
                       {!isReviewing ? (
                         <button
+                          ref={reviewTriggerRef}
                           type="button"
                           onClick={() => setIsReviewing(true)}
                           className="px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold transition-all cursor-pointer"
@@ -3913,10 +3933,12 @@ export const AdminDashboard: React.FC = () => {
                         </button>
                       ) : (
                         <div className="bg-[var(--bg-tertiary)] p-4 rounded-xl border border-[var(--border-subtle)] space-y-3">
-                          <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase">
+                          <label htmlFor="admin-review-notes" className="block text-xs font-bold text-[var(--text-secondary)] uppercase">
                             Catatan Verifikasi Admin *
                           </label>
                           <textarea
+                            id="admin-review-notes"
+                            ref={reviewNotesRef}
                             rows={2}
                             placeholder="Contoh: Telah dikonfirmasi via telepon, GPS bergeser karena berada di ruang bawah tanah..."
                             value={adminReviewNotes}
@@ -3926,7 +3948,7 @@ export const AdminDashboard: React.FC = () => {
                           <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
-                              onClick={() => setIsReviewing(false)}
+                              onClick={cancelInlineReview}
                               disabled={isSubmittingReview}
                               className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-semibold hover:bg-[var(--bg-card)] cursor-pointer"
                             >
@@ -3953,34 +3975,16 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </>
             )}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </ManagedModal>
+      )}
 
       {/* Project Detail Modal */}
-      <AnimatePresence>
-        {selectedProject && (
-          <motion.div
-            key="admin-project-detail-modal"
-            variants={MODAL_BACKDROP_VARIANTS}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:p-6"
-            onClick={() => setSelectedProject(null)}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Detail Proyek"
-          >
-            <motion.div
-              variants={MODAL_PANEL_VARIANTS}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="relative w-full max-w-3xl clean-card bg-[var(--bg-card)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col max-h-[90vh] sm:max-h-[85vh] overflow-hidden text-[var(--text-primary)]"
-              onClick={e => e.stopPropagation()}
-            >
+      {selectedProject && (
+        <ManagedModal
+          title="Detail Proyek"
+          onClose={() => setSelectedProject(null)}
+          panelClassName="max-w-3xl clean-card bg-[var(--bg-card)] rounded-2xl shadow-2xl border border-[var(--border-subtle)] flex flex-col overflow-hidden text-[var(--text-primary)]"
+        >
             <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-tertiary)] shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <span
@@ -3994,6 +3998,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
               <button
                 type="button"
+                data-dialog-initial-focus=""
                 aria-label="Tutup detail proyek"
                 onClick={() => setSelectedProject(null)}
                 className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card)] transition-colors cursor-pointer"
@@ -4119,10 +4124,8 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </div>
             </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </ManagedModal>
+      )}
       {showMonthlyRecapModal && (
         <MonthlyRecapBuilderModal
           key={dashboardScope}
@@ -4164,26 +4167,15 @@ export const AdminDashboard: React.FC = () => {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {archiveModalOpen && (
-          <motion.div
-            key="admin-archive-modal"
-            variants={MODAL_BACKDROP_VARIANTS}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
-            onClick={() => !archiveDownloading && setArchiveModalOpen(false)}
-          >
-            <motion.div
-              variants={MODAL_PANEL_VARIANTS}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="w-full max-w-xl rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
-              onClick={e => e.stopPropagation()}
-            >
-            <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
+      {archiveModalOpen && (
+        <ManagedModal
+          title="Unduh Arsip Foto (ZIP)"
+          onClose={() => setArchiveModalOpen(false)}
+          dismissBlocked={archiveDownloading}
+          backdropClassName="bg-slate-950/75"
+          panelClassName="max-w-xl rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden flex flex-col"
+        >
+            <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3 shrink-0">
               <div>
                 <h3 className="text-base font-extrabold text-[var(--text-primary)]">
                   Unduh Arsip Foto (ZIP)
@@ -4194,6 +4186,8 @@ export const AdminDashboard: React.FC = () => {
               </div>
               <button
                 type="button"
+                data-dialog-initial-focus=""
+                aria-label="Tutup arsip foto"
                 disabled={archiveDownloading}
                 onClick={() => setArchiveModalOpen(false)}
                 className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
@@ -4208,10 +4202,10 @@ export const AdminDashboard: React.FC = () => {
                   Format Nama Berkas
                 </span>
                 <code className="block text-xs font-mono font-bold text-[var(--text-primary)] bg-[var(--bg-card)] px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] break-all">
-                  {'{YYYY-MM-DD}_{Nama-Laporan-Pelanggan}_{Nama-Teknisi}_{Tahap-Foto}_{No}.jpg'}
+                  {'{YYYY-MM-DD}_{Nama-Laporan-Pelanggan}_{Nama-Teknisi}_{Tahap-Foto}_{No}.[format-asli]'}
                 </code>
                 <p className="text-[11px] text-[var(--text-secondary)]">
-                  Arsip berformat <strong>.zip</strong>.
+                  Arsip berformat <strong>.zip</strong>. Ekstensi foto ditentukan dari format file asli saat diunduh (mis. .jpg, .png, .webp).
                 </p>
               </div>
 
@@ -4236,18 +4230,18 @@ export const AdminDashboard: React.FC = () => {
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <span className="font-bold text-[var(--text-primary)]">
-                        Daftar File Foto Siap Diunduh ({archivePreviewEntries.length} Foto)
+                        Pratinjau Nama Foto ({archivePreviewEntries.length} Foto)
                       </span>
                       <span className="text-[11px] text-[var(--text-muted)] font-mono">
-                        Estimasi ukuran: ±{Math.max(40, archivePreviewEntries.length * 50)} KB
+                        Format asli ditentukan saat unduh
                       </span>
                     </div>
                     <div className="max-h-44 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] divide-y divide-[var(--border-subtle)]">
                       {archivePreviewEntries.map((item, idx) => (
                         <div key={`${item.photo.id}-${idx}`} className="px-3 py-2 flex items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="font-mono text-[11px] font-semibold text-[var(--text-primary)] truncate" title={item.filename}>
-                              {item.filename}
+                            <p className="font-mono text-[11px] font-semibold text-[var(--text-primary)] truncate" title={item.baseFilename}>
+                              {item.baseFilename}
                             </p>
                             <p className="text-[10px] text-[var(--text-muted)] truncate">
                               Laporan: {item.clientName} • Teknisi: {item.executorName} • Tanggal: {item.dateStr}
@@ -4266,7 +4260,7 @@ export const AdminDashboard: React.FC = () => {
               )}
             </div>
 
-            <div className="px-5 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-tertiary)] flex items-center justify-end gap-2.5">
+            <div className="px-5 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-tertiary)] flex flex-wrap items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 disabled={archiveDownloading}
@@ -4298,10 +4292,8 @@ export const AdminDashboard: React.FC = () => {
                 </button>
               )}
             </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </ManagedModal>
+      )}
 
       {/* Komponen Panduan Aplikasi — Tur Interaktif Lintas Modul */}
       <AppGuideTour
