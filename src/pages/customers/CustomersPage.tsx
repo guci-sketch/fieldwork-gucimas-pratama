@@ -1,3 +1,5 @@
+import { useGpsRequest } from '@/shared/hooks/useGpsRequest';
+import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
 import { useState, useEffect, useMemo, useRef } from "react";
 import { customerWorkStatus, customerQuotationStatusLabel, parseScheduleCoordinates } from './customerWorkStatus';
 import { parseControlDate, todayInJakarta } from './controlDate';
@@ -295,7 +297,14 @@ function EditCustomerProfileModal({
         return () => { active = false; };
     }, [debouncedSearchQ]);
 
+    const customerGps = useGpsRequest('GPS_CUSTOMER', pos => {
+        setLat(pos.coords.latitude);
+        setLng(pos.coords.longitude);
+        setHasCoords(true);
+    });
+
     const handleSelectSuggestion = (s: AddressSuggestion) => {
+        customerGps.cancel();
         setAddress(s.displayName);
         setLat(s.lat);
         setLng(s.lng);
@@ -308,25 +317,8 @@ function EditCustomerProfileModal({
         setSearchQuery("");
     };
 
-    const handleUseCurrentGPS = () => {
-        if (!navigator.geolocation) {
-            alert("Perangkat ini tidak mendukung sensor GPS.");
-            return;
-        }
-        navigator.geolocation.getCurrentPosition(
-            pos => {
-                setLat(pos.coords.latitude);
-                setLng(pos.coords.longitude);
-                setHasCoords(true);
-            },
-            err => {
-                alert(err.code === err.PERMISSION_DENIED ? "Izin GPS ditolak oleh peramban." : "Gagal membaca posisi GPS.");
-            },
-            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-        );
-    };
-
     const handleSave = async () => {
+        customerGps.cancel();
         if (!name.trim()) {
             setSaveError("Nama pelanggan wajib diisi.");
             return;
@@ -515,6 +507,7 @@ function EditCustomerProfileModal({
                                     latitude={lat}
                                     longitude={lng}
                                     onChange={(newLat, newLng) => {
+                                        customerGps.cancel();
                                         setLat(newLat);
                                         setLng(newLng);
                                         setHasCoords(true);
@@ -526,15 +519,15 @@ function EditCustomerProfileModal({
                             {/* Quick Tools & Koordinat */}
                             <div className="space-y-2">
                                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                                    <button
+                                    {customerGps.status === 'idle' && <button
                                         type="button"
-                                        onClick={handleUseCurrentGPS}
+                                        onClick={customerGps.request}
                                         className="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
                                         title="Gunakan posisi GPS perangkat saat ini"
                                     >
                                         <Crosshair size={13} className="text-emerald-700" />
                                         Posisi GPS Saya Saat Ini
-                                    </button>
+                                    </button>}
 
                                     {hasCoords && (
                                         <a
@@ -548,6 +541,7 @@ function EditCustomerProfileModal({
                                     )}
                                 </div>
 
+                                {customerGps.status !== 'idle' && <GpsPermissionRecoveryAlert status={customerGps.status} onRetry={customerGps.request} onCancel={customerGps.cancel} cancelLabel="Tutup" />}
                                 <div className="grid grid-cols-2 gap-2 text-xs">
                                     <div>
                                         <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Latitude</label>
@@ -557,7 +551,7 @@ function EditCustomerProfileModal({
                                             value={lat}
                                             onChange={e => {
                                                 const v = parseFloat(e.target.value);
-                                                if (!isNaN(v)) { setLat(v); setHasCoords(true); }
+                                                if (!isNaN(v)) { customerGps.cancel(); setLat(v); setHasCoords(true); }
                                             }}
                                             className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg"
                                         />
@@ -570,7 +564,7 @@ function EditCustomerProfileModal({
                                             value={lng}
                                             onChange={e => {
                                                 const v = parseFloat(e.target.value);
-                                                if (!isNaN(v)) { setLng(v); setHasCoords(true); }
+                                                if (!isNaN(v)) { customerGps.cancel(); setLng(v); setHasCoords(true); }
                                             }}
                                             className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg"
                                         />

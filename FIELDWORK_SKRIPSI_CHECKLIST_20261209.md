@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (18 Desember 2026, RUN-V v45):** RUN-U live canonical deployment and technician UI verified v44. Owner reported persistent GPS permission denial and requested delayed final documentation. RUN-V candidate fixes technician-only entry permission + real fresh GPS gate, actionable error, retry and resume, and separate disabled-until-signed Documentation button after PIC signature + mandatory private rating. Holds signed handoff in tab memory; same-tab camera cancellation/GPS recovery retains it, reload/logout/task change/edit invalidates. Local lint/build PASS, thesis 298/298, full 427 PASS/7 SKIP/0 FAIL; no SQL/RLS/auth role changes or ERP/DIPMS source changes. RUN-V staging deployment and physical-device UAT/security/export/Admin/backup/signoff pending. GO LIVE HOLD / NO-GO real data.
+**Status keseluruhan (18 Desember 2026, RUN-W v46):** RUN-W candidate standardizes Smart Permission Recovery Alert across technician entry, attendance/progress camera and gallery, worksheet GPS preview, new task pin and customer edit. Admin dashboard GPS optional. Shared handler aborts optional pending reads when dismissed, manual selection or submit; granted recovery retries without reload when supported by browser. RUN-V checkout/private PIC flow preserved. Local lint/build PASS; thesis 310/310; all 446 total, 439 PASS/7 SKIP/0 FAIL. No SQL/RLS/ERP/DIPMS changes. RUN-W staging and physical-device/UAT/security/export/Admin/backup/sign-off pending. GO LIVE HOLD / NO-GO real data.
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -736,3 +736,19 @@ Release decision: HOLD. Verified deployment identity and technician UI transitio
 - [ ] V-07–V-12 real client sign/hidden rating, separate final button, cancellation/retry, edit re-sign, permission revocation/recovery in same tab, reload/logout isolation.
 - [ ] V-13–V-14 actual camera/gallery/attendance and persistence, Admin review/export, private PIC retrieval, security/tenant/Storage/races/backup and UAT owner acceptance.
 Report FIELDWORK_RUN_V_GPS_CHECKOUT_QA_20261218.md. ZIP FIELDWORK_KANDIDAT_RUN_V_GPS_CHECKOUT_20261218.zip. Release HOLD, all prior live gates remain pending.
+
+
+## RUN-W Smart Permission Recovery Alert — Checklist v46 (18 Desember 2026)
+- [x] W-Analysis: GPS aktif pada HP tidak memastikan izin situs; audit seluruh pemanggilan geolocation; temukan 2 direct callers form dan 1 direct caller MapPicker.
+- [x] W-IMP-01 standard alert prompt, permission denied, checking, unavailable, timeout, offline, invalid, unsupported, insecure. Retry membaca lokasi baru, tidak menimpa permission browser/OS.
+- [x] W-IMP-02 gate teknisi wajib GPS; kamera check-in/out, progres kamera/galeri memakai alert yang sama; Admin tidak kena gate. Passive tracker tidak menampilkan pop-up baru.
+- [x] W-IMP-03 pratinjau GPS, edit pelanggan, tugas baru memakai shared handler dengan abort dan recovery observer. Manual pin/alamat tetap tersedia; hilangkan duplikasi tombol peta; tanpa pilihan pin tidak simpan koordinat default viewport. 
+- [x] W-IMP-04 tidak mengubah alur checkout RUN-V, VTT flag, attendance server, SQL/RLS, ERP/DIPMS.
+- [x] W-TEST lint/build exit0; thesis 310/310; all 446 total, 439 PASS, 7 SKIP, 0 FAIL. 12 tambahan. First-run copy assertion mismatch dikoreksi, full retest PASS. Build warning lama tetap; mock/SSR/source tests bukan live UAT.
+- [ ] W-01 staging deploy dan marker RUN-W-20261218 di URL kanonis.
+- [ ] W-02–W-06 Android/iOS: permission prompt, block, recover, OS denial, GPS service off, timeout, offline.
+- [ ] W-07–W-11 presensi in/out radius, kamera/galeri, preview cancel, tugas pin kosong/manual, Admin tanpa GPS.
+- [ ] W-12–W-14 tanda tangan/PIC/checkout button dan GPS revoke/recover; persistence, Admin review/export, privacy, light/dark dan mobile.
+- [ ] W-15 seluruh gate release sebelumnya: tenant/RLS/Storage, Admin retest, backup/restore, ERP compatibility, UAT sign-off.
+
+Report: FIELDWORK_RUN_W_SMART_GPS_QA_20261218.md. Kandidat: FIELDWORK_KANDIDAT_RUN_W_SMART_GPS_20261218.zip. Release HOLD untuk data riil hingga UAT dan sign-off.

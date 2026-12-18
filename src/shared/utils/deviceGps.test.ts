@@ -90,3 +90,11 @@ test('Permissions API absence and rejection support actual GPS callback fallback
   assert.equal(await queryLocationPermission({permissions:{query:async()=>permission} as Permissions}),permission);
   assert.equal(gpsFailureKind(new DeviceGpsError('timeout')),'timeout');
 });
+
+test('manual reconnection after denied permission obtains a new sample, no cached location', async () => {
+  const pos = sample(), { env, calls } = fake([error(1), pos]);
+  await assert.rejects(readFreshDeviceLocation({ ...opts, env }), { kind:'permission' });
+  assert.equal(await readFreshDeviceLocation({ ...opts, env }), pos);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => call.maximumAge === 0));
+});

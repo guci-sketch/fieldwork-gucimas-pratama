@@ -1,3 +1,5 @@
+import { useGpsRequest } from '@/shared/hooks/useGpsRequest';
+import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { X, Calendar, Building, CheckCircle2, Crosshair, Clock, Loader2, ShieldCheck, Search, Lock, Plus, ChevronDown, UserPlus } from 'lucide-react';
@@ -156,20 +158,6 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
     return dbCustomers.some(c => c.name.toLowerCase() === q);
   }, [dbCustomers, clientName]);
 
-  React.useEffect(() => {
-    if (navigator.geolocation && !isLocationPicked) {
-      navigator.geolocation.getCurrentPosition(
-        pos => {
-          setLocationLat(pos.coords.latitude);
-          setLocationLng(pos.coords.longitude);
-          setIsLocationPicked(true);
-        },
-        () => {},
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-      );
-    }
-  }, []);
-
   const getLocalOffsetYmd = (offsetDays: number) => {
     const d = new Date();
     d.setHours(12, 0, 0, 0);
@@ -189,6 +177,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
       setSubmitError('Ketik alamat terlebih dahulu pada kolom Alamat Lengkap Lokasi.');
       return;
     }
+    projectGps.cancel();
     setSubmitError(null);
     setIsGeocoding(true);
     try {
@@ -205,44 +194,18 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
     }
   };
 
-  const handleUseCurrentGps = () => {
-    if (!navigator.geolocation) {
-      setSubmitError('Perangkat ini tidak mendukung sensor GPS.');
-      return;
-    }
-    setSubmitError(null);
-    setIsGeocoding(true);
-    navigator.geolocation.getCurrentPosition(
-      async pos => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setLocationLat(lat);
-        setLocationLng(lng);
-        setIsLocationPicked(true);
-        setIsMapLocked(false);
-        setIsGeocoding(false);
-
-        if (!address.trim()) {
-          const revAddr = await reverseGeocode(lat, lng);
-          if (revAddr) {
-            setAddress(revAddr);
-            if (errors.address) setErrors(prev => ({ ...prev, address: '' }));
-          }
-        }
-      },
-      err => {
-        setIsGeocoding(false);
-        setSubmitError(
-          err.code === err.PERMISSION_DENIED
-            ? 'Izin GPS ditolak oleh peramban HP.'
-            : 'Sinyal GPS lemah atau tidak tersedia. Pastikan fitur Lokasi HP menyala.'
-        );
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
-  };
+  const projectGps = useGpsRequest('GPS_PROJECT', pos => {
+    const { latitude, longitude } = pos.coords;
+    setLocationLat(latitude);
+    setLocationLng(longitude);
+    setIsLocationPicked(true);
+    setIsMapLocked(false);
+    // Address lookup remains explicit: avoid a delayed reverse lookup overwriting an edited address.
+  });
 
   const handleLockLocation = async () => {
+    if (!isLocationPicked) return;
+    projectGps.cancel();
     setIsGeocoding(true);
     const resultAddress = await reverseGeocode(locationLat, locationLng);
     if (resultAddress) {
@@ -319,6 +282,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
   };
 
   const handleSelectDatabaseCustomer = (cust: DatabaseCustomerOption) => {
+    projectGps.cancel();
     applyClientNameAndProject(cust.name);
     if (cust.address) {
       setAddress(cust.address);
@@ -357,8 +321,8 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
               kepadaAlamat: address.trim(),
               kepadaAlamatLines: address.trim() ? [address.trim()] : [],
               lokasiPekerjaan: address.trim(),
-              latitude: locationLat,
-              longitude: locationLng,
+              latitude: isLocationPicked ? locationLat : 0,
+              longitude: isLocationPicked ? locationLng : 0,
               perihal: 'Pelanggan Baru dari Penugasan Teknisi (Detail Dilengkapi Admin)',
               kategori: serviceType === 'TERMITE_CONTROL' ? 'AR' : 'PCO',
               jenisLayanan: serviceType === 'TERMITE_CONTROL' ? 'anti_rayap_injeksi' : 'pest_umum',
@@ -380,8 +344,8 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
         projectName,
         clientName: finalClientName,
         address,
-        latitude: locationLat,
-        longitude: locationLng,
+        latitude: isLocationPicked ? locationLat : 0,
+        longitude: isLocationPicked ? locationLng : 0,
         radius: 100,
         workDate,
         workType: taskSubtype,
@@ -400,6 +364,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    projectGps.cancel();
     const newErrors: { [key: string]: string } = {};
 
     if (!projectName.trim()) newErrors.projectName = 'Nama proyek wajib diisi';
@@ -419,7 +384,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
     confirmAction({
       tone: 'primary',
       title: 'Simpan & Tugaskan Lokasi Baru?',
-      description: 'Pastikan nama proyek, alamat, dan titik koordinat GPS sudah benar sebelum menyimpan.',
+      description: isLocationPicked ? 'Pastikan nama proyek, alamat, dan titik koordinat GPS sudah benar sebelum menyimpan.' : 'Pin belum ditentukan. Lokasi check-in pertama menjadi pin sementara untuk ditinjau Admin.',
       details: [
         { label: 'Proyek', value: projectName.trim() },
         { label: 'Klien', value: clientName.trim() || 'Klien Layanan Lapangan' },
@@ -858,15 +823,16 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
                 Titik Lokasi Proyek
               </label>
               <div className="flex items-center gap-1.5 flex-wrap">
-                <button
+                {projectGps.status === 'idle' && <button
                   type="button"
-                  onClick={handleUseCurrentGps}
+                  onClick={projectGps.request}
+                  disabled={isGeocoding}
                   className="text-[11px] px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
                   title="Gunakan lokasi saya saat ini"
                 >
                   <Crosshair size={13} className="text-emerald-700" />
                   Posisi GPS Saya (Akurat)
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={handleSearchAddressCoords}
@@ -879,6 +845,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
                 </button>
                 <button
                   type="button"
+                  disabled={!isLocationPicked || isGeocoding}
                   onClick={() => {
                     if (isMapLocked) {
                       setIsMapLocked(false);
@@ -904,12 +871,14 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
                 </button>
               </div>
             </div>
+            {projectGps.status !== 'idle' && <div className="mb-2"><GpsPermissionRecoveryAlert status={projectGps.status} onRetry={projectGps.request} onCancel={projectGps.cancel} cancelLabel="Tutup" /></div>}
             <div className={`rounded-xl overflow-hidden border transition-all ${isMapLocked ? 'border-emerald-500 ring-2 ring-emerald-500/20 pointer-events-none opacity-90' : 'border-slate-300'}`}>
               <MapPicker
                 latitude={locationLat}
                 longitude={locationLng}
                 onChange={(lat, lng) => {
                   if (!isMapLocked) {
+                    projectGps.cancel();
                     setLocationLat(lat);
                     setLocationLng(lng);
                     setIsLocationPicked(true);
@@ -920,7 +889,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
             </div>
             <div className="flex justify-between items-center mt-1 px-1">
               <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                Titik: {locationLat.toFixed(6)}, {locationLng.toFixed(6)}
+                {isLocationPicked ? `Titik: ${locationLat.toFixed(6)}, ${locationLng.toFixed(6)}` : 'Pin belum ditentukan'}
               </span>
               <span className="text-[10px] text-[var(--text-muted)]">
                 {isMapLocked ? 'Lokasi telah dikunci' : 'Geser pin untuk menentukan titik akurat'}

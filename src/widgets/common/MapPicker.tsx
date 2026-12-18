@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-import { MapPin, Crosshair } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 
 // Global guard against Leaflet zoom-transition race when map container unmounts mid-transition
 if (typeof L !== 'undefined' && L.Map && L.Map.prototype) {
@@ -47,6 +47,8 @@ export const MapPicker: React.FC<MapPickerProps> = ({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const isInternalMove = useRef(false);
+  const currentSelection = useRef({ lat: safeLat, lng: safeLng, onChange, readOnly });
+  currentSelection.current = { lat: safeLat, lng: safeLng, onChange, readOnly };
 
   // Inisialisasi peta Leaflet murni sekali pada saat mount
   useEffect(() => {
@@ -86,7 +88,8 @@ export const MapPicker: React.FC<MapPickerProps> = ({
         map.on('moveend', () => {
           if (!isInternalMove.current) {
             const center = map.getCenter();
-            onChange(center.lat, center.lng);
+            const selected = currentSelection.current;
+            if (!selected.readOnly && map.distance(center, [selected.lat, selected.lng]) > 1) selected.onChange?.(center.lat, center.lng);
           }
         });
       }
@@ -132,21 +135,6 @@ export const MapPicker: React.FC<MapPickerProps> = ({
     } catch {}
   }, [safeLat, safeLng]);
 
-  const handleGetMyLocation = useCallback(() => {
-    if (!navigator.geolocation || readOnly) return;
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        if (onChange) {
-          onChange(pos.coords.latitude, pos.coords.longitude);
-        }
-      },
-      err => {
-        console.warn('MapPicker GPS error:', err);
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
-  }, [onChange, readOnly]);
-
   return (
     <div className={`relative ${className} bg-slate-100`}>
       <div ref={mapContainerRef} className="w-full h-full" />
@@ -163,15 +151,6 @@ export const MapPicker: React.FC<MapPickerProps> = ({
 
       {!readOnly && (
         <>
-          <button
-            type="button"
-            onClick={handleGetMyLocation}
-            className="absolute top-3 right-3 z-[400] bg-white hover:bg-slate-50 text-slate-700 p-2 rounded-xl shadow-md border border-slate-200 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold"
-            title="Pusatkan ke Posisi GPS Saya Saat Ini (Akurat)"
-          >
-            <Crosshair size={16} className="text-emerald-600" />
-            <span className="hidden sm:inline text-[11px]">GPS Saya</span>
-          </button>
           <div className="absolute bottom-2 left-2 z-[400] bg-slate-900/80 backdrop-blur text-white px-2.5 py-1 rounded-md text-[10px] font-mono pointer-events-none">
             {safeLat.toFixed(6)}, {safeLng.toFixed(6)}
           </div>

@@ -6,7 +6,8 @@ import { formatDistance } from '@/shared/utils/geo';
 import { PhotoType } from '@/entities/types';
 import { isGalleryAllowed, validateGalleryPhoto, type ProgressPhotoSource } from '@/shared/utils/galleryPhoto';
 import { isUsableLocation } from '@/shared/utils/locationEvidence';
-import { gpsFailureKind, gpsHelp, queryLocationPermission, readFreshDeviceLocation } from '@/shared/utils/deviceGps';
+import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
+import { gpsFailureKind, gpsHelp, queryLocationPermission, readFreshDeviceLocation, type GpsFailureKind } from '@/shared/utils/deviceGps';
 import { assessAttendancePreview } from '../executor/fieldAttendanceUi';
 
 interface CameraCaptureModalProps {
@@ -25,7 +26,7 @@ type GpsState =
   | { status: 'idle' }
   | { status: 'locating' }
   | { status: 'ready'; latitude: number; longitude: number; accuracy: number; measuredAt: number }
-  | { status: 'denied'; message: string };
+  | { status: 'denied'; kind: GpsFailureKind };
 
 type CameraState = { status: 'starting' } | { status: 'ready' } | { status: 'blocked'; message: string };
 
@@ -92,7 +93,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     }).catch(err => {
       if (controller.signal.aborted || gpsRequestRef.current !== controller) return;
       const kind = gpsFailureKind(err);
-      setGps({ status: 'denied', message: reportFailure('GPS_CAMERA_'+kind,err,gpsHelp(kind)).message });
+      reportFailure('GPS_CAMERA_'+kind,err,gpsHelp(kind));
+      setGps({ status: 'denied', kind });
     }).finally(() => { if (gpsRequestRef.current === controller) gpsRequestRef.current = null; });
   }, [cancelGpsWatch]);
 
@@ -113,7 +115,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         gpsRevokedRef.current = true; gpsEpochRef.current++;
         cancelGpsWatch();
         setCapturedBlob(null); setCapturedPreviewUrl(null); setCapturedSource(undefined);
-        setGps({ status: 'denied', message: gpsHelp('permission') });
+        setGps({ status: 'denied', kind: 'permission' });
       } else if (result?.state === 'granted' && gpsRevokedRef.current && !gpsRequestRef.current) {
         requestGps();
       }
@@ -398,7 +400,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       const permission = await queryLocationPermission();
       if (permission && permission.state !== 'granted') {
         gpsRevokedRef.current = true; gpsEpochRef.current++;
-        setGps({ status:'denied', message: gpsHelp('permission') });
+        setGps({ status:'denied', kind: 'permission' });
         setCapturedBlob(null); setCapturedPreviewUrl(null); setCapturedSource(undefined);
         throw new Error(gpsHelp('permission'));
       }
@@ -562,38 +564,10 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               </div>
             </div>
 
-            {gps.status === 'idle' && (
-              <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 px-6 backdrop-blur-sm">
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-sm text-center shadow-2xl pointer-events-auto">
-                  <div className="w-16 h-16 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-400 mx-auto mb-4 border border-emerald-500/30">
-                    <MapPin size={32} />
-                  </div>
-                  <h3 className="text-base font-bold text-white mb-2">Akses Lokasi Dibutuhkan</h3>
-                  <p className="text-xs text-slate-300 mb-6 leading-relaxed">
-                    Izinkan akses lokasi untuk mencatat koordinat bukti.
-                  </p>
-                  <div className="flex gap-3">
-                    <button onClick={onClose} className="flex-1 py-3 rounded-xl bg-slate-800 text-slate-300 font-semibold text-sm transition-colors hover:bg-slate-700">
-                      Batal
-                    </button>
-                    <button onClick={requestGps} className="flex-1 py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm transition-colors hover:bg-emerald-500 shadow-lg shadow-emerald-900/50">
-                      Izinkan GPS
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {gps.status === 'denied' && (
-              <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 px-6 backdrop-blur-sm">
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-sm text-center shadow-2xl">
-                  <MapPin size={32} className="text-rose-400 mx-auto mb-4" />
-                  <h3 className="text-base font-bold text-white mb-2">Lokasi Tidak Tersedia</h3>
-                  <p className="text-sm leading-relaxed text-slate-300 mb-5 break-words">{gps.message}</p>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <button type="button" onClick={onClose} className="flex-1 py-3 px-4 rounded-xl bg-slate-800 text-white font-semibold text-sm">Batal</button>
-                    <button type="button" onClick={requestGps} className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 text-white font-bold text-sm">Coba GPS Lagi</button>
-                  </div>
+            {(gps.status === 'idle' || gps.status === 'denied') && (
+              <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 px-4 backdrop-blur-sm overflow-y-auto">
+                <div className="w-full max-w-sm my-auto py-4">
+                  <GpsPermissionRecoveryAlert dark status={gps.status === 'idle' ? 'prompt' : gps.kind} onRetry={requestGps} onCancel={onClose} />
                 </div>
               </div>
             )}
