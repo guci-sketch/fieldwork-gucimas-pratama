@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (15 Desember 2026, RUN-U):** Owner lapor deploy/SQL RUN-T. Canonical reload + fresh login masih menunjukkan UI lama; RUN-T deployment identity FAIL marker. Ekspor 4 file sample PASS. RUN-U local patches marker, Proses 2, API parity, log redaction; lint/build PASS; thesis 282/282, all 411 PASS/7 SKIP/0 FAIL. RUN-T/R SQL VERIFY, device UAT/RLS live, shared DB compatibility, backup/restore & signoff pending. HOLD / NO-GO data riil.
+**Status keseluruhan (18 Desember 2026, RUN-V v45):** RUN-U live canonical deployment and technician UI verified v44. Owner reported persistent GPS permission denial and requested delayed final documentation. RUN-V candidate fixes technician-only entry permission + real fresh GPS gate, actionable error, retry and resume, and separate disabled-until-signed Documentation button after PIC signature + mandatory private rating. Holds signed handoff in tab memory; same-tab camera cancellation/GPS recovery retains it, reload/logout/task change/edit invalidates. Local lint/build PASS, thesis 298/298, full 427 PASS/7 SKIP/0 FAIL; no SQL/RLS/auth role changes or ERP/DIPMS source changes. RUN-V staging deployment and physical-device UAT/security/export/Admin/backup/signoff pending. GO LIVE HOLD / NO-GO real data.
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -626,3 +626,113 @@ Laporan: FIELDWORK_RUN_T_QA_BLUEPRINT_20261215.md dan FIELDWORK_RUN_T_QA_MATRIX_
 - [ ] U-13 Backup DB + storage & restore drill terpisah, monitoring, secrets rotation, shared ERP/DIPMS smoke, sign-off. Tidak ada SQL APPLY baru RUN-U. Tidak mengubah ERP/DIPMS source.
 - [ ] U-14 Bukti akademik Haversine/UAT responden, keterbatasan teknologi, rekonsiliasi angka aktual.
 Laporan FIELDWORK_RUN_U_QA_RELEASE_REPORT_20261215.md; runbook FIELDWORK_RUN_U_RELEASE_RUNBOOK_20261215.md (22 gate); source FIELDWORK_KANDIDAT_RUN_U_RELEASE_GATE_20261215.zip. Semua outstanding terdahulu dipertahankan; PASS UI/file tidak disetarakan dengan PASS security/runtime.
+
+ 
+## RUN-U DB retest — Checklist v38 (15 Desember 2026)
+- [x] Owner output RUN-T: function_exists/expected_contract/photo_guard_trigger/treatment_guard_trigger/photo_tag_nullable/rls_enabled true, anon/authenticated_execute false. E4 metadata only.
+- [x] T FAIL fingerprint raw dea078e525701340008fbc22ff100606. Reproduksi dari baseline RUN-K exact body dengan CRLF Windows menghasilkan hash yang sama; LF baseline 3dd9221c823d8a9ff30f3d2451b12fa7; expected T LF 8e1aa480c4c3abbc2c5891f99bed5383. Bukan asumsi unknown drift atau bukti patch diterapkan.
+- [x] T V2 SQL APPLY/VERIFY/REVERT dibuat: normalize CRLF→LF saja, exact baseline/target fingerprints, each anchor exactly once, owner/ACL/contract postcheck, transaction/timeout. Tidak mengubah row, RLS atau grant. Local static LF/CRLF roundtrip PASS; real PostgreSQL NOT RUN. REVERT hanya bila dibutuhkan dan terkoordinasi.
+- [ ] Owner backup dan jalankan APPLY V2 di target dummy/staging benar, output VERIFY V2: run_t_installed=true, normalized hash target, metadata RLS/contract/trigger/ACL benar. Stop bila error/mismatch. UAT photo slot dan concurrency pending.
+- [x] R VERIFY ERROR 42P01 missing fieldwork_run_r_private.pic_feedback. Private storage tidak tersedia pada project diperiksa; penyebab instalasi belum dikonfirmasi. Jangan langsung ulang APPLY/REVERT; VERIFY lama mengasumsikan table exist.
+- [x] R DIAGNOSTIC V2 read-only disiapkan menggunakan to_regclass/to_regprocedure dan OID/null guard, aggregate legacy count tanpa feedback/PII, prerequisites, attendance fingerprints/markers, fixture eligibility. Tidak menjalankan SQL live.
+- [ ] Owner kirim output R diagnostic; tentukan absent vs partial/drift. Jika absent dan prerequisites/backup/ERP maintenance disetujui, review RUN-R PREVIEW yang rollback dan APPLY hanya setelah hasil preview lulus. Shared ERP compatibility dan runtime PIC privacy tetap gate.
+- [ ] RUN-U deployment identity, semua P0/P1, UAT device/role/tenant/Storage, backup/restore dan go-live signoff.
+Berkas revisi: FIELDWORK_RUN_T_PHOTO_APPLY_V2_20261215.sql; FIELDWORK_RUN_T_PHOTO_VERIFY_V2_20261215.sql; FIELDWORK_RUN_T_PHOTO_REVERT_V2_20261215.sql; FIELDWORK_RUN_R_PIC_PRIVACY_DIAGNOSTIC_V2_20261215.sql. V2 menggantikan file T lama untuk target Windows/CRLF. Semua histori dipertahankan; tidak ada ZIP source baru.
+
+
+## RUN-T DB regression — Checklist v39 (15 Desember 2026)
+- [x] Owner menjalankan APPLY V2: ERROR 42601 syntax error at end of input di EXECUTE reconstructed fieldwork_k_guard_child(). Fingerprint dan guard preflight telah terlewati.
+- [x] Root cause direproduksi persis di PGlite 0.6.3 (PostgreSQL 19.0 WASM): kondisi PL/pgSQL IF memuat CASE tanpa kurung sehingga THEN internal menjadi terminator. V2 gagal 42601, rollback baseline raw CRLF/normalized LF utuh pada fixture.
+- [x] V3 perubahan minimal: parenthesize CASE comparison, set local check_function_bodies=on, konsistensi target normalized hash 2a198e4e3fe0e8f23e68345880b9c320; K LF/CRLF fingerprint check, exact replacement, transaction, owner/ACL/contract/RLS/trigger precheck tetap utuh.
+- [x] Real PostgreSQL local fixture: APPLY/VERIFY, idempotency, REVERT/VERIFY, re-APPLY, CRLF/LF baseline, gallery metadata, 2 process+1 BEFORE+1 AFTER limit, tag/accuracy/attendance/forged metadata/writability rejections, treatment identity guard PASS. No live DB touched. Helper bodies and RLS in fixture are simplified; not end-to-end security or concurrency proof.
+- [ ] Owner backup, select intended staging Supabase project, execute complete V3 APPLY only (no RLS disable), return VERIFY JSON: run_t_installed=true, normalized hash 2a198e4e3fe0e8f23e68345880b9c320; metadata fields correct. V1/V2 retired.
+- [ ] V3 REVERT only if rollback needed; it restores K function logic/normalized hash, not data rows already written under V3.
+- [ ] Run R diagnostic V2 separately if not already done; RUN-R private feedback storage and direct role access still unverified.
+- [ ] RUN-U canonical deployment fingerprint, Android gallery, camera-only attendance, real GPS, concurrency, full role/tenant/Storage UAT, export files, shared ERP compatibility, backup/restore. GO-LIVE remains HOLD.
+
+
+## RUN-T V3 staging metadata verification — Checklist v40 (15 Desember 2026)
+- [x] T-V3-DB-01 Owner submitted two identical VERIFY outputs. Both report run_t_installed=true, function_exists=true, expected_contract=true, body_hash_raw=body_hash_normalized=expected_run_t_hash=2a198e4e3fe0e8f23e68345880b9c320. PASS for installed function fingerprint; no need to rerun APPLY/REVERT.
+- [x] T-V3-DB-02 Both outputs show rls_enabled=true, photo_guard_trigger=true, treatment_guard_trigger=true, photo_tag_nullable=true, anon_execute=false, authenticated_execute=false. PASS metadata only; actual authorization/tenant/runtime/concurrency not inferred. Evidence owner-provided staging VERIFY output, not direct connector execution; backup not independently confirmed.
+- [ ] R-DB-01 Owner still needs to run FIELDWORK_RUN_R_PIC_PRIVACY_DIAGNOSTIC_V2_20261215.sql; two returned outputs are RUN-T, not RUN-R. Do not install/revert RUN-R blindly; evaluate diagnostic and shared ERP impact before proceeding.
+- [ ] T-V3-UAT Android gallery 2 process slots + BEFORE/AFTER; valid/invalid photos, retry, checkout, role/tenant/team denial and concurrency. Camera-only attendance unchanged. 
+- [ ] U release marker / correct staging deployment, real GPS, full Admin/Teknisi, signature/PIC privacy, exports, shared ERP smoke, backups/restore & owner acceptance. Release HOLD for real-data operation.
+
+
+## RUN-R privacy diagnostic and local PostgreSQL regression — Checklist v41 (15 Desember 2026)
+- [x] R-DB-01 Owner diagnostic: ABSENT, no schema/private table/RPC/checkpoint/null guard; legacy_nonnull=1; exact RUN-K fingerprint 27f4e539bafbaf05d9a52b22791269d4. RLS/attendance ACL/scope/tech/claim preflight compatible; safe preview candidate. Cross-tenant test availability false, no fixtures.
+- [x] R-DB-02 V1 and V2 migration PREVIEW/APPLY/REVERT run on isolated PGlite 0.6.3 PostgreSQL 19 WASM with actual K attendance/auth/scope/report guard and T V3 guard, synthetic schema/RLS; one/two tenant V2 PASS. All built-in role, signature, rating, retry, feedback direct access and cleanup assertions passed; original legacy value restored. No target DB write. Local fixture differs from deployment; not live UAT.
+- [x] R-DB-03 V2 PREVIEW/APPLY identical transaction body, mandatory exact normalized K and T fingerprints, CRLF normalization, legacy value equality check, exact postpatch R fingerprint 0e073625ce0fa4606f34b1feb26df798, T guard preserved and RLS checked. PREVIEW rollback JSON verifies baseline and no fixtures.
+- [x] R-DB-04 Shared ERP local baseline has legacy customer_feedback read/write paths (workReportRoutes.ts:398, reportMapper.ts:91, src/shared/api/workReports.ts:544). Global legacy-null constraint could reject old checkout or hide old feedback; private FK restricts deletion. Current deployed ERP source unverified. No ERP/DIPMS changes.
+- [ ] R-DB-05 Owner backup intended dummy project, pause attendance/writes during short preview, run entire FIELDWORK_RUN_R_PIC_PRIVACY_PREVIEW_V2_20261215.sql and send JSON. Expect assertions/rollback all true, legacy count=1, fixtures=0, K and T exact fingerprints.
+- [ ] R-DB-06 Owner confirm ERP checkout compatibility/temporary restriction; only after preview and coordination run APPLY V2. Do not run APPLY or REVERT without gate. Then verify aggregate, real role UI/RPC, direct REST/Storage and other tenant.
+- [ ] U release candidate staging identity, mobile gallery/camera GPS, signatures/PIC, exports, security, ERP smoke, backup/restore and sign-off. Go-live HOLD.
+
+
+## RUN-R V2 target PREVIEW — Checklist v42 (15 Desember 2026)
+- [x] R-DB-05 Owner-provided preview JSON: preview_assertions_passed=true; rollback_rpc_absent, rollback_schema_absent, rollback_storage_absent=true; legacy_nonnull_after_rollback=1; fixtures_remaining=0. PASS target preview according to user output; backup and downtime not independently verified.
+- [x] K/T preservation: attendance_normalized_hash=27f4e539bafbaf05d9a52b22791269d4 and run_t_guard_normalized_hash=2a198e4e3fe0e8f23e68345880b9c320, exactly baseline. No persistent RUN-R change from preview.
+- [x] R-DB-06 Owner confirmed “Ya, prioritaskan skripsi; ERP boleh dibatasi sementara” after explicit disclosure that old ERP checkout may be rejected and legacy rating no longer displayed. No ERP/DIPMS source change. Prioritize Fieldwork in dummy/staging only.
+- [ ] R-DB-07 Owner ensure correct Supabase dummy/staging, backup, pause ERP/Fieldwork writes briefly, execute entire FIELDWORK_RUN_R_PIC_PRIVACY_APPLY_V2_20261215.sql (tested local and identical preview body) with RLS ON, send final run_r_verify JSON. Expected exact R hash 0e073625ce0fa4606f34b1feb26df798, T V3 unchanged; storage/read RPC/constraint/RLS true; legacy_nonnull=0; migrated=1 if data unchanged; private direct access/anon RPC/Realtime false; fixtures=0. Stop if error. Do not repeat APPLY or REVERT blindly.
+- [ ] Target cross-tenant admin negative SKIP due to multiple_admin_tenants=false. Real device role/tenant/security and other go-live gates remain pending. No live execution by assistant.
+
+
+## RUN-R V2 target APPLY + RUN-U deployment identity retest — Checklist v43 (15 Desember 2026)
+- [x] R-DB-07 Owner run_r_verify output: storage_installed/read_rpc/rls_enabled/legacy_null_guard/attendance_has_rating_marker=true; legacy_nonnull=0, stored_reviews=1, legacy_reviews_migrated=1, new_signed_reviews=0, fixtures_remaining=0. Source legacy preserved count; no rating fabricated. anon_rpc_execute=false; authenticated_rpc_execute=true; anon_private_schema/table=false; authenticated_private_schema/read/write=false; service_role_private_schema=false; private_realtime=false. PASS metadata/aggregate. Owner output not independent target connector; backup not independently confirmed.
+- [x] R/T compatibility exact attendance_normalized_hash=0e073625ce0fa4606f34b1feb26df798; run_t_guard_normalized_hash=2a198e4e3fe0e8f23e68345880b9c320. No rerun APPLY/REVERT R/T.
+- [ ] R-UAT: completed_missing_private_feedback=1, legacy gap requires reconciliation without synthetic rating; new signed reviews=0, real checkout new rating private storage/admin read and technical denial pending. multiple_admin_tenants=false, cross-tenant target negative skipped; local fixture tests not substituted for live.
+- [x] U-ID-RETEST browser canonical staging direct session after reload ~11:06 WIB. Technician home and existing QA worksheet opened read-only. Login session still active; no new record/attendance/signature/photo submitted.
+- [x] U-ID-FAIL actual worksheet shows WO-4483, voice dictation checkbox visible, only Ambil Foto controls (no gallery entry visible), premature “TTD + penilaian rahasia”, “Lanjut ke Tanda Tangan & Feedback”, visible technician-facing rating confidentiality footer. Release meta absent, direct canonical /fieldwork-release.json returned Vercel 404. Build identity FAIL; exact deployed version unknown. Not claiming browser-tested current RUN-U. 
+- [x] Candidate ZIP verified local: public/fieldwork-release.json release RUN-U-20261215, index.html meta fieldwork-release, expected button “Lanjut ke Tanda Tangan”, Vercel marker header no-store, sha256 252f98974413f3b71813e152ebc46772e0825e40c21e9c6844b3dbc73251d852. No new source ZIP required.
+- [ ] Owner deploy correct candidate FIELDWORK_KANDIDAT_RUN_U_RELEASE_GATE_20261215.zip in Fieldwork project (correct repo/branch/root/build, same Supabase env, VTT disabled); confirm canonical domain routes to correct Ready deployment or provide accessible unique deployment URL. Return marker JSON and deployment identity; no credentials. 
+- [ ] Repeat all RUN-U browser Admin/Technician tests only against verified candidate. Device GPS/camera/gallery, rating/private read, export binaries, task/date/archive, role/storage/tenant, shared ERP impact, restore/sign-off pending. HOLD GO-LIVE.
+
+## RUN-U canonical staging retest — Checklist v44 (15 Desember 2026)
+
+Scope: browser black-box, active canonical staging Fieldwork only. Existing dummy QA report #4483 (QA_RUN_L_20261214_SELF_CLAIM). Prior owner-provided RUN-R/RUN-T SQL VERIFY unchanged; no SQL applied or reverted, no ERP/DIPMS actions.
+
+| Case | Requirement | Actual observation | Result |
+|---|---|---|---|
+| U44-ID-01 | Correct deploy | Canonical /fieldwork-release.json rendered application fieldwork-skripsi, release RUN-U-20261215; HTML meta fieldwork-release RUN-U-20261215 matched. | PASS live; prior wrong-build defect resolved |
+| U44-TECH-01 | Resume assigned task | Existing signed-in technician, one active QA task, radius 100m, opened worksheet. Fresh login not exercised. | PASS |
+| U44-TECH-02 | VTT hidden / copy | Manual Catatan dan Saran only, no Dikte; Tugas #4483 rather than WO. No confidentiality/rating copy before PIC handoff; CTA Lanjut ke Tanda Tangan. | PASS on observed UI, not full-system copy or flag-bypass audit |
+| U44-TECH-03 | Mandatory inspection | Blank inspection rejected with readable validation text. | PASS |
+| U44-TECH-04 | Monitoring only | Tidak ditemukan hama, Monitoring saja, area selected; notice Admin must review, pesticide not required. | PASS UI |
+| U44-TECH-05 | Photo slots | 0/4; Kondisi Awal, Proses 1, Proses 2 (disabled until Proses 1), Hasil Akhir. | PASS UI |
+| U44-TECH-06 | Gallery option + provenance | Source modal Kamera / Pilih dari Galeri; notice upload device/time instead of claiming capture location/time. Browser denied GPS, both controls disabled, actionable error. Cancel leaves 0/4. | PASS negative & UI; real gallery upload BLOCKED |
+| U44-TECH-07 | Technician signature required | Empty rejected. Synthetic X on explicitly dummy fixture accepted for UI transition, no real signature. | PASS |
+| U44-TECH-08 | Save then client signature | Simpan dan Lanjut opened Tanda Tangan Pelanggan, not checkout. | PASS |
+| U44-TECH-09 | Client signature required | Confirm empty rejected, synthetic X with explicitly synthetic QA PIC name opened Penilaian Layanan after animation. | PASS |
+| U44-TECH-10 | Rating selection and privacy-in-UI | Rating absent until signature confirmation. Empty selection rejected; 3-star synthetic QA selection + clearly labelled QA comment; copy Konfirmasi dan Selesaikan, no WO. | PASS UI; backend privacy not proven |
+| U44-TECH-11 | Checkout photo last | Only after rating confirmation opened Dokumentasi Akhir, camera-only checkout instruction. No real checkout submitted. Back confirmation required; client signature must be re-entered. | PASS transition, submit NOT RUN |
+| U44-TECH-12 | Safe exit | Returned to worksheet, cleared technician X via confirmation; UI shows Wajib diisi, exits with local-draft warning, signature/GPS re-entry required. Home still Berlangsung, 0 completed; test fields may remain in local draft, no new final report claimed. | PASS UI |
+| U44-TECH-13 | Schedule tabs/date | Hari Ini empty, Kemarin contains active #4483, Mendatang empty, Arsip empty, Semua includes #4483; exact date 2026-12-14 returned task, 2026-12-15 empty, cleared filter. | PASS filter & tab navigation; populated archive/next day fixture NOT RUN |
+| U44-DB-01 | R/T installed | Owner v43 exact verified hashes. | PASS metadata only |
+| U44-ADMIN-01 | Current-build Admin retest | Not re-tested this session; secure login needed to switch role. Earlier build evidence not substituted. | NOT RUN |
+| U44-REL-01 | Real device E2E | Positive GPS, actual gallery upload, camera attendance, checkout and new PIC private storage/admin retrieval, export binaries, offline/retry, positive archive, review. | BLOCKED / NOT RUN |
+| U44-SEC-01 | Live role/tenant access | Direct RLS/RPC/Storage, cross-tenant negative, token/legacy function, concurrency/race, no spoof-proof browser GPS claim. | NOT RUN |
+| U44-REL-02 | Release ops | Admin retest including bulk import, warranty/control, exports; backups/restore, secret rotation, audit, ERP compatibility and UAT sign-off. | NOT RUN |
+
+- [x] Close v43 deployment identity defect after matching canonical marker and HTML meta.
+- [x] Re-test critical signature/hidden PIC/checkout order/wording and disabled VTT in actual RUN-U technician UI.
+- [x] Re-test date filter and archive navigation; no completed fixture available to this technician.
+- [x] No new source defect confirmed in exercised scope; no speculative patch or SQL rerun. Existing historical defects outside this scope remain open until independently tested.
+- [ ] Secure Admin session and current-build regression, including report/export.
+- [ ] Android/iOS real device test with explicit permissions; no simulated GPS or false photographic evidence; verify final persisted report, PIC privacy and Admin review.
+- [ ] Complete RLS/tenant/Storage/backup/restore/ERP smoke/signoff gates, reconcile existing legacy missing PIC feedback without fabrication.
+
+Release decision: HOLD. Verified deployment identity and technician UI transitions are not equivalent to live backend/end-to-end signoff.
+
+## RUN-V GPS gate and separate checkout — Checklist v45 (18 Desember 2026)
+- [x] V-GPS-01 owner screenshot: GPS phone active but site geolocation permission denied. Root cause code: dismissible once-per-session prompt, denial dismissed, insufficient recovery. Exact reason of browser/OS denial not independently established.
+- [x] V-FLOW-01 owner screenshot and prior RUN-U: checkout handoff modal appeared immediately after PIC rating. Owner confirms technician-only GPS gate and hidden PIC rating retained.
+- [x] V-IMP-01 Gate before technician dashboard: permission query + fresh valid device sample, retry/logout, no skip, re-check permission on resume/change; previously admitted worksheet preserved under inert gate. Admin unaffected.
+- [x] V-IMP-02 Shared geolocation reader with timeout, valid sample, abort, safe diagnostics, denied/no-fallback, bounded coarse fallback/refinement, action guidance. Camera retry invalidates stale evidence, permission checked before commit. Fresh GPS still required for each photo/attendance; no spoof-proof claim.
+- [x] V-IMP-03 After technician/client signature and PIC rating, close modal and hold prepared handoff in current component memory, render disabled/enabled final button separately. Worksheet main locked until explicit confirmed edit; camera/bottom-sheet cancellation returns signed ready. No signature or rating written to local/session storage; refresh/logout/switch/leave/explicit edit invalidate. No real data submission in local tests.
+- [x] V-TEST local lint/build exit0; thesis 298/298 PASS; all 434 total, 427 PASS, 7 SKIP, 0 FAIL. 16 additional tests. Old direct ExecutorHome assertion intentionally updated to enforce new gate only on Technician. Build existing 3 warnings. Local mock/SSR tests not live browser.
+- [x] V-SQL no migration/SQL/RLS or shared ERP/DIPMS changes. Keep existing RUN-T V3 / RUN-R V2 install; no repeat APPLY/REVERT.
+- [ ] V-01 Deploy RUN-V candidate to canonical Fieldwork staging, verify release marker RUN-V-20261218.
+- [ ] V-02–V-06 real Android permission Ask/Block/Allow, device location disabled, timeout/offline/recovery, previously denied site and Admin no GPS.
+- [ ] V-07–V-12 real client sign/hidden rating, separate final button, cancellation/retry, edit re-sign, permission revocation/recovery in same tab, reload/logout isolation.
+- [ ] V-13–V-14 actual camera/gallery/attendance and persistence, Admin review/export, private PIC retrieval, security/tenant/Storage/races/backup and UAT owner acceptance.
+Report FIELDWORK_RUN_V_GPS_CHECKOUT_QA_20261218.md. ZIP FIELDWORK_KANDIDAT_RUN_V_GPS_CHECKOUT_20261218.zip. Release HOLD, all prior live gates remain pending.

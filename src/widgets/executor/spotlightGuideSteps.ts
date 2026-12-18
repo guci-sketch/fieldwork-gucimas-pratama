@@ -221,7 +221,7 @@ export const WORKSHEET_GUIDE_STEPS: SpotlightStep[] = [
     target: 'worksheet-sign',
     title: 'Tanda Tangan',
     description:
-      'Isi tanda tangan teknisi dan data perwakilan pelanggan. Serahkan perangkat untuk tanda tangan pelanggan. Ambil foto akhir setelah proses tersebut selesai.',
+      'Isi tanda tangan teknisi dan data perwakilan pelanggan. Serahkan perangkat untuk tanda tangan pelanggan. Ambil foto akhir melalui tombol Dokumentasi Akhir setelah proses tersebut selesai.',
   },
 ];
 

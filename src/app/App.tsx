@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { MotionConfig } from "framer-motion";
+import { TechnicianGpsGate } from "@/app/providers/TechnicianGpsGate";
 import { AuthProvider, useAuth } from "@/app/providers/AuthContext";
 
 const AdminDashboard = lazy(() =>
@@ -37,7 +38,7 @@ const Shell = () => {
     }
 
     if (user.role === 'TEKNISI_LAPANGAN') {
-        return <ExecutorHome />;
+        return <TechnicianGpsGate key={`${user.companyId}:${user.uid}`} onLogout={logout}><ExecutorHome /></TechnicianGpsGate>;
     }
     if (user.role === 'ADMIN') return <AdminDashboard />;
     return (

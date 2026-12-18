@@ -56,3 +56,19 @@ export function buildCheckoutEvidence(
     ...(prefill.monitoringNotes ? { notes: prefill.monitoringNotes } : {}),
   };
 }
+
+/** Only an in-scope WORKING report with an in-tab signed handoff can unlock final documentation. */
+export function isCheckoutPrepared(
+  pending: PendingCheckout | null, identity: string, reportId: string,
+  reportStatus: string, stage: 'PIC' | 'SIGNED' | 'CHECKOUT' | undefined, needsRefresh: boolean,
+): boolean {
+  return (stage === 'SIGNED' || stage === 'CHECKOUT') && reportStatus === 'WORKING' &&
+    !needsRefresh && matchesPendingCheckout(pending, identity, reportId);
+}
+
+/** Stage transitions distinguish closure of the PIC modal from explicit opening of documentation. */
+export const CHECKOUT_STAGE = {
+  afterPicConfirmed: 'SIGNED',
+  afterDocumentationRequested: 'CHECKOUT',
+  afterDocumentationDismissed: 'SIGNED',
+} as const;

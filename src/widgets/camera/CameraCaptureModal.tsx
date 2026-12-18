@@ -6,6 +6,7 @@ import { formatDistance } from '@/shared/utils/geo';
 import { PhotoType } from '@/entities/types';
 import { isGalleryAllowed, validateGalleryPhoto, type ProgressPhotoSource } from '@/shared/utils/galleryPhoto';
 import { isUsableLocation } from '@/shared/utils/locationEvidence';
+import { gpsFailureKind, gpsHelp, queryLocationPermission, readFreshDeviceLocation } from '@/shared/utils/deviceGps';
 import { assessAttendancePreview } from '../executor/fieldAttendanceUi';
 
 interface CameraCaptureModalProps {
@@ -48,9 +49,9 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
-  const gpsRequestRef = useRef(0);
-  const gpsWatchRef = useRef<number | null>(null);
-  const gpsTimerRef = useRef<number | null>(null);
+  const gpsRequestRef = useRef<AbortController | null>(null);
+  const gpsRevokedRef = useRef(false);
+  const gpsEpochRef = useRef(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -71,85 +72,59 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const cancelGpsWatch = useCallback(() => {
-    gpsRequestRef.current++;
-    if (gpsWatchRef.current !== null) navigator.geolocation?.clearWatch(gpsWatchRef.current);
-    if (gpsTimerRef.current !== null) window.clearTimeout(gpsTimerRef.current);
-    gpsWatchRef.current = null;
-    gpsTimerRef.current = null;
+    gpsRequestRef.current?.abort();
+    gpsRequestRef.current = null;
   }, []);
-
   const requestGps = useCallback(() => {
     cancelGpsWatch();
-    const request = gpsRequestRef.current;
+    gpsEpochRef.current++; gpsRevokedRef.current = true;
+    const controller = new AbortController();
+    gpsRequestRef.current = controller;
     setGps({ status: 'locating' });
-    if (!navigator.onLine) {
-      setGps({ status: 'denied', message: 'Internet wajib untuk bukti lokasi. Sambungkan internet dan coba lagi.' });
-      return;
-    }
-    if (!navigator.geolocation) {
-      setGps({ status: 'denied', message: 'Perangkat ini tidak mendukung layanan lokasi.' });
-      return;
-    }
-
-    let bestPos: GeolocationPosition | null = null;
-    const commitPos = (pos: GeolocationPosition) => {
-      if (request !== gpsRequestRef.current) return;
-      cancelGpsWatch();
-      if (!isUsableLocation(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy)) {
-        setGps({ status: 'denied', message: 'Perangkat tidak memberikan lokasi atau akurasi yang valid. Aktifkan GPS dan coba lagi.' });
-        return;
-      }
-      setGps({
-        status: 'ready',
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-        accuracy: pos.coords.accuracy,
-        measuredAt: pos.timestamp,
-      });
-    };
-
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        if (request !== gpsRequestRef.current) return;
-        bestPos = pos;
-        if (pos.coords.accuracy > 0 && pos.coords.accuracy <= 30) {
-          commitPos(pos);
-          return;
-        }
-
-        if (navigator.geolocation.watchPosition) {
-          gpsWatchRef.current = navigator.geolocation.watchPosition(
-            p => {
-              if (request !== gpsRequestRef.current) return;
-              if (p.coords.accuracy > 0) {
-                if (!bestPos || p.coords.accuracy < bestPos.coords.accuracy) bestPos = p;
-                if (p.coords.accuracy <= 20) commitPos(p);
-              }
-            },
-            () => {},
-            { enableHighAccuracy: true, maximumAge: 0 }
-          );
-          gpsTimerRef.current = window.setTimeout(() => {
-            if (bestPos) commitPos(bestPos);
-          }, 3200);
-        } else commitPos(pos);
-      },
-      err => {
-        if (request !== gpsRequestRef.current) return;
-        if (err.code === err.PERMISSION_DENIED) {
-          cancelGpsWatch();
-          setGps({ status: 'denied', message: 'Izin lokasi ditolak. Aktifkan GPS peramban.' });
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(commitPos, err2 => {
-          if (request !== gpsRequestRef.current) return;
-          cancelGpsWatch();
-          setGps({ status: 'denied', message: err2.code === err2.PERMISSION_DENIED ? 'Izin lokasi ditolak. Aktifkan GPS peramban.' : 'Sinyal GPS lemah atau tidak tersedia. Pastikan fitur Lokasi HP menyala.' });
-        }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 });
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+    setSubmitError(null);
+    // A refreshed GPS sample must never be attached to a photograph captured earlier.
+    setCapturedBlob(null); setCapturedPreviewUrl(null); setCapturedSource(undefined);
+    void readFreshDeviceLocation({ signal: controller.signal, refineMs: 3200 }).then(pos => {
+      if (controller.signal.aborted || gpsRequestRef.current !== controller) return;
+      gpsRevokedRef.current = false;
+      setGps({ status: 'ready', latitude: pos.coords.latitude, longitude: pos.coords.longitude,
+        accuracy: pos.coords.accuracy, measuredAt: pos.timestamp });
+    }).catch(err => {
+      if (controller.signal.aborted || gpsRequestRef.current !== controller) return;
+      const kind = gpsFailureKind(err);
+      setGps({ status: 'denied', message: reportFailure('GPS_CAMERA_'+kind,err,gpsHelp(kind)).message });
+    }).finally(() => { if (gpsRequestRef.current === controller) gpsRequestRef.current = null; });
   }, [cancelGpsWatch]);
+
+  // Permission can change while the tab is backgrounded in OS/browser settings.
+  useEffect(() => {
+    let alive = true;
+    let current: PermissionStatus | null = null;
+    let sequence = 0;
+    const onPermissionChange = () => { void inspect(); };
+    const inspect = async () => {
+      const token = ++sequence;
+      const result = await queryLocationPermission();
+      if (!alive || token !== sequence) return;
+      if (current) current.removeEventListener('change', onPermissionChange);
+      current = result;
+      if (current) current.addEventListener('change', onPermissionChange);
+      if (result?.state === 'denied' || (result?.state === 'prompt' && !gpsRequestRef.current)) {
+        gpsRevokedRef.current = true; gpsEpochRef.current++;
+        cancelGpsWatch();
+        setCapturedBlob(null); setCapturedPreviewUrl(null); setCapturedSource(undefined);
+        setGps({ status: 'denied', message: gpsHelp('permission') });
+      } else if (result?.state === 'granted' && gpsRevokedRef.current && !gpsRequestRef.current) {
+        requestGps();
+      }
+    };
+    const resume = () => { if (document.visibilityState === 'visible') void inspect(); };
+    void inspect();
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => { alive = false; if (current) current.removeEventListener('change', onPermissionChange);
+      window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume); };
+  }, [cancelGpsWatch, requestGps]);
 
   useEffect(() => {
     if (!cameraEnabled) return;
@@ -224,7 +199,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   // Auto-request GPS saat modal kamera dibuka supaya teknisi tidak perlu klik ekstra jika izin sudah diberikan
   useEffect(() => {
     requestGps();
-    return cancelGpsWatch;
+    return () => { gpsEpochRef.current++; cancelGpsWatch(); };
   }, [requestGps, cancelGpsWatch]);
 
   useEffect(() => {
@@ -286,7 +261,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       setSubmitError('Internet wajib untuk menyimpan bukti.');
       return false;
     }
-    if (gps.status !== 'ready') {
+    if (gps.status !== 'ready' || gpsRevokedRef.current) {
       setSubmitError('Lokasi perangkat belum tersedia. Aktifkan GPS dan coba lagi.');
       return false;
     }
@@ -307,6 +282,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     if (!file || (fromGallery && !allowGallery)) return;
     if (gps.status !== 'ready' || !ensureFreshGps()) return;
 
+    const gpsEpoch = gpsEpochRef.current;
     setIsProcessing(true);
     setSubmitError(null);
     const objectUrl = URL.createObjectURL(file);
@@ -320,6 +296,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       });
 
       if (fromGallery && img.naturalWidth * img.naturalHeight > 48_000_000) throw new Error('Resolusi foto terlalu besar. Pilih foto maksimal 48 megapiksel.');
+      if (gpsEpoch !== gpsEpochRef.current || gpsRevokedRef.current || !ensureFreshGps()) return;
       const effectiveLat = gps.latitude;
       const effectiveLng = gps.longitude;
       const effectiveAccuracy = gps.accuracy;
@@ -340,6 +317,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       });
 
       const blob = await canvasToJpegBlob(canvas);
+      if (gpsEpoch !== gpsEpochRef.current || gpsRevokedRef.current) return;
       setCapturedSource(fromGallery ? 'GALLERY' : undefined);
       setCapturedBlob(blob);
       setCapturedPreviewUrl(URL.createObjectURL(blob));
@@ -360,12 +338,14 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       setSubmitError('Kamera belum siap menampilkan gambar. Tunggu sebentar lalu coba lagi.');
       return;
     }
+    const gpsEpoch = gpsEpochRef.current;
     setIsProcessing(true);
     setSubmitError(null);
     setIsShutterActive(true);
     window.setTimeout(async () => {
       setIsShutterActive(false);
       try {
+        if (gpsEpoch !== gpsEpochRef.current || gpsRevokedRef.current || !ensureFreshGps()) return;
         const canvas = applyWatermarkToCanvas(videoRef.current!, {
           projectName,
           executorName,
@@ -379,6 +359,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           distanceMeters: distance,
         });
         const blob = await canvasToJpegBlob(canvas);
+        if (gpsEpoch !== gpsEpochRef.current || gpsRevokedRef.current) return;
         setCapturedSource(undefined);
         setCapturedBlob(blob);
         setCapturedPreviewUrl(URL.createObjectURL(blob));
@@ -406,6 +387,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     if (!capturedBlob || gps.status !== 'ready' || !ensureFreshGps()) return;
     if (isSubmitting || isSubmittingRef.current) return;
 
+    const gpsEpoch = gpsEpochRef.current;
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     dialogRef.current?.focus();
@@ -413,6 +395,17 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     streamRef.current?.getTracks().forEach(t => t.stop());
 
     try {
+      const permission = await queryLocationPermission();
+      if (permission && permission.state !== 'granted') {
+        gpsRevokedRef.current = true; gpsEpochRef.current++;
+        setGps({ status:'denied', message: gpsHelp('permission') });
+        setCapturedBlob(null); setCapturedPreviewUrl(null); setCapturedSource(undefined);
+        throw new Error(gpsHelp('permission'));
+      }
+      if (gpsEpoch !== gpsEpochRef.current || gpsRevokedRef.current || !ensureFreshGps()) {
+        setCapturedBlob(null); setCapturedPreviewUrl(null); setCapturedSource(undefined);
+        throw new Error('Izin atau sampel GPS berubah. Ambil ulang foto setelah GPS aktif.');
+      }
       await onCaptureComplete({
         photoBlob: capturedBlob,
         latitude: gps.latitude,
@@ -470,6 +463,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               <div className="max-w-sm px-6 text-center space-y-3">
                 <h2 className="text-lg font-bold">Tambah foto dokumentasi</h2>
                 <p className="text-sm text-slate-300">Ambil foto baru atau pilih foto yang sudah ada. Untuk galeri, lokasi dan waktu yang dicatat adalah saat unggah, bukan saat foto diambil.</p>
+                {gps.status === 'locating' && <p role="status" className="text-sm text-amber-300">Memeriksa GPS perangkat...</p>}
               </div>
             )}
             <video
@@ -595,8 +589,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-sm text-center shadow-2xl">
                   <MapPin size={32} className="text-rose-400 mx-auto mb-4" />
                   <h3 className="text-base font-bold text-white mb-2">Lokasi Tidak Tersedia</h3>
-                  <p className="text-xs text-slate-300 mb-6">{gps.message}</p>
-                  <div className="flex gap-3">
+                  <p className="text-sm leading-relaxed text-slate-300 mb-5 break-words">{gps.message}</p>
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <button type="button" onClick={onClose} className="flex-1 py-3 px-4 rounded-xl bg-slate-800 text-white font-semibold text-sm">Batal</button>
                     <button type="button" onClick={requestGps} className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 text-white font-bold text-sm">Coba GPS Lagi</button>
                   </div>

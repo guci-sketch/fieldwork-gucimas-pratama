@@ -1,9 +1,10 @@
+import { readFreshDeviceLocation, gpsFailureKind, gpsHelp } from '@/shared/utils/deviceGps';
+import { WorksheetCheckoutActions } from './WorksheetCheckoutActions';
 import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  ArrowRight,
   Bug,
   Camera,
   Check,
@@ -52,7 +53,6 @@ import { ReportNotesVoiceControl } from './ReportNotesVoiceControl';
 import {
   formatAccuracyLabel,
   formatWorkPointCoordinates,
-  mapGeolocationErrorToIndonesian,
   WorkPointLocation,
 } from './workPointLocationUtils';
 import type { SyncConnectivityState } from './offlineSyncUtils';
@@ -84,6 +84,9 @@ interface TechnicianWorksheetProps {
   onViewPhoto: (photo: DocumentationPhoto) => void;
   onSaveTreatment: (input: TreatmentInput) => Promise<void>;
   onProceedToClientSign: (prefill: WorksheetClientPrefill) => void;
+  checkoutPrepared?: boolean;
+  onOpenCheckout: () => void;
+  onInvalidateCheckout: () => void;
 }
 
 interface TermiteSpeciesEntry {
@@ -349,6 +352,9 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
   onViewPhoto,
   onSaveTreatment,
   onProceedToClientSign,
+  checkoutPrepared = false,
+  onOpenCheckout,
+  onInvalidateCheckout,
 }) => {
   const effectiveSyncState: SyncConnectivityState =
     syncState ?? (!isOnline ? 'offline' : isSyncing ? 'syncing' : pendingCount > 0 ? 'unstable' : 'online');
@@ -391,6 +397,9 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
     setDictationActive(active);
   }, []);
   const [isCapturingLocation, setIsCapturingLocation] = useState(false);
+  const previewGpsRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => previewGpsRequest.current?.abort(), []);
+  useEffect(() => { if (checkoutPrepared) { previewGpsRequest.current?.abort(); setIsCapturingLocation(false); } }, [checkoutPrepared]);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
   const [draftSaved, setDraftSaved] = useState(false);
@@ -542,7 +551,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
       tone: 'warning',
       title: 'Keluar dari Form Laporan?',
       description:
-        draftSaved ? 'Isian formulir tersimpan sebagai draf lokal untuk akun ini, tetapi belum terkirim. Tanda tangan dan GPS perlu diisi ulang.' : 'Draf belum dapat disimpan pada perangkat. Perubahan bisa hilang bila Anda keluar.',
+        draftSaved ? 'Isian formulir tersimpan sebagai draf lokal untuk akun ini, tetapi belum terkirim. Jika keluar, tanda tangan dan GPS perlu diisi ulang.' : 'Draf belum dapat disimpan pada perangkat. Perubahan bisa hilang bila Anda keluar.',
       details: [
         { label: 'Nomor Tugas', value: woCode },
         { label: 'Lokasi', value: report.projectName },
@@ -570,7 +579,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
   };
 
   const executeProceed = async () => {
-    if (!sessionCurrent() || proceedLock.current) return;
+    if (!sessionCurrent() || proceedLock.current || checkoutPrepared) return;
     if (dictationActiveRef.current) {
       setValidationMsg('Lepas tombol bicara dan tunggu hingga dikte selesai.');
       return;
@@ -604,51 +613,31 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
   };
 
   const handleSaveCurrentLocation = () => {
+    if (!sessionCurrent() || checkoutPrepared) return;
     setLocationError(null);
-    if (!sessionCurrent()) return;
-    if (!isOnline || !navigator.onLine) {
-      setLocationError('Pengambilan GPS memerlukan internet.');
-      return;
-    }
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setLocationError('Browser ini tidak mendukung fitur GPS lokasi.');
-      return;
-    }
-
+    previewGpsRequest.current?.abort();
+    const controller = new AbortController(); previewGpsRequest.current = controller;
     setIsCapturingLocation(true);
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        if (!sessionCurrent()) return;
-        if (!navigator.onLine) {
-          setLocationError('Koneksi terputus. Ambil ulang GPS saat online.');
-          setIsCapturingLocation(false);
-          return;
-        }
-        const captured: WorkPointLocation = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null,
-          capturedAt: new Date().toISOString(),
-          source: 'MANUAL_GPS',
-        };
-        updateDraft('workPointLocation', captured);
-        setIsCapturingLocation(false);
-      },
-      err => {
-        if (!sessionCurrent()) return;
-        setLocationError(mapGeolocationErrorToIndonesian(err?.code));
-        setIsCapturingLocation(false);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 0,
+    void readFreshDeviceLocation({ signal: controller.signal }).then(pos => {
+      if (!sessionCurrent() || controller.signal.aborted) return;
+      updateDraft('workPointLocation', {
+        latitude: pos.coords.latitude, longitude: pos.coords.longitude,
+        accuracy: Math.round(pos.coords.accuracy), capturedAt: new Date(pos.timestamp).toISOString(),
+        source: 'MANUAL_GPS',
+      });
+    }).catch(err => {
+      if (!sessionCurrent() || controller.signal.aborted) return;
+      const kind = gpsFailureKind(err);
+      setLocationError(reportFailure('GPS_PREVIEW_'+kind,err,gpsHelp(kind)).message);
+    }).finally(() => {
+      if (sessionCurrent() && previewGpsRequest.current === controller) {
+        previewGpsRequest.current = null; setIsCapturingLocation(false);
       }
-    );
+    });
   };
 
   const handleProceed = () => {
-    if (!sessionCurrent() || proceedLock.current) return;
+    if (!sessionCurrent() || proceedLock.current || checkoutPrepared) return;
     if (dictationActiveRef.current) {
       setValidationMsg('Lepas tombol bicara dan tunggu hingga dikte selesai.');
       return;
@@ -828,7 +817,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
           Draf belum tersimpan di perangkat. Pastikan isian dikirim saat online sebelum keluar.
         </p>
       )}
-      <main className="flex-1 px-4 pt-3.5 pb-36 space-y-3.5">
+      <main inert={checkoutPrepared} className="flex-1 px-4 pt-3.5 pb-64 sm:pb-12 space-y-3.5">
         {validationMsg && (
           <div
             role="alert"
@@ -2015,15 +2004,13 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
 
       {/* Sticky Bottom Action Tray */}
       <div className="tech-sticky-tray space-y-2">
-        <button
-          type="button"
-          disabled={isSaving || dictationActive}
-          onClick={handleProceed}
-          className="w-full min-h-[48px] px-4 rounded-xl bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] text-xs font-bold flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
-        >
-          <span>{isSaving ? 'Menyimpan Laporan...' : 'Lanjut ke Tanda Tangan'}</span>
-          <ArrowRight size={16} />
-        </button>
+        <WorksheetCheckoutActions prepared={checkoutPrepared} isOnline={isOnline} busy={isSaving || dictationActive}
+          onSign={handleProceed} onCheckout={onOpenCheckout} onEdit={() => confirmAction({
+            tone: 'warning', title: 'Ubah laporan?',
+            description: 'Pengesahan sebelumnya akan dihapus. Setelah mengubah laporan, minta tanda tangan ulang.',
+            confirmLabel: 'Ubah Laporan', cancelLabel: 'Batal',
+            onConfirm: () => { clearTechSign(); onInvalidateCheckout(); },
+          })} />
         {dictationActive && <p role="status" className="text-center text-[11px] text-[var(--tl-text-variant)]">Lepas tombol bicara dan tunggu hingga dikte selesai.</p>}
       </div>
 

@@ -1,3 +1,4 @@
+import { gpsFailureKind, gpsHelp, readFreshDeviceLocation } from '@/shared/utils/deviceGps';
 import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { isUsableLocation, requireUsableLocation } from '@/shared/utils/locationEvidence';
 import { attendanceSavedMessage, resolveAttendanceAnchor, resolveFieldSyncStatus } from './fieldAttendanceUi';
@@ -44,7 +45,7 @@ import { PhotoViewerModal } from '../common/PhotoViewerModal';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { CustomerReviewFormModal } from './CustomerReviewFormModal';
 import { CheckoutHandoffModal } from './CheckoutHandoffModal';
-import { buildCheckoutEvidence, matchesPendingCheckout, prepareCheckout, type CheckoutReviewData, type PendingCheckout } from './checkoutFlow';
+import { buildCheckoutEvidence, matchesPendingCheckout, prepareCheckout, isCheckoutPrepared, CHECKOUT_STAGE, type CheckoutReviewData, type PendingCheckout } from './checkoutFlow';
 import { ClaimableTasksPanel } from './ClaimableTasksPanel';
 import { TechnicianWorksheet, WorksheetClientPrefill } from './TechnicianWorksheet';
 import { CompletionPdfWaSheet } from './CompletionPdfWaSheet';
@@ -294,7 +295,7 @@ const ExecutorHomeSession: React.FC = () => {
   // scoped by identity + task and never written to local/session storage or offline queues.
   const [checkoutHandoff, setCheckoutHandoff] = useState<
     | { stage: 'PIC'; report: WorkReport; prefill: WorksheetClientPrefill }
-    | { stage: 'CHECKOUT'; report: WorkReport }
+    | { stage: 'SIGNED' | 'CHECKOUT'; report: WorkReport }
     | null
   >(null);
   const pendingCheckoutRef = useRef<PendingCheckout | null>(null);
@@ -337,8 +338,6 @@ const ExecutorHomeSession: React.FC = () => {
 
   const [selectedProjectDetailId, setSelectedProjectDetailId] = useState<string | null>(null);
   const [isViewingHistoryDetail, setIsViewingHistoryDetail] = useState(false);
-  const [showGpsPrompt, setShowGpsPrompt] = useState(false);
-  const [gpsPermissionStatus, setGpsPermissionStatus] = useState<string>('unknown');
   const { confirmRequest, confirmAction, closeConfirm } = useConfirmAction();
 
   const [pageDirection, setPageDirection] = useState<-1 | 0 | 1>(0);
@@ -379,21 +378,10 @@ const ExecutorHomeSession: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [page]);
 
-  // Escape key closes GPS prompt cleanly
-  useEffect(() => {
-    if (!showGpsPrompt || gpsPermissionStatus === 'granted') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowGpsPrompt(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showGpsPrompt, gpsPermissionStatus]);
-
   // Gently offer opt-in interactive spotlight tour on first visit once Beranda is clear
   useEffect(() => {
     if (isLoading || page !== 'home' || guideMode !== 'idle') return;
     if (
-      showGpsPrompt ||
       showNotifications ||
       showCreateProject ||
       activeCameraAction ||
@@ -417,7 +405,6 @@ const ExecutorHomeSession: React.FC = () => {
     isLoading,
     page,
     guideMode,
-    showGpsPrompt,
     showNotifications,
     showCreateProject,
     activeCameraAction,
@@ -447,37 +434,11 @@ const ExecutorHomeSession: React.FC = () => {
     return list.length;
   }, []);
 
-  // GPS Permission Check
-  useEffect(() => {
-    let cancelled = false;
-    let permission: PermissionStatus | null = null;
-    if (navigator.permissions && navigator.permissions.query) {
-      navigator.permissions.query({ name: 'geolocation' }).then(result => {
-        if (cancelled) return;
-        permission = result;
-        setGpsPermissionStatus(result.state);
-        if (result.state === 'prompt' && !sessionStorage.getItem('gps_prompted')) {
-          setShowGpsPrompt(true);
-          sessionStorage.setItem('gps_prompted', 'true');
-        }
-        result.onchange = () => {
-          setGpsPermissionStatus(result.state);
-          if (result.state === 'granted') {
-            setShowGpsPrompt(false);
-            trackLocation();
-          }
-        };
-      }).catch(() => { /* browser permissions API not available */ });
-    }
-    return () => { cancelled = true; if (permission) permission.onchange = null; };
-  }, [identity]);
-
   const lastLocationRef = useRef<{ latitude: number; longitude: number; timestamp: number } | null>(null);
 
   const trackLocation = useCallback(() => {
     if (!navigator.geolocation || !navigator.onLine || !identity) return;
-    navigator.geolocation.getCurrentPosition(
-      pos => {
+    void readFreshDeviceLocation().then(pos => {
         if (!navigator.onLine || identityRef.current !== identity) return;
         const { latitude, longitude, accuracy } = pos.coords;
         if (!isUsableLocation(latitude, longitude, accuracy) || accuracy > 150) return;
@@ -486,14 +447,13 @@ const ExecutorHomeSession: React.FC = () => {
           if (dist > 50000) return;
         }
         lastLocationRef.current = { latitude, longitude, timestamp: Date.now() };
-        // A historical GPS ping must never be replayed as a current position.
         postLocation({ latitude, longitude, accuracy }).catch(err => {
           if (isNetworkOfflineError(err) && navigator.onLine) setIsNetworkUnstable(true);
         });
-      },
-      err => console.warn('Background GPS error:', err),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
-    );
+      }).catch(err => { if (identityRef.current === identity) {
+        const kind = gpsFailureKind(err);
+        reportFailure('GPS_BACKGROUND_'+kind,err,gpsHelp(kind));
+      } });
   }, [identity]);
 
   useEffect(() => {
@@ -913,7 +873,19 @@ const ExecutorHomeSession: React.FC = () => {
     const { report, prefill } = checkoutHandoff;
     pendingCheckoutRef.current = prepareCheckout({ identity, reportId: report.id, prefill, review });
     // Unmount the PIC modal immediately. No review is displayed while the technician captures.
-    setCheckoutHandoff({ stage: 'CHECKOUT', report });
+    setCheckoutHandoff({ stage: CHECKOUT_STAGE.afterPicConfirmed, report });
+  };
+
+  const handleShowCheckout = () => {
+    if (checkoutHandoff?.stage !== 'SIGNED' || checkoutCommitLock.current || activeCameraAction || !navigator.onLine) return;
+    const { report } = checkoutHandoff;
+    if (!matchesPendingCheckout(pendingCheckoutRef.current, identity, report.id) ||
+        activeTaskReport?.id !== report.id || activeTaskReport.status !== 'WORKING' || attendanceNeedsRefresh.current) {
+      pendingCheckoutRef.current = null; setCheckoutHandoff(null);
+      setActionError('Status tugas telah berubah. Muat ulang tugas sebelum melanjutkan.');
+      return;
+    }
+    setCheckoutHandoff({ stage: CHECKOUT_STAGE.afterDocumentationRequested, report });
   };
 
   const handleOpenCheckoutCamera = () => {
@@ -930,10 +902,14 @@ const ExecutorHomeSession: React.FC = () => {
   };
 
   const handleReturnToWorksheet = () => {
-    if (checkoutCommitLock.current) return;
+    if (checkoutCommitLock.current || checkoutHandoff?.stage !== 'CHECKOUT') return;
+    setCheckoutHandoff({ stage: CHECKOUT_STAGE.afterDocumentationDismissed, report: checkoutHandoff.report });
+    setActiveCameraAction(null);
+  };
+  const handleInvalidateCheckout = () => {
+    if (checkoutCommitLock.current || checkoutHandoff?.stage !== 'SIGNED') return;
     pendingCheckoutRef.current = null;
     setCheckoutHandoff(null);
-    setActiveCameraAction(null);
   };
 
   const handleRequestSync = () => {
@@ -1087,8 +1063,7 @@ const ExecutorHomeSession: React.FC = () => {
       showCreateProject ||
       viewingPhoto ||
       showChangePassword ||
-      showNotifications ||
-      (showGpsPrompt && gpsPermissionStatus !== 'granted')
+      showNotifications
   );
 
   const syncStatus = resolveFieldSyncStatus({
@@ -1231,7 +1206,7 @@ const ExecutorHomeSession: React.FC = () => {
       </AnimatePresence>
 
       {/* Mobile-First Phone Shell */}
-      <div inert={Boolean(checkoutHandoff)} className={`phone-app ${isWorkflowSubpage ? 'workflow-mode' : ''}`}>
+      <div inert={Boolean(checkoutHandoff && checkoutHandoff.stage !== 'SIGNED')} className={`phone-app ${isWorkflowSubpage ? 'workflow-mode' : ''}`}>
         <AnimatePresence initial={false}>
           {actionError && (
             <motion.div
@@ -2320,6 +2295,11 @@ const ExecutorHomeSession: React.FC = () => {
             onViewPhoto={photo => setViewingPhoto(photo)}
             onSaveTreatment={handleSaveTreatmentFromWorksheet}
             onProceedToClientSign={handleProceedToClientSign}
+            checkoutPrepared={Boolean(checkoutHandoff && activeTaskReport.id === checkoutHandoff.report.id &&
+              isCheckoutPrepared(pendingCheckoutRef.current, identity, activeTaskReport.id, activeTaskReport.status,
+                checkoutHandoff.stage, attendanceNeedsRefresh.current))}
+            onOpenCheckout={handleShowCheckout}
+            onInvalidateCheckout={handleInvalidateCheckout}
           />
         )}
 
@@ -2750,7 +2730,8 @@ const ExecutorHomeSession: React.FC = () => {
           executorName={user.name}
           onCaptureComplete={handleCaptureComplete}
           onClose={() => {
-            setActiveCameraAction(null);
+            if (activeCameraAction.type === 'CHECK_OUT') handleReturnToWorksheet();
+            else setActiveCameraAction(null);
           }}
         />
       )}
@@ -2812,63 +2793,6 @@ const ExecutorHomeSession: React.FC = () => {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {showGpsPrompt && gpsPermissionStatus !== 'granted' && (
-          <motion.div
-            key="gps-permission-modal"
-            role="dialog"
-            aria-modal="true"
-            variants={MODAL_BACKDROP_VARIANTS}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            onClick={() => setShowGpsPrompt(false)}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-[#233144]/60 backdrop-blur-xs p-4"
-          >
-            <motion.div
-              variants={MODAL_PANEL_VARIANTS}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              onClick={e => e.stopPropagation()}
-              className="bg-[var(--tl-card)] rounded-3xl p-5 max-w-sm w-full shadow-2xl"
-            >
-              <div className="w-11 h-11 bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)] rounded-2xl flex items-center justify-center mb-3.5 mx-auto">
-                <MapPin size={22} />
-              </div>
-              <h3 className="text-[15px] font-bold text-center text-[var(--tl-text)] mb-1.5">Izinkan Akses GPS</h3>
-              <p className="text-[12px] text-[var(--tl-text-variant)] text-center mb-5 leading-relaxed">
-                Digunakan untuk memvalidasi lokasi saat Check-in pekerjaan di lapangan.
-              </p>
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.geolocation.getCurrentPosition(
-                      () => {
-                        setShowGpsPrompt(false);
-                        trackLocation();
-                      },
-                      () => setShowGpsPrompt(false),
-                      { enableHighAccuracy: true, timeout: 10000 }
-                    );
-                  }}
-                  className="w-full min-h-[44px] bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)] font-semibold rounded-xl text-[12.5px] cursor-pointer"
-                >
-                  Izinkan GPS
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowGpsPrompt(false)}
-                  className="w-full min-h-[42px] bg-[var(--tl-low)] text-[var(--tl-text)] font-semibold rounded-xl text-[12px] cursor-pointer"
-                >
-                  Nanti Saja
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
       <ConfirmActionModal request={confirmRequest} onClose={closeConfirm} />
       <TechnicianSpotlightGuide
         mode={guideMode}

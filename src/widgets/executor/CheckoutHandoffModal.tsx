@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { Camera } from 'lucide-react';
 
 interface CheckoutHandoffModalProps {
@@ -9,20 +9,19 @@ interface CheckoutHandoffModalProps {
 
 /** Neutral handoff screen. This component never receives or displays PIC answers/signatures. */
 export function CheckoutHandoffModal({ isOnline, onCapture, onReturn }: CheckoutHandoffModalProps) {
-  const [confirmReturn, setConfirmReturn] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const mainButton = useRef<HTMLButtonElement>(null);
   const returnButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     (mainButton.current?.disabled ? returnButton.current : mainButton.current)?.focus();
-  }, [confirmReturn]);
+  }, [isOnline]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      setConfirmReturn(prev => !prev);
+      onReturn();
     }
     if (event.key !== 'Tab') return;
     const buttons = Array.from(dialog.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || []);
@@ -47,24 +46,22 @@ export function CheckoutHandoffModal({ isOnline, onCapture, onReturn }: Checkout
           </div>
           <div>
             <h2 id="checkout-handoff-title" className="text-base font-bold text-[var(--tl-text)]">
-              {confirmReturn ? 'Kembali ke Lembar Kerja?' : 'Dokumentasi Akhir'}
+              Dokumentasi Akhir
             </h2>
             <p id="checkout-handoff-description" className="mt-1 text-sm leading-relaxed text-[var(--tl-text-variant)]">
-              {confirmReturn
-                ? 'Tanda tangan pelanggan perlu diisi ulang setelah kembali ke lembar kerja.'
-                : 'Serahkan perangkat kepada teknisi untuk mengambil foto check-out langsung dari kamera dan mengirim laporan.'}
+              Serahkan perangkat kepada teknisi untuk mengambil foto check-out langsung dari kamera dan mengirim laporan.
             </p>
           </div>
         </div>
-        {!confirmReturn && !isOnline && <p role="status" className="text-sm text-[var(--tl-error)]">Sambungkan internet untuk mengambil foto dan mengirim laporan.</p>}
+        {!isOnline && <p role="status" className="text-sm text-[var(--tl-error)]">Sambungkan internet untuk mengambil foto dan mengirim laporan.</p>}
         <div className="flex flex-col gap-2">
-          <button ref={mainButton} type="button" onClick={confirmReturn ? () => setConfirmReturn(false) : onCapture} disabled={!confirmReturn && !isOnline}
+          <button ref={mainButton} type="button" onClick={onCapture} disabled={!isOnline}
             className="min-h-[48px] rounded-xl bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-sm font-semibold disabled:opacity-60 cursor-pointer focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--tl-primary)]">
-            {confirmReturn ? 'Tetap di Sini' : 'Ambil Foto Akhir'}
+            Ambil Foto Akhir
           </button>
-          <button ref={returnButton} type="button" onClick={confirmReturn ? onReturn : () => setConfirmReturn(true)}
+          <button ref={returnButton} type="button" onClick={onReturn}
             className="min-h-[48px] rounded-xl bg-[var(--tl-low)] text-[var(--tl-text)] text-sm font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--tl-primary)]">
-            {confirmReturn ? 'Kembali' : 'Kembali ke Lembar Kerja'}
+            Kembali ke Lembar Kerja
           </button>
         </div>
       </div>

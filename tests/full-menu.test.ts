@@ -27,7 +27,7 @@ test('Thesis admin sidebar: six core operational menu IDs and role filter', () =
 test('Thesis field navigation: yesterday, today, tomorrow, archive', () => {
   const ids = [...field.matchAll(/\{ id: '(yesterday|today|tomorrow|archive)', label: '[^']+', count: categorizedProjects\.\w+\.length \}/g)].map(m => m[1])
   assert.deepEqual(ids, ['yesterday','today','tomorrow','archive'])
-  assert.match(shell, /user\.role === 'TEKNISI_LAPANGAN'\)\s*\{\s*return <ExecutorHome \/>/)
+  assert.match(shell, /user\.role === 'TEKNISI_LAPANGAN'\)\s*\{\s*return <TechnicianGpsGate\b[^>]*><ExecutorHome \/><\/TechnicianGpsGate>/)
   assert.match(shell, /user\.role === 'ADMIN'\) return <AdminDashboard \/>/)
 })
 
