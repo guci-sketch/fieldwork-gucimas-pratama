@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (18 Desember 2026, RUN-X v47):** Perbaikan PIC phone wajib, jabatan kustom, full-detail signature/UI-PDF, explicit WhatsApp recipient dan clipboard preview diterapkan pada kandidat lokal RUN-X. Lint/build PASS; thesis 319/319; all 455 total, 448 PASS/7 SKIP/0 FAIL. Staging login teknisi terhambat gate GPS, sehingga alur pascadeploy belum teruji live. RPC guard disiapkan dengan preview/verify/revert; belum dijalankan. RUN-W GPS, privacy RUN-R, VTT OFF, RLS dan source ERP/DIPMS dipertahankan. GO LIVE HOLD / NO-GO real data.
+**Status keseluruhan (18 Desember 2026, RUN-Y v52):** defect detail Admin hanya menampilkan tanda tangan pelanggan sudah diperbaiki pada kandidat lokal RUN-Y. Dua tanda tangan berasal dari detail terotorisasi yang sama dengan PDF; placeholder legacy dan waktu WIB. Lint/build PASS; thesis 327/327; all 463 total, 456 PASS/7 SKIP/0 FAIL. RUN-X staging Admin read-only QA laporan/penilaian/TTD pelanggan/6 foto/PDF/ZIP/KPI/filter PASS; RUN-Y staging belum deploy/retest. SQL RUN-X V2 VERIFY dari pemilik PASS metadata; tidak perlu SQL baru atau menjalankan ulang. RUN-W GPS, privacy RUN-R, VTT OFF, RLS dan source ERP/DIPMS dipertahankan. GPS fisik, isi PDF, WhatsApp, negative RLS runtime, backup/sign-off masih pending. GO LIVE HOLD / NO-GO real data.
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -769,3 +769,54 @@ Report: FIELDWORK_RUN_W_SMART_GPS_QA_20261218.md. Kandidat: FIELDWORK_KANDIDAT_R
 - [ ] X-11 GPS fisik, perangkat Android/iOS, Admin/security/backup dan sign-off. Semua release gate sebelumnya yang belum tertutup tetap pending.
 
 Laporan: FIELDWORK_RUN_X_PIC_SIGNATURE_WHATSAPP_QA_20261218.md. Tidak mengubah data lama, source ERP/DIPMS atau RLS; shared RPC enforcement dapat memblokir checkout ERP lama tanpa nomor kanonik. Status GO LIVE HOLD.
+
+
+### RUN-X SQL V2 — hotfix 18 Desember 2026 (v48)
+
+- [x] X-SQL-B01 owner melaporkan P0001 RUN-X patch anchor mismatch; kegagalan terjadi sebelum EXECUTE DDL. V1 superseded.
+- [x] Rekonstruksi offline RUN-K + RUN-R V2: hash 0e073625ce0fa4606f34b1feb26df798 cocok. Anchor V1 ditemukan sekali pada source canonical; sebab spesifik perbedaan format editor/deparser belum terkonfirmasi. V2 menghilangkan ketergantungan anchor multiline, menggunakan posisi character pada canonical body hash-gated, hash target f08d03cc5bb644f618975f54b6721391 sebelum DDL, exact body revert, full pg_proc metadata comparison sesudah DDL. Static verification PASS, bukan runtime PostgreSQL.
+- [ ] Jalankan PREVIEW V2 dalam transaksi rollback. Jika hash_matches=true, privacy reference dan phone guard true, ACL sesuai, jalankan APPLY V2 lalu VERIFY V2. Hentikan jika error; jangan pakai SQL V1 yang terlanjur disertakan dalam ZIP RUN-X.
+- [ ] Runtime negative/positive/replay, PHY GPS/TTD/PDF/WhatsApp UAT dan release gate tetap pending. Tidak ada perubahan source aplikasi atau data lama; risiko shared RPC ERP tetap sama.
+
+
+### RUN-X V2 VERIFY — hasil pemilik (v49)
+
+- [x] X-09a VERIFY V2 metadata diterima: attendance_hash = expected_hash = f08d03cc5bb644f618975f54b6721391, hash_matches true, attendance_exists true, security_definer true, pinned_search_path true, authenticated_execute true, anon_execute false, phone_guard_installed true, private_feedback_reference true, private_feedback_rls true, work_reports_rls true. PASS metadata berdasarkan output pemilik; SQL V1 superseded. Tidak perlu APPLY ulang/REVERT.
+- [ ] X-09b Direct RPC negative/positive/replay + akses data lintas tenant + privasi penilaian runtime belum teruji. Tidak mengklaim RLS security audit end-to-end berdasarkan metadata saja.
+- [ ] X-10 Deployment RUN-X marker dan UAT perangkat fisik: PIC wajib, custom role, signature layar dan PDF, WhatsApp tujuan uji, clipboard, legacy tanpa nomor. Status deploy RUN-X belum dikonfirmasi pemilik.
+- [ ] X-11 Jalankan sisa gate Admin/security/backup. GO LIVE HOLD hingga sign-off.
+
+
+### RUN-X staging confirmation — 18 Desember 2026 (v50)
+
+- [x] X-10a Pemilik mengonfirmasi upload staging; browser membuka /fieldwork-release.json dan melihat application=fieldwork-skripsi, release=RUN-X-20261218. PASS marker publik deployment (bukan hash bundle).
+- [x] X-10b Teknisi: reload sesi staging menampilkan Akses lokasi terputus; sistem menampilkan panduan izin situs dan tombol Sambungkan Kembali, Keluar akun. PASS denial UX, BLOCKED GPS izin browser untuk worksheet dan evidence.
+- [x] X-10c Sign-out dari sesi QA berhasil kembali ke /login; form tersedia. Secure login berikutnya berhasil redirect / tetapi kembali ke gate GPS khusus teknisi; identitas akun pada login aman tidak terlihat sehingga role Admin tidak terkonfirmasi. Sumber App.tsx RUN-X mengarahkan hanya TEKNISI_LAPANGAN ke gate; butuh konfirmasi akun. Retry recovery tetap denied. Tidak ada spoof GPS, perubahan laporan, transaksi WhatsApp.
+- [ ] X-10d Admin dashboard, PIC wajib/custom role, tanda tangan UI/PDF, Arsip, clipboard, WhatsApp ke nomor uji, laporan legacy: NOT RUN live karena gate/role blocker. Lakukan UAT perangkat fisik dan validasi security runtime.
+- [ ] X-11 GO LIVE HOLD; tidak perlu SQL atau ZIP baru untuk konfirmasi marker ini.
+
+
+### RUN-X Admin live smoke and report QA (v51)
+
+- [x] X-ADM-01 Secure login akun Admin berhasil langsung ke Dashboard tanpa GPS gate; role verified UI. Sesi sebelumnya yang terhalang GPS bukan bukti defect Admin.
+- [x] X-ADM-02 KPI dashboard 11 siap, 0 berlangsung, 1 selesai, 1 perlu ditinjau. Pemberitahuan self-claim QA_RUN_L_20261214_SELF_CLAIM terlihat dengan pelaksana; PASS view.
+- [x] X-ADM-03 Buka laporan fixture QA yang telah check-out; status Perlu Pemeriksaan, radius 100m vs jarak di luar radius, risiko 60; kronologi check-in, 4 progress, checkout terlihat. Form assignment disabled untuk laporan selesai. PASS read-only display, bukan pengujian RPC baru.
+- [x] X-ADM-04 Admin dapat membaca private PIC review lama (rating dan jabatan terlihat) dan gambar TTD pelanggan complete/naturalWidth > 0. Enam gambar foto juga complete/naturalWidth > 0. Ini membuktikan akses Admin dan render gambar pelanggan, bukan pembuktian larangan akses teknisi atau TTD dual di layar teknisi.
+- [x] X-ADM-05 PDF Pest Control menghasilkan download event + path tersedia. PASS unduhan; isi PDF, jumlah halaman, dan kedua tanda tangan di file belum diperiksa.
+- [x] X-ADM-06 Unduh Foto (ZIP) membuka modal preview 6 berkas; klik Unduh Arsip (6 Foto) menghasilkan download event + path tersedia, toast bahwa arsip dibuat dan foto asli tetap tersimpan. PASS unduhan dan UI; isi ZIP belum dibongkar. Timeout awal menunggu unduhan terjadi karena modal konfirmasi, bukan defect.
+- [x] X-ADM-07 KPI Selesai drill-down 1 laporan Sudah Ditinjau; Perlu Dicek drill-down 1 fixture QA Perlu Pemeriksaan; 7 Hari selectable dan memuat fixture 14 Desember pada 18 Desember. PASS kasus filter positif.
+- [ ] X-ADM-08 TTD teknisi tidak dirender pada detail Admin tersebut; source detail Admin memang hanya menampilkan customer_signature. Perlu keputusan apakah UI Admin harus menyajikan dual-signature; bukan bukti data hilang. Regression utama layar hasil teknisi vs PDF tetap pending.
+- [ ] X-ADM-09 Perubahan status review, cross-tenant/RLS negative, form custom PIC/nomor wajib, GPS fisik, PDF isi, WhatsApp nomor test consent, clipboard dan backup/sign-off belum dijalankan. Tidak ada mutasi laporan, perubahan RLS atau pengiriman pesan. GO LIVE HOLD.
+
+
+### RUN-Y Admin dual-signature defect fix — 18 Desember 2026 (v52)
+
+- [x] Y-ADM-01 / X-ADM-08 Root cause confirmed: detail RUN-X merender hanya customerSignature di dalam kondisional customerName. API full detail dan PDF sudah menerima kedua field; tidak ada bukti bahwa data TTD teknisi pada fixture hilang atau tersedia. Perbaikan source: dua kartu TTD independen memakai report yang sama dan terotorisasi.
+- [x] Y-ADM-02 Kasus nama PIC kosong, legacy hanya satu/tanpa signature, URL tak didukung, timestamp invalid dan format WIB diuji lokal; placeholder jujur dan image error handler. 8/8 focused SSR/source-contract tests PASS. Image load dan dark/mobile layout belum diuji di browser RUN-Y.
+- [x] Y-REG-01 npm run lint/build exit 0. Build warning esbuild/lightningcss sama dengan RUN-X. Thesis 327 PASS, 0 FAIL; all 463 total 456 PASS, 7 SKIP legacy scope, 0 FAIL. Terlampir log.
+- [x] Y-DB-01 Tidak ada migrasi database baru; RUN-X V2 metadata tetap baseline. SQL V1 dipindahkan ke sejarah dalam paket, V2 hanya referensi. Tidak mengubah RLS/RPC, GPS, VTT OFF, ERP/DIPMS.
+- [ ] Y-DEP-01 Deploy kandidat RUN-Y dan verifikasi marker RUN-Y-20261218.
+- [ ] Y-ADM-03 UAT Admin: buka laporan dengan kedua signature tersimpan, pastikan gambar load; PDF isi konsisten, reload/berpindah laporan, legacy fallback, mobile/dark mode.
+- [ ] Y-REG-02 UAT teknisi GPS fisik, mandatory PIC/custom role, privacy, final checkout, immediate/refresh/archive signature, clipboard/WhatsApp tujuan uji; negative tenant/RLS runtime, backup dan sign-off. GO LIVE HOLD.
+
+Laporan: FIELDWORK_RUN_Y_ADMIN_DUAL_SIGNATURE_QA_20261218.md. Kandidat staging, bukan release produksi.

@@ -121,6 +121,7 @@ import { OperationsAnalyticsBento, ExecutiveQuotationSummary } from '@/widgets/a
 import { ClaimEventsPanel } from '@/widgets/admin/ClaimEventsPanel';
 import { fetchDashboardReportData, type DashboardReportData } from './dashboardReportData';
 import { AdminTaskAssignment } from '@/widgets/admin/AdminTaskAssignment';
+import { AdminReportSignatures } from './AdminReportSignatures';
 import { isDirectorUser } from '@/shared/lib/roles';
 import { useAuthStore } from '@/app/store/authStore';
 import { supabase } from '@/shared/lib/supabase';
@@ -3748,19 +3749,19 @@ export const AdminDashboard: React.FC = () => {
                     )}
                   </div>
 
-                  {selectedReport.customerName && (
+                  {(selectedReport.customerName || selectedReport.customerPhone || selectedReport.customerFeedback) && (
                     <div className="mt-2 bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded-xl p-4">
                       <h4 className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-3">
                         Serah Terima &amp; Ulasan Pelanggan
                       </h4>
-                      <div className="grid sm:grid-cols-2 gap-4">
+                      <div className="grid gap-3">
                         <div className="space-y-3">
                           <div>
                             <span className="text-[var(--text-muted)] block text-[11px] font-bold">
                               NAMA PENANGGUNG JAWAB/PELANGGAN
                             </span>
                             <span className="font-bold text-[var(--text-primary)] text-sm">
-                              {selectedReport.customerName}
+                              {selectedReport.customerName || 'Nama belum tercatat'}
                             </span>
                           </div>
                           {selectedReport.customerPhone && (
@@ -3784,23 +3785,11 @@ export const AdminDashboard: React.FC = () => {
                             </p>
                           </div>
                         </div>
-                        {selectedReport.customerSignature && (
-                          <div>
-                            <span className="text-[var(--text-muted)] block text-[11px] font-bold mb-1.5">
-                              TANDA TANGAN
-                            </span>
-                            <div className="border border-[var(--border-subtle)] rounded-xl clean-card bg-white p-2 h-32 flex items-center justify-center relative">
-                              <img
-                                src={selectedReport.customerSignature}
-                                alt="Tanda Tangan Pelanggan"
-                                className="max-h-full max-w-full object-contain"
-                              />
-                            </div>
-                          </div>
-                        )}
                       </div>
                     </div>
                   )}
+
+                  <AdminReportSignatures report={selectedReport} />
 
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
