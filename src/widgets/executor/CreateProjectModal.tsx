@@ -1,3 +1,4 @@
+import { wibDateKey } from './techLiteUtils';
 import { useGpsRequest } from '@/shared/hooks/useGpsRequest';
 import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -159,10 +160,8 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({ onClose,
   }, [dbCustomers, clientName]);
 
   const getLocalOffsetYmd = (offsetDays: number) => {
-    const d = new Date();
-    d.setHours(12, 0, 0, 0);
-    d.setDate(d.getDate() + offsetDays);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const todayWib = wibDateKey(new Date());
+    return new Date(Date.parse(todayWib + 'T00:00:00Z') + offsetDays * 86_400_000).toISOString().slice(0, 10);
   };
   const [workDate, setWorkDate] = useState(() => getLocalOffsetYmd(0));
   const [scheduledStartTime, setScheduledStartTime] = useState('08:00');

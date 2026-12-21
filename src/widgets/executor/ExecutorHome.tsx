@@ -104,6 +104,9 @@ import {
 import {
   formatDurationId,
   formatTimeWib,
+  formatRecordedTimeWib,
+  FIELDWORK_TIMEZONE,
+  taskDateKey,
   formatTaskDisplayCode,
   matchesTaskReference,
   selectDayItems,
@@ -191,7 +194,7 @@ function FieldworkBrandLockup() {
 }
 
 function getTimeGreeting(): string {
-  const hour = new Date().getHours();
+  const hour = Number(new Intl.DateTimeFormat('en', { hour: '2-digit', hourCycle: 'h23', timeZone: FIELDWORK_TIMEZONE }).format(new Date()));
   if (hour < 11) return 'Selamat Pagi';
   if (hour < 15) return 'Selamat Siang';
   if (hour < 18) return 'Selamat Sore';
@@ -200,6 +203,7 @@ function getTimeGreeting(): string {
 
 function formatFullDateId(date: Date = new Date()): string {
   return date.toLocaleDateString('id-ID', {
+    timeZone: FIELDWORK_TIMEZONE,
     weekday: 'long',
     day: 'numeric',
     month: 'long',
@@ -209,9 +213,9 @@ function formatFullDateId(date: Date = new Date()): string {
 
 function formatShortDateId(dateStr?: string | null): string {
   if (!dateStr) return 'Tanggal belum ditetapkan';
-  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T00:00:00` : dateStr);
-  if (Number.isNaN(d.getTime())) return 'Tanggal belum ditetapkan';
-  return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  const key = taskDateKey(dateStr);
+  if (!key) return 'Tanggal belum ditetapkan';
+  return new Date(key + 'T00:00:00Z').toLocaleDateString('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export const ExecutorHome: React.FC = () => {
@@ -710,7 +714,7 @@ const ExecutorHomeSession: React.FC = () => {
         category: 'system',
         title: `Terkirim: ${rep.projectName}`,
         subtitle: `${rep.photos.length} foto bukti · Ketuk untuk lihat Detail Pekerjaan`,
-        timeLabel: formatShortDateId(rep.checkOutAt || rep.createdAt),
+        timeLabel: formatShortDateId(rep.checkOutAt),
         unread: false,
         onPress: () => {
           setSelectedReportId(rep.id);
@@ -1050,7 +1054,7 @@ const ExecutorHomeSession: React.FC = () => {
 
   const initials = getInitials(user.name);
   const firstName = user.name.split(' ')[0] || 'Teknisi';
-  const currentMonthLabel = new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  const currentMonthLabel = new Date().toLocaleDateString('id-ID', { timeZone: FIELDWORK_TIMEZONE, month: 'long', year: 'numeric' });
 
   const activeBottomTabId =
     page === 'jobs' ? 'jobs' : page === 'history' ? 'history' : page === 'profile' ? 'profile' : 'home';
@@ -1721,7 +1725,7 @@ const ExecutorHomeSession: React.FC = () => {
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <span className="text-[11px] font-mono text-[var(--tl-text-variant)] tabular-nums">
-                                  {formatTimeWib(rep.checkOutAt || rep.createdAt)}
+                                  {formatRecordedTimeWib(rep.checkOutAt)}
                                 </span>
                                 <ChevronRight size={14} className="text-[var(--tl-outline)]" />
                               </div>

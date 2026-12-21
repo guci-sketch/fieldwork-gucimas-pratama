@@ -53,7 +53,7 @@ export function LoginPage() {
             if (errCode === "otp_expired" || (errDesc && errDesc.toLowerCase().includes("expired"))) {
                 setError("Tautan email telah kedaluwarsa atau sudah pernah diklik. Silakan langsung login dengan email dan password akun Anda di bawah ini.");
             } else {
-                setError(decodeURIComponent(errDesc?.replace(/\+/g, " ") || "Terjadi kendala pada tautan verifikasi email."));
+                setError("Tautan verifikasi email tidak dapat diproses. Silakan masuk kembali atau hubungi Admin.");
             }
         }
     }, [searchParams]);
@@ -61,7 +61,7 @@ export function LoginPage() {
     useEffect(() => {
         const inv = searchParams.get("invite") || searchParams.get("token");
         if (inv) {
-            navigate(`/signup?invite=${encodeURIComponent(inv)}`, { replace: true });
+            navigate(`/signup#invite=${encodeURIComponent(inv)}`, { replace: true });
         }
     }, [searchParams, navigate]);
 

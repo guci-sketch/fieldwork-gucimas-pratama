@@ -28,14 +28,11 @@ import {
   fetchExecutors,
   fetchAdminProjects,
   fetchRiskConfig,
-  updateRiskConfig,
-  resetRiskConfig,
   reviewReport,
 
   fetchUsers,
   suspendUser,
   activateUser,
-  deleteUser,
   createUser,
   resetUserPassword,
   AdminUser,
@@ -60,6 +57,9 @@ import { ApiError } from '@/shared/api/client';
 import { allPeriodReportFilters, FINISHED_STATUS_FILTER, isReviewableStatus, reportDatePreset } from '@/shared/api/adminReportFilters';
 import { createReportSelection, isCurrentReportSelection, type ReportSelectionTicket } from './reportSelectionGuard';
 import { RiskBadge } from '../common/RiskBadge';
+import { isUsableLocation } from '@/shared/utils/locationEvidence';
+import { MAX_REVIEW_NOTES, normalizedReviewNotes } from '@/shared/api/adminReviewReceipt';
+import { RiskConfigPanel } from './RiskConfigPanel';
 import { LocationMap } from '../maps/LocationMap';
 import { AllProjectsMap } from '../maps/AllProjectsMap';
 import { PhotoViewerModal } from '../common/PhotoViewerModal';
@@ -94,7 +94,6 @@ import {
   Settings2,
   Users,
   FlaskConical,
-  Trash2,
   Briefcase,
   Package,
   FileText,
@@ -221,8 +220,6 @@ export const AdminDashboard: React.FC = () => {
   const [trackingMode, setTrackingMode] = useState<'live' | 'journey'>('live');
   const [trackingMemberSearch, setTrackingMemberSearch] = useState('');
   const [selectedTrackingUserId, setSelectedTrackingUserId] = useState<string | null>(null);
-  const [defaultGeofenceRadius, setDefaultGeofenceRadius] = useState<number>(250);
-  const [geofenceRadiusSaved, setGeofenceRadiusSaved] = useState<boolean>(false);
   const [visitTargets, setVisitTargets] = useState<Record<string, number>>({});
   const [masterFeedbackEnabled, setMasterFeedbackEnabled] = useState<boolean>(true);
   const [liveTrackingAreas, setLiveTrackingAreas] = useState<{ id: string; name: string; radiusMeters: number }[]>([
@@ -255,12 +252,27 @@ export const AdminDashboard: React.FC = () => {
   const [projectServiceType, setProjectServiceType] = useState('ALL');
   const [projectStatus, setProjectStatus] = useState('ALL');
   const [projectPage, setProjectPage] = useState(1);
-  const [projectTotalPages, setProjectTotalPages] = useState(1);
-  const [projectTotalCount, setProjectTotalCount] = useState(0);
+  const [overviewProjectCount, setOverviewProjectCount] = useState<number | null>(null);
+  const projectListKey = JSON.stringify([dashboardScope, projectSearch, projectServiceType, projectStatus, projectPage]);
+  const projectListKeyRef = useRef(projectListKey);
+  projectListKeyRef.current = projectListKey;
+  const projectRequestRef = useRef(0);
+  const [projectListResult, setProjectListResult] = useState<{ key: string; projects: Project[]; totalPages: number; totalCount: number } | null>(null);
+  const [projectListError, setProjectListError] = useState<{ key: string; message: string } | null>(null);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const matchedProjects = projectListResult?.key === projectListKey ? projectListResult : null;
+  const projectListRows = matchedProjects?.projects ?? [];
+  const projectTotalPages = matchedProjects?.totalPages ?? 1;
+  const projectTotalCount = matchedProjects?.totalCount ?? 0;
+  const projectError = projectListError?.key === projectListKey ? projectListError.message : null;
+  const projectBusy = projectsLoading || (!matchedProjects && !projectError);
 
   const [executors, setExecutors] = useState<ExecutorStats[]>([]);
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
-  const [riskConfig, setRiskConfig] = useState<RiskConfig | null>(null);
+  const [riskResult, setRiskResult] = useState<{ scope: string; config: RiskConfig | null; error: string | null } | null>(null);
+  const [riskRetry, setRiskRetry] = useState(0);
+  const riskConfig = riskResult?.scope === dashboardScope ? riskResult.config : null;
+  const riskConfigError = riskResult?.scope === dashboardScope ? riskResult.error : null;
   const trackingKey = JSON.stringify([dashboardScope, trackingMode]);
   const trackingKeyRef = useRef(trackingKey);
   trackingKeyRef.current = trackingKey;
@@ -300,7 +312,18 @@ export const AdminDashboard: React.FC = () => {
   const detailSelectionRef = useRef<ReportSelectionTicket | null>(null);
   const reportReturnFocusRef = useRef<HTMLElement | null>(null);
   const selectedReportId = detailSelection?.scope === dashboardScope ? detailSelection.id : null;
-  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [projectSelection, setProjectSelection] = useState<{ scope: string; project: Project } | null>(null);
+  const selectedProject = projectSelection?.scope === dashboardScope ? projectSelection.project : null;
+  const setSelectedProject = (project: Project | null) => {
+    setProjectHistoryResult(null);
+    setProjectSelection(project ? { scope: dashboardScope, project } : null);
+  };
+  const projectHistoryKey = JSON.stringify([dashboardScope, selectedProject?.id ?? null]);
+  const projectHistoryKeyRef = useRef(projectHistoryKey);
+  projectHistoryKeyRef.current = projectHistoryKey;
+  const [projectHistoryResult, setProjectHistoryResult] = useState<{ key: string; reports: WorkReportListItem[]; error: string | null } | null>(null);
+  const [projectHistoryRetry, setProjectHistoryRetry] = useState(0);
+  const projectHistory = projectHistoryResult?.key === projectHistoryKey ? projectHistoryResult : null;
   const [detailResult, setDetailResult] = useState<{ ticket: ReportSelectionTicket; report: WorkReport } | null>(null);
   const selectedReport = detailResult && isCurrentReportSelection(detailSelection, detailResult.ticket, dashboardScope, detailResult.report.id)
     ? detailResult.report : null;
@@ -363,6 +386,7 @@ export const AdminDashboard: React.FC = () => {
   const [archivePreviewEntries, setArchivePreviewEntries] = useState<ArchivePhotoEntry[]>([]);
   const [archivePreparing, setArchivePreparing] = useState(false);
   const [archiveDownloading, setArchiveDownloading] = useState(false);
+  const archiveTicketRef = useRef<ReportSelectionTicket | null>(null);
   
   const [archiveScopeTitle, setArchiveScopeTitle] = useState('Semua Laporan pada Filter');
 
@@ -375,21 +399,26 @@ export const AdminDashboard: React.FC = () => {
   } | null>(null);
 
   const loadProjects = useCallback(async () => {
+    if (!isAdmin || (isSuper && !activeCompanyId) || projectListKeyRef.current !== projectListKey) return;
+    const request = ++projectRequestRef.current;
+    const current = () => request === projectRequestRef.current && projectListKey === projectListKeyRef.current;
+    setProjectsLoading(true);
+    setProjectListError(null);
     try {
       const res = await fetchAdminProjects({
-        search: projectSearch,
-        serviceType: projectServiceType,
-        status: projectStatus,
-        page: projectPage,
-        limit: 8,
+        search: projectSearch, serviceType: projectServiceType, status: projectStatus, page: projectPage, limit: 8,
       });
-      setProjects(res.projects);
-      setProjectTotalPages(res.totalPages || 1);
-      setProjectTotalCount(res.totalCount || res.projects.length);
+      if (current()) {
+        if (projectPage > res.totalPages) { setProjectPage(res.totalPages); return; }
+        setProjectListResult({ key: projectListKey, ...res });
+      }
     } catch (err) {
-      console.error(err);
+      if (current()) setProjectListError({ key: projectListKey, message: reportFailure('PROJECT_LIST', err,
+        'Daftar proyek belum dapat dimuat. Periksa koneksi lalu coba kembali.').message });
+    } finally {
+      if (current()) setProjectsLoading(false);
     }
-  }, [projectSearch, projectServiceType, projectStatus, projectPage]);
+  }, [isAdmin, isSuper, activeCompanyId, projectListKey, projectSearch, projectServiceType, projectStatus, projectPage]);
 
   useEffect(() => {
     setProjectPage(1);
@@ -401,6 +430,23 @@ export const AdminDashboard: React.FC = () => {
       return () => clearTimeout(t);
     }
   }, [loadProjects, activeTab]);
+
+  useEffect(() => {
+    if (!selectedProject || !isAdmin) return;
+    let canceled = false;
+    const key = projectHistoryKey;
+    const current = () => !canceled && key === projectHistoryKeyRef.current;
+    setProjectHistoryResult(null);
+    void fetchAllAdminReports({ ...DEFAULT_FILTERS, projectId: selectedProject.id }).then(items => {
+      if (!current()) return;
+      if (items.some(row => row.project.id !== selectedProject.id)) throw new Error('Riwayat proyek tidak sesuai.');
+      setProjectHistoryResult({ key, reports: items, error: null });
+    }).catch(error => {
+      if (current()) setProjectHistoryResult({ key, reports: [], error: reportFailure('PROJECT_HISTORY', error,
+        'Riwayat proyek belum dapat dimuat. Coba lagi.').message });
+    });
+    return () => { canceled = true; };
+  }, [selectedProject?.id, isAdmin, projectHistoryKey, projectHistoryRetry]);
 
   /** Unduh Laporan Kunjungan (PDF) untuk laporan yang sedang dibuka. */
   const handleDownloadVisitReport = async () => {
@@ -505,8 +551,7 @@ export const AdminDashboard: React.FC = () => {
       if (!current()) return;
       setSummaryData(summary);
       setProjects(projectRes.projects);
-      setProjectTotalPages(projectRes.totalPages || 1);
-      setProjectTotalCount(projectRes.totalCount || projectRes.projects.length);
+      setOverviewProjectCount(projectRes.totalCount);
       setExecutors(executorList);
       setQuotationsList(quos);
       await loadDashboardReports();
@@ -542,16 +587,27 @@ export const AdminDashboard: React.FC = () => {
     setReportsLoading(false);
     setReportsError(null);
     setProjects([]);
+    setOverviewProjectCount(null);
+    ++projectRequestRef.current;
+    setProjectListResult(null);
+    setProjectListError(null);
+    setProjectsLoading(false);
     setExecutors([]);
     ++trackingRequestRef.current;
     setTrackingResult(null);
     setTrackingError(null);
     setTrackingLoading(false);
     setSelectedTrackingUserId(null);
-    setRiskConfig(null);
+    setRiskResult(null);
     setAdminUsers([]);
     setSelectedReportId(null);
     setSelectedProject(null);
+    archiveTicketRef.current = null;
+    setArchiveModalOpen(false);
+    setArchivePreparing(false);
+    setArchiveDownloading(false);
+    setArchiveTargetReports([]);
+    setArchivePreviewEntries([]);
     setLoadError(null);
     setStaleRefreshError(null);
     void loadInitialDashboard();
@@ -633,18 +689,29 @@ export const AdminDashboard: React.FC = () => {
   }, [activeTab, loadTracking]);
 
   useEffect(() => {
+    if (!isAdmin || (isSuper && !activeCompanyId) || activeTab !== 'risk-config') return;
+    let canceled = false;
+    const scope = dashboardScope;
+    const current = () => !canceled && scope === dashboardScopeRef.current;
+    setRiskResult(null);
+    void fetchRiskConfig().then(config => {
+      if (current()) setRiskResult({ scope, config, error: null });
+    }).catch(err => {
+      if (current()) setRiskResult({ scope, config: null, error: reportFailure(
+        'RISK_CONFIG_READ', err, 'Aturan risiko belum dapat dimuat. Periksa koneksi atau hubungi pengelola sistem.'
+      ).message });
+    });
+    return () => { canceled = true; };
+  }, [activeTab, isAdmin, isSuper, activeCompanyId, dashboardScope, riskRetry]);
+
+  useEffect(() => {
     if (!isAdmin || (isSuper && !activeCompanyId)) return;
-    if ((activeTab === 'risk-config' || activeTab === 'templates' || activeTab === 'reports' || activeTab === 'anomalies') && riskConfig === null) {
-      fetchRiskConfig()
-        .then(setRiskConfig)
-        .catch(() => undefined);
-    }
     if (activeTab === 'approval' || activeTab === 'executors') {
       fetchUsers()
         .then(setAdminUsers)
         .catch(() => setAdminUsers([]));
     }
-  }, [activeTab, riskConfig, isAdmin, isSuper, activeCompanyId]);
+  }, [activeTab, isAdmin, isSuper, activeCompanyId]);
 
   useEffect(() => {
     const ticket = detailSelection;
@@ -741,7 +808,7 @@ export const AdminDashboard: React.FC = () => {
     try {
       setIsGeneratingInvite(true);
       const res = await generateInvite(role, { companyId, createdBy: user.uid });
-      const url = `${publicAppOrigin()}/signup?invite=${res.token}`;
+      const url = `${publicAppOrigin()}/signup#invite=${encodeURIComponent(res.token)}`;
       setInviteLink({ url, expiresAt: res.expiresAt.toLocaleString('id-ID') });
     } catch (err) {
       setActionBanner({
@@ -848,27 +915,6 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  const handleDeleteUser = async (id: string) => {
-    const targetUser = adminUsers.find(u => u.id === id);
-    if (!isDirector && targetUser?.role === 'ADMIN') {
-      setActionBanner({
-        tone: 'error',
-        message: 'Hanya Direktur yang dapat menghapus akun Admin lain.',
-      });
-      return;
-    }
-    try {
-      await deleteUser(id);
-      setAdminUsers(prev => prev.filter(u => u.id !== id));
-      setActionBanner({ tone: 'success', message: 'Akun pengguna dihapus permanen.' });
-    } catch (e: any) {
-      setActionBanner({
-        tone: 'error',
-        message: e?.message || 'Gagal menghapus akun pengguna. Pastikan pengguna bukan satu-satunya Admin aktif.',
-      });
-    }
-  };
-
   const exportBusyRef = useRef(false);
   const exportTabRef = useRef(activeTab);
   exportTabRef.current = activeTab;
@@ -910,82 +956,88 @@ export const AdminDashboard: React.FC = () => {
   /**
    * Membuka modal Unduh Arsip Foto Raw (.ZIP kompatibel WinRAR) untuk 1 laporan yang sedang dibuka.
    */
-  const archiveScopeRef = useRef(dashboardScope);
+  const archiveCurrent = (ticket: ReportSelectionTicket | null) =>
+    isCurrentReportSelection(archiveTicketRef.current, ticket, dashboardScopeRef.current);
+  const closeArchive = () => {
+    if (archiveDownloading) return;
+    archiveTicketRef.current = null;
+    setArchiveModalOpen(false);
+    setArchivePreparing(false);
+    setArchiveTargetReports([]);
+    setArchivePreviewEntries([]);
+  };
   const handleOpenArchiveForSingleReport = (report: WorkReport) => {
-    archiveScopeRef.current = dashboardScopeRef.current;
+    if (archiveDownloading || !isDetailCurrent(detailSelection, report.id)) return;
+    archiveTicketRef.current = createReportSelection(dashboardScopeRef.current, report.id);
     const entries = buildArchivePhotoEntries([report]);
     setArchiveScopeTitle(`${report.clientName || report.projectName} — ${report.executorName}`);
+    setArchivePreparing(false);
     setArchiveTargetReports([report]);
     setArchivePreviewEntries(entries);
     setArchiveModalOpen(true);
   };
 
-  /**
-   * Membuka modal Unduh Arsip Foto Raw (.ZIP kompatibel WinRAR) untuk seluruh laporan pada daftar filter aktif.
-   */
+  /** Siapkan foto hanya pada halaman aktif; tiket unik menolak hasil sesudah tutup/buka ulang. */
   const handleOpenArchiveForFilteredReports = async () => {
-    if (archivePreparing) return;
-    archiveScopeRef.current = dashboardScopeRef.current;
-    const scope = archiveScopeRef.current;
+    if (archivePreparing || archiveDownloading) return;
+    const ticket = createReportSelection(dashboardScopeRef.current, 'visible-reports');
+    archiveTicketRef.current = ticket;
     setArchivePreparing(true);
     setArchiveModalOpen(true);
     setArchiveScopeTitle(`Halaman Laporan Aktif (${visibleReports.length} laporan)`);
     setArchivePreviewEntries([]); setArchiveTargetReports([]);
     try {
-      const fullReports = await Promise.all(
-        visibleReports.map(r => fetchAdminReportDetail(r.id))
-      );
-      if (scope !== dashboardScopeRef.current) throw new Error('Sesi atau perusahaan aktif berubah.');
-      const validReports = fullReports;
-      const entries = buildArchivePhotoEntries(validReports);
-      setArchiveTargetReports(validReports);
+      const fullReports = await Promise.all(visibleReports.map(r => fetchAdminReportDetail(r.id)));
+      if (!archiveCurrent(ticket)) return;
+      const entries = buildArchivePhotoEntries(fullReports);
+      setArchiveTargetReports(fullReports);
       setArchivePreviewEntries(entries);
     } catch (err) {
+      if (!archiveCurrent(ticket)) return;
       setArchiveModalOpen(false); setArchivePreviewEntries([]); setArchiveTargetReports([]);
       setActionBanner({ tone: 'error', message: reportFailure('PHOTO_ARCHIVE_PREPARE', err, 'Foto belum dapat dimuat lengkap. Coba lagi.').message });
     } finally {
-      setArchivePreparing(false);
+      if (archiveCurrent(ticket)) setArchivePreparing(false);
     }
   };
 
-  /**
-   * Mengeksekusi pengunduhan arsip foto raw (.ZIP / WinRAR) dengan nama file sesuai
-   * Tanggal + Laporan/Pelanggan + Teknisi + Tahap. Unduhan bersifat baca-saja.
-   */
+  /** Unduhan bersifat baca-saja; hanya tiket yang memulai operasi dapat menyelesaikannya. */
   const handleExecuteArchiveDownload = async () => {
-    if (archiveDownloading || archivePreviewEntries.length === 0) return;
+    const archiveTicket = archiveTicketRef.current;
+    if (archiveDownloading || archivePreparing || archivePreviewEntries.length === 0 || !archiveCurrent(archiveTicket)) return;
     setArchiveDownloading(true);
     const ticket = detailSelection;
     try {
       const result = await downloadRawPhotosArchiveAndOffload(archiveTargetReports, {
         offloadRawFromDb: false,
-        isCurrent: () => archiveScopeRef.current === dashboardScopeRef.current,
+        isCurrent: () => archiveCurrent(archiveTicket),
       });
-
+      if (!archiveCurrent(archiveTicket)) return;
       if (ticket && isDetailCurrent(ticket) && archiveTargetReports.some(r => r.id === ticket.id)) {
         const refreshed = await fetchAdminReportDetail(ticket.id).catch(() => null);
-        if (refreshed) acceptDetailResult(ticket, refreshed);
+        if (archiveCurrent(archiveTicket) && refreshed) acceptDetailResult(ticket, refreshed);
       }
+      if (!archiveCurrent(archiveTicket)) return;
       await loadReports();
-
+      if (!archiveCurrent(archiveTicket)) return;
       setArchiveModalOpen(false);
       setActionBanner({
         tone: 'success',
         message: `Arsip ${result.archiveFilename} (${result.totalPhotosArchived} foto) dibuat. Foto asli tetap tersimpan. Periksa unduhan.`,
       });
     } catch (err) {
-      setActionBanner({
+      if (archiveCurrent(archiveTicket)) setActionBanner({
         tone: 'error',
         message: reportFailure('PHOTO_ARCHIVE', err, 'Arsip belum dapat dibuat lengkap. Coba lagi; foto asli tidak dihapus.').message,
       });
     } finally {
-      setArchiveDownloading(false);
+      if (archiveCurrent(archiveTicket)) setArchiveDownloading(false);
     }
   };
 
   const handleAdminReview = async () => {
     const ticket = detailSelection;
-    const notes = adminReviewNotes.trim();
+    const notes = normalizedReviewNotes(adminReviewNotes);
     if (!ticket || !selectedReport || !isDetailCurrent(ticket, selectedReport.id) ||
       !isReviewableStatus(selectedReport.status) || !notes || reviewPendingRef.current.has(reviewKey(ticket))) return;
     reviewPendingRef.current.add(reviewKey(ticket));
@@ -1008,29 +1060,6 @@ export const AdminDashboard: React.FC = () => {
       const current = detailSelectionRef.current;
       if (current && current.scope === ticket.scope && current.id === ticket.id &&
           isDetailCurrent(current)) setIsSubmittingReview(false);
-    }
-  };
-
-  const handleSaveRiskConfig = async (partial: Partial<RiskConfig>) => {
-    const updated = await updateRiskConfig(partial);
-    setRiskConfig(updated);
-  };
-
-  const handleResetRiskConfigWithUndo = async () => {
-    const previous = riskConfig ? { ...riskConfig } : null;
-    const reset = await resetRiskConfig();
-    setRiskConfig(reset);
-    if (previous) {
-      setActionBanner({
-        tone: 'info',
-        message: 'Konfigurasi poin risiko dikembalikan ke standar bawaan.',
-        undoLabel: 'Urungkan',
-        onUndo: async () => {
-          const restored = await updateRiskConfig(previous);
-          setRiskConfig(restored);
-          setActionBanner(null);
-        },
-      });
     }
   };
 
@@ -2168,7 +2197,7 @@ export const AdminDashboard: React.FC = () => {
                             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
                         }`}
                       >
-                        Lokasi &amp; Radius Proyek ({projectTotalCount || projects.length})
+                        Lokasi &amp; Radius Proyek {activeTab === 'projects' ? (matchedProjects ? `(${projectTotalCount})` : '') : (overviewProjectCount !== null ? `(${overviewProjectCount})` : '')}
                       </button>
                     </div>
                   </div>
@@ -2177,45 +2206,10 @@ export const AdminDashboard: React.FC = () => {
 
                   {(activeTab === 'projects' || user?.role === 'INVENTORY') && (
                     <div className="space-y-4">
-                      {/* Kartu Pengaturan Radius Geofence Interaktif (Screenshot 7: beta.jarivis.com/task/setting) */}
-                      {isAdmin && (
-                        <div className="clean-card p-4 sm:p-5 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                          <div className="space-y-1">
-                            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--accent-text)] block">
-                              RADIUS LOKASI TUGAS
-                            </span>
-                            <h3 className="text-sm font-extrabold text-[var(--text-primary)]">
-                              Atur Radius Check-in (Sekarang: <span className="font-mono text-[var(--accent-text)]">{defaultGeofenceRadius} Meter</span>)
-                            </h3>
-                            <p className="text-xs text-[var(--text-secondary)]">
-                              Batas jarak dari titik proyek. Bukti di luar radius masuk tinjauan.
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {[50, 100, 200, 250, 500].map(rad => (
-                              <button
-                                key={rad}
-                                type="button"
-                                onClick={() => {
-                                  setDefaultGeofenceRadius(rad);
-                                  setGeofenceRadiusSaved(true);
-                                  setTimeout(() => setGeofenceRadiusSaved(false), 2000);
-                                }}
-                                className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold border transition-colors cursor-pointer ${
-                                  defaultGeofenceRadius === rad
-                                    ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
-                                    : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                                }`}
-                              >
-                                {rad}m
-                              </button>
-                            ))}
-                            {geofenceRadiusSaved && (
-                              <span className="text-xs font-bold text-emerald-600 ml-1">✓ Tersimpan</span>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                      {isAdmin && <div className="clean-card p-4 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl">
+                        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Radius Check-in per Proyek</h3>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">Radius mengikuti lokasi proyek yang tersimpan. Bukti di luar radius masuk tinjauan. Tidak ada pengaturan radius global dari halaman ini.</p>
+                      </div>}
                   <div className="flex flex-col md:flex-row gap-3 p-4 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl">
                     <div className="flex-1 relative">
                       <Search
@@ -2225,8 +2219,8 @@ export const AdminDashboard: React.FC = () => {
                       />
                       <input
                         type="text"
-                        aria-label="Cari proyek, klien, alamat, pelaksana"
-                        placeholder="Cari proyek, pelanggan, alamat, atau teknisi..."
+                        aria-label="Cari proyek, klien, alamat"
+                        placeholder="Cari proyek, pelanggan, atau alamat..."
                         className="w-full pl-9 pr-4 py-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-lg text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
                         value={projectSearch}
                         onChange={e => setProjectSearch(e.target.value)}
@@ -2257,14 +2251,21 @@ export const AdminDashboard: React.FC = () => {
                     </select>
                   </div>
 
-                  {projects.length === 0 ? (
+                  {projectBusy ? (
+                    <div role="status" className="py-10 text-center text-sm text-[var(--text-muted)]">Memuat daftar proyek...</div>
+                  ) : projectError ? (
+                    <div role="alert" className="p-5 clean-card bg-[var(--bg-card)] text-sm text-[var(--text-secondary)] space-y-3">
+                      <p>{projectError}</p>
+                      <button type="button" onClick={() => void loadProjects()} className="rounded-lg px-3 py-2 border border-[var(--border-subtle)] font-semibold">Muat Ulang</button>
+                    </div>
+                  ) : projectListRows.length === 0 ? (
                     <div className="text-center py-10 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] border-dashed text-[var(--text-muted)] text-sm font-semibold">
                       Proyek tidak ditemukan.
                     </div>
                   ) : (
                     <>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {projects.map(proj => {
+                        {projectListRows.map(proj => {
                           const svcMeta = getServiceTypeMeta(proj.serviceType);
                           return (
                             <div
@@ -3120,7 +3121,7 @@ export const AdminDashboard: React.FC = () => {
                                             <AlertDialogHeader>
                                               <AlertDialogTitle>Nonaktifkan Akun {u.name}?</AlertDialogTitle>
                                               <AlertDialogDescription>
-                                                Pengguna tidak akan dapat masuk ke sistem selama akun dinonaktifkan. Anda dapat mengaktifkan kembali akun ini kapan saja.
+                                                Akses pengguna dihentikan selama akun nonaktif. Riwayat pekerjaan tetap tersimpan, dan akun dapat diaktifkan kembali.
                                               </AlertDialogDescription>
                                             </AlertDialogHeader>
                                             <AlertDialogFooter>
@@ -3144,35 +3145,6 @@ export const AdminDashboard: React.FC = () => {
                                         </button>
                                       )}
 
-                                      <AlertDialog>
-                                        <AlertDialogTrigger asChild>
-                                          <button
-                                            type="button"
-                                            aria-label={`Hapus akun ${u.name} secara permanen`}
-                                            className="min-h-[42px] min-w-[42px] flex items-center justify-center p-2 rounded-xl border border-[var(--border)] text-[var(--text-muted)] hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors cursor-pointer"
-                                            title="Hapus Akun Permanen"
-                                          >
-                                            <Trash2 size={16} aria-hidden="true" />
-                                          </button>
-                                        </AlertDialogTrigger>
-                                        <AlertDialogContent>
-                                          <AlertDialogHeader>
-                                            <AlertDialogTitle>Hapus Akun Pengguna Secara Permanen?</AlertDialogTitle>
-                                            <AlertDialogDescription>
-                                              Tindakan ini tidak dapat dibatalkan. Menghapus akun <strong>{u.name}</strong> akan mencabut kredensial loginnya secara permanen, sementara riwayat laporan kerja tetap tersimpan untuk audit.
-                                            </AlertDialogDescription>
-                                          </AlertDialogHeader>
-                                          <AlertDialogFooter>
-                                            <AlertDialogCancel className="font-medium">Batalkan</AlertDialogCancel>
-                                            <AlertDialogAction
-                                              onClick={() => void handleDeleteUser(u.id)}
-                                              className="bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-xs"
-                                            >
-                                              Ya, Hapus Permanen
-                                            </AlertDialogAction>
-                                          </AlertDialogFooter>
-                                        </AlertDialogContent>
-                                      </AlertDialog>
                                     </>
                                   )}
                                 </div>
@@ -3302,8 +3274,8 @@ export const AdminDashboard: React.FC = () => {
                 <div data-app-tour="settings-content" className="space-y-4">
                   <RiskConfigPanel
                     config={riskConfig}
-                    onSave={handleSaveRiskConfig}
-                    onReset={handleResetRiskConfigWithUndo}
+                    error={riskConfigError}
+                    onRetry={() => setRiskRetry(value => value + 1)}
                   />
                 </div>
               )}
@@ -3577,7 +3549,12 @@ export const AdminDashboard: React.FC = () => {
                     <h4 className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-2">
                       Validasi Geografis
                     </h4>
-                    <LocationMap
+                    {selectedReport.riskEvents.some(event => event.eventType === 'PROVISIONAL_PIN') ||
+                    !isUsableLocation(selectedReport.projectLatitude, selectedReport.projectLongitude, 1) ? (
+                      <div className="p-4 rounded-xl border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]" role="status">
+                        Pin proyek belum terverifikasi atau laporan menggunakan pin sementara. Gunakan catatan jarak dan presensi yang tersimpan untuk tinjauan; peta radius tetap tidak ditampilkan sebagai bukti validasi.
+                      </div>
+                    ) : <LocationMap
                       projectName={selectedReport.projectName}
                       projectLat={selectedReport.projectLatitude}
                       projectLng={selectedReport.projectLongitude}
@@ -3590,7 +3567,7 @@ export const AdminDashboard: React.FC = () => {
                       checkOutLat={selectedReport.checkOutLatitude}
                       checkOutLng={selectedReport.checkOutLongitude}
                       height="280px"
-                    />
+                    />}
                   </div>
 
                   <div>
@@ -3939,6 +3916,7 @@ export const AdminDashboard: React.FC = () => {
                           <textarea
                             id="admin-review-notes"
                             ref={reviewNotesRef}
+                            maxLength={MAX_REVIEW_NOTES}
                             rows={2}
                             placeholder="Contoh: Telah dikonfirmasi via telepon, GPS bergeser karena berada di ruang bawah tanah..."
                             value={adminReviewNotes}
@@ -3957,7 +3935,7 @@ export const AdminDashboard: React.FC = () => {
                             <button
                               type="button"
                               onClick={handleAdminReview}
-                              disabled={!adminReviewNotes.trim() || isSubmittingReview}
+                              disabled={!normalizedReviewNotes(adminReviewNotes) || isSubmittingReview}
                               className="px-4 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                             >
                               {isSubmittingReview ? (
@@ -4054,12 +4032,12 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
                 <div className="rounded-xl overflow-hidden border border-[var(--border-subtle)] h-48 sm:h-auto">
-                  <LocationMap
+                  {isUsableLocation(selectedProject.latitude, selectedProject.longitude, 1) ? <LocationMap
                     projectName={selectedProject.projectName}
                     projectLat={selectedProject.latitude}
                     projectLng={selectedProject.longitude}
                     projectRadius={selectedProject.radius}
-                  />
+                  /> : <div role="status" className="h-full p-4 grid place-items-center text-xs text-center text-[var(--text-secondary)]">Pin lokasi proyek belum tersedia. Check-in pertama yang memakai pin sementara harus ditinjau.</div>}
                 </div>
               </div>
               <div className="space-y-3">
@@ -4067,14 +4045,19 @@ export const AdminDashboard: React.FC = () => {
                   Histori Laporan Pekerjaan
                 </h4>
                 <div className="space-y-2">
-                  {reports.filter(r => r.project.id === selectedProject.id).length === 0 ? (
+                  {!projectHistory ? (
+                    <p role="status" className="text-sm text-[var(--text-muted)] text-center py-6">Memuat riwayat proyek...</p>
+                  ) : projectHistory.error ? (
+                    <div role="alert" className="p-3 text-xs text-[var(--text-secondary)] rounded-xl border border-[var(--border-subtle)] space-y-2">
+                      <p>{projectHistory.error}</p>
+                      <button type="button" onClick={() => setProjectHistoryRetry(value => value + 1)} className="px-3 py-2 rounded-lg border border-[var(--border-subtle)]">Muat Ulang</button>
+                    </div>
+                  ) : projectHistory.reports.length === 0 ? (
                     <div className="text-sm text-[var(--text-muted)] text-center py-6 bg-[var(--bg-tertiary)] rounded-xl border border-[var(--border-subtle)]">
                       Belum ada laporan untuk proyek ini.
                     </div>
                   ) : (
-                    reports
-                      .filter(r => r.project.id === selectedProject.id)
-                      .map(r => {
+                    projectHistory.reports.map(r => {
                         const statusMeta = getWorkReportStatusMeta(r.status as WorkReportStatus);
                         return (
                           <div
@@ -4170,7 +4153,7 @@ export const AdminDashboard: React.FC = () => {
       {archiveModalOpen && (
         <ManagedModal
           title="Unduh Arsip Foto (ZIP)"
-          onClose={() => setArchiveModalOpen(false)}
+          onClose={closeArchive}
           dismissBlocked={archiveDownloading}
           backdropClassName="bg-slate-950/75"
           panelClassName="max-w-xl rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden flex flex-col"
@@ -4189,7 +4172,7 @@ export const AdminDashboard: React.FC = () => {
                 data-dialog-initial-focus=""
                 aria-label="Tutup arsip foto"
                 disabled={archiveDownloading}
-                onClick={() => setArchiveModalOpen(false)}
+                onClick={closeArchive}
                 className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
               >
                 <X size={18} />
@@ -4264,7 +4247,7 @@ export const AdminDashboard: React.FC = () => {
               <button
                 type="button"
                 disabled={archiveDownloading}
-                onClick={() => setArchiveModalOpen(false)}
+                onClick={closeArchive}
                 className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-[var(--bg-tertiary)] text-xs font-semibold text-[var(--text-secondary)] transition-colors cursor-pointer"
               >
                 Tutup
@@ -4322,118 +4305,3 @@ export const AdminDashboard: React.FC = () => {
   );
 };
 
-const RiskConfigPanel: React.FC<{
-  config: RiskConfig | null;
-  onSave: (partial: Partial<RiskConfig>) => Promise<void>;
-  onReset?: () => Promise<void>;
-}> = ({ config, onSave, onReset }) => {
-  const [draft, setDraft] = useState<RiskConfig | null>(config);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => setDraft(config), [config]);
-
-  if (!draft) return <div className="py-16 text-center text-sm text-[var(--text-muted)]">Memuat konfigurasi...</div>;
-
-  const field = (key: keyof RiskConfig, label: string, unit: string) => (
-    <div className="flex items-center justify-between gap-3 py-2.5 border-b border-[var(--border-subtle)] last:border-0">
-      <span className="text-xs text-[var(--text-secondary)]">{label}</span>
-      <div className="flex items-center gap-1.5 shrink-0">
-        <input
-          type="number"
-          value={draft[key] as number}
-          onChange={e => setDraft(d => (d ? { ...d, [key]: Number(e.target.value) } : d))}
-          className="w-20 px-2 py-1 text-xs text-right rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono tabular-nums"
-        />
-        <span className="text-xs text-[var(--text-muted)] w-10">{unit}</span>
-      </div>
-    </div>
-  );
-
-  const handleSave = async () => {
-    if (!draft || saving) return;
-    setSaving(true);
-    try {
-      await onSave(draft);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div className="clean-card bg-[var(--bg-card)] p-5 rounded-xl border border-[var(--border-subtle)]">
-        <h3 className="font-bold text-sm text-[var(--text-primary)] mb-1">Ambang Batas Poin Risiko</h3>
-        <p className="text-xs text-[var(--text-muted)] mb-3">
-          Nilai ini menentukan bobot poin evaluasi presensi dan durasi kerja lapangan.
-        </p>
-        {field('lateCheckinThresholdMinutes', 'Batas keterlambatan check-in', 'menit')}
-        {field('lateCheckinPoints', 'Poin check-in terlambat', 'poin')}
-        {field('outsideRadiusPoints', 'Poin GPS di luar radius', 'poin')}
-        {field('shortDurationCriticalMinutes', 'Durasi sangat singkat (batas)', 'menit')}
-        {field('shortDurationCriticalPoints', 'Poin durasi sangat singkat', 'poin')}
-        {field('shortDurationWarningMinutes', 'Durasi singkat (batas)', 'menit')}
-        {field('shortDurationWarningPoints', 'Poin durasi singkat', 'poin')}
-      </div>
-      <div className="clean-card bg-[var(--bg-card)] p-5 rounded-xl border border-[var(--border-subtle)]">
-        <h3 className="font-bold text-sm text-[var(--text-primary)] mb-1">Dokumentasi &amp; Level Risiko</h3>
-        <p className="text-xs text-[var(--text-muted)] mb-3">
-          Batas skor yang menentukan kategori status risiko pada dashboard.
-        </p>
-        {field('minTotalPhotos', 'Minimum total foto', 'foto')}
-        {field('minTotalPhotosPoints', 'Poin foto kurang', 'poin')}
-        {field('noProgressPhotoPoints', 'Poin tanpa foto progres', 'poin')}
-        {field('locationDriftThresholdMeters', 'Batas pergeseran lokasi', 'meter')}
-        {field('locationDriftPoints', 'Poin pergeseran lokasi', 'poin')}
-        {field('missingTreatmentRecordPoints', 'Poin data treatment kosong', 'poin')}
-        {field('fumigationMissingAerationPoints', 'Poin fumigasi tanpa data aerasi', 'poin')}
-        {field('lowRiskThreshold', 'Ambang Risiko Rendah', 'skor')}
-        {field('reviewThreshold', 'Ambang Perlu Ditinjau', 'skor')}
-        {field('highRiskThreshold', 'Ambang Risiko Tinggi', 'skor')}
-        {field('criticalThreshold', 'Ambang Kritis', 'skor')}
-      </div>
-      <div className="lg:col-span-2 flex flex-wrap items-center justify-end gap-3">
-        {saved && <span className="text-xs font-semibold text-[var(--status-completed-text)]">Konfigurasi tersimpan.</span>}
-        {onReset && (
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <button
-                type="button"
-                className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-[var(--bg-tertiary)] text-xs font-semibold text-[var(--text-secondary)] transition-colors cursor-pointer"
-              >
-                Kembalikan ke Standar Bawaan
-              </button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Kembalikan Pengaturan Risiko ke Nilai Bawaan?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Seluruh batas poin kehadiran dan risiko akan dikembalikan ke nilai standar sistem. Anda masih dapat mengurungkan tindakan ini sesaat setelah direset.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel className="font-medium">Batalkan</AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={() => void onReset()}
-                  className="bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold"
-                >
-                  Ya, Reset ke Bawaan
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="px-5 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-bold shadow-sm transition-all disabled:opacity-60 flex items-center gap-2 cursor-pointer"
-        >
-          {saving && <Loader2 size={16} className="animate-spin" aria-hidden="true" />} Simpan Konfigurasi
-        </button>
-      </div>
-    </div>
-  );
-};

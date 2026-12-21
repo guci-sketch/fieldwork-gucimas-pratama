@@ -1,4 +1,14 @@
 import { WorkReport } from '@/entities/types';
+import { parseRecordedInstant } from '@/shared/utils/pdfReportHelpers';
+
+export const FIELDWORK_TIMEZONE = 'Asia/Jakarta';
+
+export const wibDateKey = (date: Date): string => {
+  if (!Number.isFinite(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: FIELDWORK_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const part = (type: string) => parts.find(p => p.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+};
 
 /**
  * Generates a deterministic, human-readable Work Order code (e.g. "WO-8492")
@@ -39,27 +49,24 @@ export function matchesTaskReference(id: string | null | undefined, query: strin
 
 export type DayBucket = 'yesterday' | 'today' | 'tomorrow' | 'archive' | 'other';
 
-/** Resolve date-only input without UTC shifting. Invalid dates do not become today's tasks. */
+/** Resolve dates and zoned timestamps in the operational calendar, not the device timezone. */
 export function taskDateKey(dateStr?: string | null): string | null {
   if (!dateStr) return null;
   const input = dateStr.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(input)) {
-    const [year, month, day] = input.split('-').map(Number);
-    const date = new Date(year, month - 1, day);
-    return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? input : null;
+    const date = new Date(input + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === input ? input : null;
   }
-  const date = new Date(input);
-  if (Number.isNaN(date.getTime())) return null;
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const date = parseRecordedInstant(input);
+  return date ? wibDateKey(date) : null;
 }
 
 /** Past work before yesterday is archived; tomorrow includes all future dates. */
 export function getDayBucket(dateStr?: string | null, referenceDate: Date = new Date()): DayBucket {
   const key = taskDateKey(dateStr);
-  if (!key) return 'other';
-  const today = taskDateKey(referenceDate.toISOString())!;
-  const previous = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate() - 1);
-  const yesterday = taskDateKey(previous.toISOString())!;
+  const today = wibDateKey(referenceDate);
+  if (!key || !today) return 'other';
+  const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86_400_000).toISOString().slice(0, 10);
   if (key === today) return 'today';
   if (key === yesterday) return 'yesterday';
   if (key < yesterday) return 'archive';
@@ -105,17 +112,21 @@ export function getInitials(name?: string | null): string {
     .toUpperCase();
 }
 
-export function formatTimeWib(isoOrTime?: string | null, fallback = '09.00'): string {
-  if (!isoOrTime) return `${fallback} WIB`;
-  const trimmed = isoOrTime.trim();
-  if (/^\d{1,2}[:.]\d{2}/.test(trimmed)) {
-    return `${trimmed.slice(0, 5).replace(':', '.')} WIB`;
-  }
-  const d = new Date(trimmed);
-  if (Number.isNaN(d.getTime())) return `${fallback} WIB`;
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}.${mm} WIB`;
+/** Actual instant displayed in WIB. Missing/ambiguous timestamps do not imply attendance. */
+export function formatRecordedTimeWib(value?: string | null): string {
+  const date = parseRecordedInstant(value?.trim());
+  if (!date) return 'Belum tercatat';
+  const time = new Intl.DateTimeFormat('id-ID', {
+    timeZone: FIELDWORK_TIMEZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(date);
+  return `${time.replace(':', '.')} WIB`;
+}
+
+/** PostgreSQL time-only schedule is already WIB; full timestamps must have a zone. */
+export function formatTimeWib(isoOrTime?: string | null): string {
+  const input = isoOrTime?.trim() || '';
+  const scheduled = input.match(/^([01]?\d|2[0-3])[:.]([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/);
+  return scheduled ? `${scheduled[1].padStart(2, '0')}.${scheduled[2]} WIB` : formatRecordedTimeWib(input);
 }
 
 export function formatDurationId(

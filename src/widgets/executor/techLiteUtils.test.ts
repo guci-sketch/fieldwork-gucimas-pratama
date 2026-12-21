@@ -42,6 +42,11 @@ test('getDayBucket classifies yesterday, today, tomorrow, and other accurately',
   assert.equal(getDayBucket('2026-05-16', ref), 'tomorrow');
   assert.equal(getDayBucket('2026-05-20', ref), 'tomorrow');
   assert.equal(getDayBucket(null, ref), 'other');
+  // The device may be UTC or elsewhere, but midnight WIB controls task buckets.
+  const midnightWib = new Date('2026-05-14T17:01:00Z');
+  assert.equal(taskDateKey('2026-05-14T17:00:00Z'), '2026-05-15');
+  assert.equal(getDayBucket('2026-05-14T16:59:59Z', midnightWib), 'yesterday');
+  assert.equal(getDayBucket('2026-05-15', midnightWib), 'today');
 });
 
 test('formatDurationId formats seconds and check-in/out deltas cleanly', () => {
@@ -58,7 +63,12 @@ test('formatDurationId formats seconds and check-in/out deltas cleanly', () => {
 test('formatTimeWib handles HH:mm strings and ISO timestamps', () => {
   assert.equal(formatTimeWib('08:30'), '08.30 WIB');
   assert.equal(formatTimeWib('14.15'), '14.15 WIB');
-  assert.equal(formatTimeWib(null, '09.00'), '09.00 WIB');
+  assert.equal(formatTimeWib(null), 'Belum tercatat');
+  assert.equal(formatTimeWib('2026-05-15T17:30:00Z'), '00.30 WIB');
+  assert.equal(formatTimeWib('8:30:00'), '08.30 WIB');
+  assert.equal(formatTimeWib('29:99'), 'Belum tercatat');
+  assert.equal(formatTimeWib('2026-05-15T09:00:00'), 'Belum tercatat');
+  assert.equal(formatTimeWib('2026-05-15'), 'Belum tercatat');
 });
 
 test('extractSeverityFromFindings and extractColonyFromFindings parse bracket metadata', () => {

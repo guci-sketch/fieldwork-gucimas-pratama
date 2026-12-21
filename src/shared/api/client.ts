@@ -18,10 +18,15 @@ export async function getAccessToken(): Promise<string | null> {
 
 async function authHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {};
-  const token = await getAccessToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const st = useAuthStore.getState();
-  if ((st.user?.role === 'MASTER_SUPER_ADMIN' || st.user?.role === 'SUPERADMIN') && st.activeCompanyId) headers['X-Company-Id'] = st.activeCompanyId;
+  const before=useAuthStore.getState();
+  const {data:{session},error}=await supabase.auth.getSession();
+  const after=useAuthStore.getState();
+  if(error || !before.user || !before.user.isActive || !session ||
+      session.user.id!==before.user.uid || after.user?.uid!==before.user.uid ||
+      after.user.companyId!==before.user.companyId)
+    throw new ApiError(401,'Sesi telah berubah. Silakan muat ulang aplikasi.');
+  headers.Authorization = `Bearer ${session.access_token}`;
+  if(before.user.companyId) headers['X-Company-Id']=before.user.companyId;
   return headers;
 }
 
@@ -61,7 +66,9 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   }
 
   if (response.status === 401) {
-    void supabase.auth.signOut();
+    // A delayed denial from a previous session must not sign out a new user.
+    const {data:{session}}=await supabase.auth.getSession();
+    if(session && headers.Authorization===`Bearer ${session.access_token}`) void supabase.auth.signOut();
   }
 
   const contentType = response.headers.get('content-type') || '';

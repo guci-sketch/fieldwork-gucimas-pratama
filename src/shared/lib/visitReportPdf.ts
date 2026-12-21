@@ -19,7 +19,6 @@ import type { WorkReport } from '@/entities/types';
 import { buildPdfWorkTimes, formatWibCalendarDate, needsRasterizationForPdf } from '@/shared/utils/pdfReportHelpers';
 import { signatureImageSource } from '@/shared/utils/storedSignatureImage';
 import {
-    parsePestFindingsFromNotes,
     resolveReportCategoryMode,
     type ReportCategoryMode,
 } from './permenkesRecapEngine';
@@ -369,57 +368,180 @@ export function generateVisitReportPDF(data: VisitReportData): Blob {
 const humanize = (s: string) => s.replace(/_/g, ' ').toLowerCase().replace(/\b\p{L}/gu, c => c.toUpperCase());
 
 const MONITORING_MARKER = 'Monitoring saja (tanpa treatment).';
-const NO_PEST_MARKER = 'Hasil inspeksi: tidak ditemukan hama.';
+const FINDINGS_TOKEN = '[TEMUAN_HAMA_JSON';
+const FINDINGS_PREFIX = FINDINGS_TOKEN + ':';
 
-function recordedOperation(report: WorkReport): 'TREATMENT' | 'MONITORING' | 'UNKNOWN' {
-    if (report.treatmentRecord) return 'TREATMENT';
-    const { cleanNotes, findings } = parsePestFindingsFromNotes(report.notes);
-    // Attendance appends the generated worksheet summary after pre-existing notes.
-    // Require the canonical summary shape, not an incidental mention in recommendations.
-    const canonicalBlock = /(?:^|\r?\n)[ \t]*Monitoring saja \(tanpa treatment\)\. Area: [^\r\n]+?\. Hasil inspeksi: (ada temuan hama|tidak ditemukan hama)\./.exec(cleanNotes);
-    const monitoringFindings = findings.length > 0 &&
-        findings.every(f => f.treatmentMethod.trim() + '.' === MONITORING_MARKER);
-    if (canonicalBlock) {
-        const confirmed = canonicalBlock[1] === 'ada temuan hama' ? monitoringFindings : findings.length === 0;
-        return confirmed ? 'MONITORING' : 'UNKNOWN';
+type RecordedFinding = { pestName: string; quantity: number; treatmentMethod: string; location: string; notes: string };
+type ParsedVisitNotes = { cleanNotes: string; beforeTag: string; findings: RecordedFinding[]; tagState: 'ABSENT' | 'VALID' | 'INVALID' };
+
+/**
+ * The visit PDF is a customer-facing record. Unlike a permissive legacy recap
+ * parser, an incomplete, contradictory, or repeated machine payload must not
+ * be silently treated as an empty array (meaning explicitly zero pests).
+ * Locate the JSON array's closing delimiter outside of strings so even a
+ * legitimate location or note containing brackets is parsed without truncation.
+ */
+function parseVisitNotes(rawNotes?: string | null): ParsedVisitNotes {
+    const text = rawNotes ?? '';
+    const parts: string[] = [];
+    let cursor = 0;
+    let count = 0;
+    let invalid = false;
+    let findings: RecordedFinding[] = [];
+
+    while (true) {
+        const start = text.indexOf(FINDINGS_TOKEN, cursor);
+        if (start === -1) {
+            parts.push(text.slice(cursor));
+            break;
+        }
+        parts.push(text.slice(cursor, start));
+        count++;
+
+        let open = start + FINDINGS_PREFIX.length;
+        if (!text.startsWith(FINDINGS_PREFIX, start)) { invalid = true; break; }
+        while (/\s/.test(text[open] ?? '')) open++;
+        if (text[open] !== '[') { invalid = true; break; }
+        let depth = 0, inString = false, escaped = false, close = -1;
+        for (let i = open; i < text.length; i++) {
+            const char = text[i];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (char === '\\') escaped = true;
+                else if (char === '"') inString = false;
+            } else if (char === '"') inString = true;
+            else if (char === '[') depth++;
+            else if (char === ']' && --depth === 0) { close = i; break; }
+        }
+        let end = close + 1;
+        if (close < 0) { invalid = true; break; }
+        while (/\s/.test(text[end] ?? '')) end++;
+        if (text[end] !== ']') { invalid = true; break; }
+        cursor = end + 1;
+        try {
+            const payload: unknown = JSON.parse(text.slice(open, close + 1));
+            if (!Array.isArray(payload) || payload.length === 0) { invalid = true; continue; }
+            const rows: RecordedFinding[] = [];
+            const identities = new Set<string>();
+            for (const value of payload) {
+                if (!value || typeof value !== 'object' ||
+                    typeof value.pestName !== 'string' || !value.pestName.trim() ||
+                    typeof value.quantity !== 'number' || !Number.isSafeInteger(value.quantity) || value.quantity <= 0 ||
+                    typeof value.treatmentMethod !== 'string' || !value.treatmentMethod.trim() ||
+                    typeof value.location !== 'string' || !value.location.trim() ||
+                    typeof value.notes !== 'string') {
+                    invalid = true;
+                    break;
+                }
+                const identity = JSON.stringify([value.pestName.trim().toLowerCase(), value.location.trim().toLowerCase()]);
+                if (identities.has(identity)) { invalid = true; break; }
+                identities.add(identity);
+                rows.push({
+                    pestName: value.pestName.trim(),
+                    quantity: value.quantity,
+                    treatmentMethod: value.treatmentMethod.trim(),
+                    location: value.location.trim(),
+                    notes: value.notes.trim() || '-',
+                });
+            }
+            findings = rows;
+        } catch {
+            invalid = true;
+        }
     }
-    // Historical notes may have been flattened to a single line. Only accept the
-    // exact summary after a sentence boundary when structured findings agree.
-    const flattenedBlock = /[.!?]\s+Monitoring saja \(tanpa treatment\)\. Area: [^\r\n]+?\. Hasil inspeksi: ada temuan hama\./;
-    return monitoringFindings && flattenedBlock.test(cleanNotes) ? 'MONITORING' : 'UNKNOWN';
+    const tagState = invalid || count > 1 ? 'INVALID' : count === 1 ? 'VALID' : 'ABSENT';
+    // When the delimiter itself is malformed, leave only human notes before its
+    // uncertain boundary rather than leaking a partial machine payload.
+    return { cleanNotes: parts.join('').trim(), beforeTag: parts[0] ?? '', findings: tagState === 'VALID' ? findings : [], tagState };
 }
 
-function actualWorkLabel(report: WorkReport, isTermite: boolean): string {
-    const operation = recordedOperation(report);
+type VisitEvidence = ParsedVisitNotes & {
+    operation: 'TREATMENT' | 'MONITORING' | 'UNKNOWN';
+    result: 'FOUND' | 'NONE' | 'AMBIGUOUS' | 'LEGACY';
+    area?: string;
+};
+
+function recordedVisitEvidence(report: WorkReport): VisitEvidence {
+    const hasTreatment = Boolean(report.treatmentRecord);
+    const parsed = parseVisitNotes(report.treatmentRecord?.technicianNotes || report.notes);
+    const { cleanNotes, findings, tagState } = parsed;
+    const operation = hasTreatment ? 'TREATMENT' : 'UNKNOWN';
+    const result = (status: VisitEvidence['result'], area?: string): VisitEvidence => ({ ...parsed, operation, result: status, area });
+    const monitoringFindings = tagState === 'VALID' && findings.every(f => f.treatmentMethod + '.' === MONITORING_MARKER);
+    const hasMonitoringFinding = findings.some(f => f.treatmentMethod + '.' === MONITORING_MARKER);
+    const monitorCount = (cleanNotes.match(/Monitoring saja \(tanpa treatment\)\.[ \t]*Area:/g) ?? []).length;
+    const inspectionCount = (cleanNotes.match(/Hasil inspeksi:/g) ?? []).length;
+    const consistent = tagState !== 'INVALID' && monitorCount <= 1 && inspectionCount <= 1;
+
+    // Attendance appends canonical summaries after arbitrary pre-existing notes.
+    // A flattened *positive* summary requires agreement from a complete, single
+    // structured block. Flattened zero without that evidence remains unknown.
+    const canonicalMonitor = /(?:^|\r?\n)[ \t]*Monitoring saja \(tanpa treatment\)\. Area: ([^\r\n]+?)\. Hasil inspeksi: (ada temuan hama|tidak ditemukan hama)\./.exec(cleanNotes);
+    const flattenedMonitor = /[.!?][ \t]+Monitoring saja \(tanpa treatment\)\. Area: ([^\r\n]+?)\. Hasil inspeksi: (ada temuan hama)\./.exec(cleanNotes);
+
+    if (hasTreatment) {
+        // A real treatment record remains authoritative, even if the inspection
+        // notes are unreadable. The table must not invent findings from them.
+        if (!consistent || monitorCount > 0 || hasMonitoringFinding) return result('AMBIGUOUS');
+        const summary = /(?:^|\r?\n|[.!?][ \t]+)[ \t]*Area: ([^\r\n]+?)\. Hasil inspeksi: (ada temuan hama|tidak ditemukan hama)\./.exec(cleanNotes);
+        if (summary && summary[1].trim()) {
+            if (summary[2] === 'tidak ditemukan hama' && tagState === 'ABSENT') return result('NONE', summary[1]);
+            if (summary[2] === 'ada temuan hama' && tagState === 'VALID' && parsed.beforeTag.includes(summary[0])) return result('FOUND', summary[1]);
+            return result('AMBIGUOUS');
+        }
+        if (inspectionCount > 0) return result('AMBIGUOUS');
+        return result(tagState === 'VALID' ? 'FOUND' : 'LEGACY');
+    }
+
+    const summary = canonicalMonitor ?? flattenedMonitor;
+    if (consistent && monitorCount === 1 && inspectionCount === 1 && summary?.[1].trim()) {
+        if (summary[2] === 'ada temuan hama' && monitoringFindings && parsed.beforeTag.includes(summary[0])) {
+            return { ...result('FOUND', summary[1]), operation: 'MONITORING' };
+        }
+        if (canonicalMonitor && summary[2] === 'tidak ditemukan hama' && tagState === 'ABSENT') {
+            return { ...result('NONE', summary[1]), operation: 'MONITORING' };
+        }
+    }
+    if (!consistent || monitorCount > 0 || inspectionCount > 0 || hasMonitoringFinding || cleanNotes.includes(MONITORING_MARKER)) {
+        return result('AMBIGUOUS');
+    }
+    return result(tagState === 'VALID' ? 'FOUND' : 'LEGACY');
+}
+
+function actualWorkLabel(operation: VisitEvidence['operation'], isTermite: boolean): string {
     if (operation === 'MONITORING') return 'Monitoring saja (tanpa treatment)';
     if (operation === 'TREATMENT') return isTermite ? 'Treatment Anti Rayap' : 'Treatment Pest Control';
     return 'Jenis pekerjaan belum tercatat';
 }
 
 export function findingsFromReport(report: WorkReport): VisitFinding[] {
+    return visitFindings(report, recordedVisitEvidence(report));
+}
+
+function visitFindings(report: WorkReport, evidence: VisitEvidence): VisitFinding[] {
     const t = report.treatmentRecord;
     const isTermite = resolveReportCategoryMode(report.serviceType) === 'AR';
-    const parsed = parsePestFindingsFromNotes(t?.technicianNotes || report.notes);
-    if (parsed.findings.length > 0) {
-        return parsed.findings
-            .filter(f => Number(f.quantity) > 0)
-            .map(f => ({
-                hama: f.pestName,
-                quantity: f.quantity,
-                penanganan: f.treatmentMethod,
-                lokasi: f.location,
-                notes: f.notes,
-            }));
+    const parsed = evidence;
+    if (evidence.result === 'FOUND') {
+        return parsed.findings.map(f => ({
+            hama: f.pestName,
+            quantity: f.quantity,
+            penanganan: f.treatmentMethod,
+            lokasi: f.location,
+            notes: f.notes,
+        }));
     }
 
     const penanganan = t
         ? `${humanize(t.applicationMethod)}${t.chemicalName ? ` (${t.chemicalName}${t.dosage ? `, ${t.dosage}` : ''})` : ''}`
-        : recordedOperation(report) === 'MONITORING' ? 'Monitoring saja (tanpa treatment)' : 'Metode belum tercatat';
+        : evidence.operation === 'MONITORING' ? 'Monitoring saja (tanpa treatment)' : 'Metode belum tercatat';
 
-    // Explicit zero findings in the worksheet are not the project's planned focus targets.
-    if (parsed.cleanNotes.includes(NO_PEST_MARKER)) {
-        const location = parsed.cleanNotes.match(/(?:^|\. )Area: (.*?)\. Hasil inspeksi:/)?.[1] || '-';
-        return [{ hama: 'Tidak ditemukan hama', quantity: 0, penanganan, lokasi: location, notes: parsed.cleanNotes }];
+    if (evidence.result === 'AMBIGUOUS') {
+        return [{ hama: 'Temuan belum terverifikasi', quantity: '-', penanganan, lokasi: '-', notes: 'Catatan hasil perlu ditinjau Admin.' }];
+    }
+    // Explicit verified zero findings are not the project's planned focus targets.
+    if (evidence.result === 'NONE') {
+        return [{ hama: 'Tidak ditemukan hama', quantity: 0, penanganan, lokasi: evidence.area || '-', notes: parsed.cleanNotes }];
     }
 
     if (isTermite) {
@@ -461,7 +583,7 @@ export function visitReportFromWorkReport(
     const t = report.treatmentRecord;
     const reportMode = resolveReportCategoryMode(report.serviceType);
     const isTermite = reportMode === 'AR';
-    const parsed = parsePestFindingsFromNotes(t?.technicianNotes || report.notes);
+    const parsed = recordedVisitEvidence(report);
     const workTimes = buildPdfWorkTimes(report);
     const chemicalSummary = t?.chemicalName
         ? `${t.chemicalName}${t.activeIngredient ? ` (${t.activeIngredient})` : ''} — Dosis: ${t.dosage || '-'}`
@@ -496,12 +618,12 @@ export function visitReportFromWorkReport(
         ...workTimes,
         petugas: petugasLabel,
         // The template default applies to previews, not authoritative performed work.
-        jenisPekerjaan: actualWorkLabel(report, isTermite),
+        jenisPekerjaan: actualWorkLabel(parsed.operation, isTermite),
         chemicalSummary,
         termiteTechnicalSummary,
         warrantyStatusLabel,
-        findings: o.findings ?? findingsFromReport(report),
-        catatan: [parsed.cleanNotes || report.notes, t?.safetyNotes && `Catatan keselamatan: ${t.safetyNotes}`].filter(Boolean).join('\n'),
+        findings: parsed.result === 'AMBIGUOUS' ? visitFindings(report, parsed) : o.findings ?? visitFindings(report, parsed),
+        catatan: [parsed.cleanNotes, t?.safetyNotes && `Catatan keselamatan: ${t.safetyNotes}`].filter(Boolean).join('\n'),
         saran: o.saran,
         petugasSignature: o.petugasSignature ?? report.technicianSignature ?? undefined,
         customerNama: report.customerName ?? undefined,

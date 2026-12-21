@@ -46,3 +46,8 @@ test('completion screen reads full server detail independently of periodic list 
  assert.match(sheet,/disabled=\{isOffline \|\| !waHref\}/);
  assert.match(sheet,/navigator.clipboard.writeText\(waText\)/);
 });
+
+test('share summary never presents createdAt as completion date', () => {
+  assert.match(buildCompletionShare({...report, checkOutAt: null}).message, /Tanggal: Belum tercatat/);
+  assert.match(buildCompletionShare({...report, checkOutAt: '2026-12-18T17:01:00Z'}).message, /19 Desember 2026/);
+});

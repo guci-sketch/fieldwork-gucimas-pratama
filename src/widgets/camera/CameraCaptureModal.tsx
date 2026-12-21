@@ -55,7 +55,6 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const gpsEpochRef = useRef(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const allowGallery = isGalleryAllowed(photoType);
   const [cameraEnabled, setCameraEnabled] = useState(!allowGallery);
@@ -77,6 +76,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     gpsRequestRef.current = null;
   }, []);
   const requestGps = useCallback(() => {
+    if (isSubmittingRef.current) return;
     cancelGpsWatch();
     gpsEpochRef.current++; gpsRevokedRef.current = true;
     const controller = new AbortController();
@@ -114,9 +114,13 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       if (result?.state === 'denied' || (result?.state === 'prompt' && !gpsRequestRef.current)) {
         gpsRevokedRef.current = true; gpsEpochRef.current++;
         cancelGpsWatch();
-        setCapturedBlob(null); setCapturedPreviewUrl(null); setCapturedSource(undefined);
+        // In-flight saves must keep the preview and blocking overlay mounted until
+        // the request settles. A revocation still invalidates any pending preflight.
+        if (!isSubmittingRef.current) {
+          setCapturedBlob(null); setCapturedPreviewUrl(null); setCapturedSource(undefined);
+        }
         setGps({ status: 'denied', kind: 'permission' });
-      } else if (result?.state === 'granted' && gpsRevokedRef.current && !gpsRequestRef.current) {
+      } else if (result?.state === 'granted' && gpsRevokedRef.current && !gpsRequestRef.current && !isSubmittingRef.current) {
         requestGps();
       }
     };
@@ -165,6 +169,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             if (stream) break;
           } catch (e) {
             lastErr = e;
+            // Changing constraints cannot restore a denied permission. Avoid repeating prompts.
+            if (e instanceof Error && ['NotAllowedError', 'SecurityError'].includes(e.name)) break;
           }
         }
 
@@ -178,15 +184,25 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         }
 
         streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => undefined);
+        for (const track of stream.getVideoTracks()) {
+          track.addEventListener('ended', () => {
+            if (!cancelled && streamRef.current === stream) {
+              setCamera({ status: 'blocked', message: 'Kamera terputus. Periksa izin kamera dan coba lagi.' });
+            }
+          }, { once: true });
         }
+        const video = videoRef.current;
+        if (!video) throw new Error('Kamera belum siap.');
+        video.srcObject = stream;
+        await video.play();
         if (!cancelled) setCamera({ status: 'ready' });
       } catch (err) {
+        if (cancelled) return;
+        streamRef.current?.getTracks().forEach(t => t.stop());
+        streamRef.current = null;
         const message = err instanceof Error && err.name === 'NotAllowedError'
           ? 'Izin kamera ditolak. Aktifkan akses kamera pada pengaturan peramban untuk melanjutkan.'
-          : 'Kamera tidak dapat diakses. Pastikan tidak digunakan aplikasi lain, atau gunakan opsi Kamera HP di bawah.';
+          : 'Kamera tidak dapat diakses. Pastikan tidak digunakan aplikasi lain, lalu coba lagi.';
         if (!cancelled) setCamera({ status: 'blocked', message: reportFailure('CAMERA_PERMISSION',err,message).message });
       }
     };
@@ -278,10 +294,10 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     return true;
   };
 
-  const handleNativeFileChange = async (e: React.ChangeEvent<HTMLInputElement>, fromGallery = false) => {
+  const handleGalleryFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || (fromGallery && !allowGallery)) return;
+    if (!file || !allowGallery || isSubmittingRef.current) return;
     if (gps.status !== 'ready' || !ensureFreshGps()) return;
 
     const gpsEpoch = gpsEpochRef.current;
@@ -289,15 +305,15 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     setSubmitError(null);
     const objectUrl = URL.createObjectURL(file);
     try {
-      if (fromGallery) await validateGalleryPhoto(file);
+      await validateGalleryPhoto(file);
       const img = new Image();
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
-        img.onerror = () => reject(new Error('Gagal memuat file gambar dari kamera HP.'));
+        img.onerror = () => reject(new Error('Gagal memuat file foto galeri.'));
         img.src = objectUrl;
       });
 
-      if (fromGallery && img.naturalWidth * img.naturalHeight > 48_000_000) throw new Error('Resolusi foto terlalu besar. Pilih foto maksimal 48 megapiksel.');
+      if (img.naturalWidth * img.naturalHeight > 48_000_000) throw new Error('Resolusi foto terlalu besar. Pilih foto maksimal 48 megapiksel.');
       if (gpsEpoch !== gpsEpochRef.current || gpsRevokedRef.current || !ensureFreshGps()) return;
       const effectiveLat = gps.latitude;
       const effectiveLng = gps.longitude;
@@ -308,7 +324,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         projectName,
         executorName,
         photoType,
-        photoSource: fromGallery ? 'GALLERY' : undefined,
+        photoSource: 'GALLERY',
         latitude: effectiveLat,
         longitude: effectiveLng,
         accuracy: effectiveAccuracy,
@@ -320,14 +336,14 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
       const blob = await canvasToJpegBlob(canvas);
       if (gpsEpoch !== gpsEpochRef.current || gpsRevokedRef.current) return;
-      setCapturedSource(fromGallery ? 'GALLERY' : undefined);
+      setCapturedSource('GALLERY');
       setCapturedBlob(blob);
       setCapturedPreviewUrl(URL.createObjectURL(blob));
 
 
     } catch (err) {
-      const message = fromGallery ? (err instanceof Error && /^(Pilih foto|Resolusi foto)/.test(err.message) ? err.message : 'Foto galeri tidak dapat dibaca. Pilih foto lain.') : 'Gagal memproses foto dari kamera HP. Silakan coba lagi.';
-      setSubmitError(reportFailure(fromGallery ? 'GALLERY_PHOTO_PROCESS' : 'CAMERA_NATIVE_PROCESS',err,message).message);
+      const message = err instanceof Error && /^(Pilih foto|Resolusi foto)/.test(err.message) ? err.message : 'Foto galeri tidak dapat dibaca. Pilih foto lain.';
+      setSubmitError(reportFailure('GALLERY_PHOTO_PROCESS',err,message).message);
     } finally {
       URL.revokeObjectURL(objectUrl);
       setIsProcessing(false);
@@ -336,8 +352,9 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
   const handleShutter = async () => {
     if (!canCapture || isProcessing || gps.status !== 'ready' || !videoRef.current || !ensureFreshGps()) return;
-    if (!videoRef.current.videoWidth || !videoRef.current.videoHeight) {
-      setSubmitError('Kamera belum siap menampilkan gambar. Tunggu sebentar lalu coba lagi.');
+    const activeTrack = streamRef.current?.getVideoTracks().some(track => track.readyState === 'live' && track.enabled && !track.muted);
+    if (!activeTrack || !videoRef.current.videoWidth || !videoRef.current.videoHeight) {
+      setCamera({ status: 'blocked', message: 'Kamera belum siap menampilkan gambar langsung. Coba aktifkan kembali.' });
       return;
     }
     const gpsEpoch = gpsEpochRef.current;
@@ -348,7 +365,11 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       setIsShutterActive(false);
       try {
         if (gpsEpoch !== gpsEpochRef.current || gpsRevokedRef.current || !ensureFreshGps()) return;
-        const canvas = applyWatermarkToCanvas(videoRef.current!, {
+        if (!videoRef.current || !streamRef.current?.getVideoTracks().some(track => track.readyState === 'live' && track.enabled && !track.muted)) {
+          setCamera({ status: 'blocked', message: 'Kamera terputus. Coba aktifkan kembali.' });
+          return;
+        }
+        const canvas = applyWatermarkToCanvas(videoRef.current, {
           projectName,
           executorName,
           photoType,
@@ -420,6 +441,12 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       setSubmitError(msg);
       isSubmittingRef.current = false;
       setIsSubmitting(false);
+      // The live stream was stopped before submission. If recovery invalidated the
+      // preview, restart camera on this same video element rather than leaving a blank "ready" view.
+      if (gpsEpoch !== gpsEpochRef.current || gpsRevokedRef.current || !navigator.onLine || !ensureFreshGps()) {
+        setCapturedBlob(null); setCapturedPreviewUrl(null); setCapturedSource(undefined);
+        setRetryCount(r => r + 1);
+      }
       window.requestAnimationFrame(() => confirmRef.current?.focus());
     }
   };
@@ -447,7 +474,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         <button
           type="button"
           onClick={() => {
-            if (!isSubmitting) onClose();
+            if (!isSubmittingRef.current) onClose();
           }}
           ref={closeRef}
           aria-label="Tutup kamera"
@@ -459,6 +486,14 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       </div>
 
       <div className="relative flex-1 bg-slate-950 flex items-center justify-center overflow-hidden">
+        {/* Keep the live video connected to its stream when the preview is invalidated. */}
+        <video
+          ref={videoRef}
+          playsInline
+          autoPlay
+          muted
+          className={`absolute inset-0 w-full h-full object-cover ${!capturedPreviewUrl && cameraEnabled && camera.status === 'ready' ? '' : 'hidden'}`}
+        />
         {!capturedPreviewUrl ? (
           <>
             {!cameraEnabled && allowGallery && (
@@ -468,13 +503,6 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 {gps.status === 'locating' && <p role="status" className="text-sm text-amber-300">Memeriksa GPS perangkat...</p>}
               </div>
             )}
-            <video
-              ref={videoRef}
-              playsInline
-              autoPlay
-              muted
-              className={`w-full h-full object-cover ${cameraEnabled && camera.status === 'ready' ? '' : 'hidden'}`}
-            />
 
             {cameraEnabled && camera.status === 'starting' && (
               <div className="flex flex-col items-center text-center px-6">
@@ -488,8 +516,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 <div className="w-16 h-16 rounded-full bg-slate-800/80 flex items-center justify-center text-rose-400 mb-3 border border-slate-700">
                   <Camera size={30} />
                 </div>
-                <p className="text-sm font-semibold text-slate-100 mb-1">Kamera WebRTC Tidak Tersedia</p>
-                <p className="text-xs text-slate-300 mb-4 leading-relaxed">{camera.message} Pemilih kamera bawaan dapat mengizinkan galeri; pilih foto baru di lokasi.</p>
+                <p className="text-sm font-semibold text-slate-100 mb-1">Kamera Tidak Tersedia</p>
+                <p className="text-xs text-slate-300 mb-4 leading-relaxed">{camera.message} {allowGallery ? 'Untuk dokumentasi progres, Anda juga dapat memilih foto galeri.' : 'Presensi memerlukan foto langsung dari kamera. Jika tetap gagal, kembali ke tugas dan laporkan kendala kepada Admin.'}</p>
                 <div className="flex flex-col sm:flex-row gap-2 w-full">
                   <button
                     type="button"
@@ -500,14 +528,6 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                     className="flex-1 text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white px-4 py-2.5 rounded-xl cursor-pointer"
                   >
                     Coba Lagi
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!online || isProcessing || gps.status !== 'ready'}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl shadow-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Camera size={14} /> Buka Kamera HP
                   </button>
                 </div>
               </div>
@@ -567,7 +587,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             {(gps.status === 'idle' || gps.status === 'denied') && (
               <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 px-4 backdrop-blur-sm overflow-y-auto">
                 <div className="w-full max-w-sm my-auto py-4">
-                  <GpsPermissionRecoveryAlert dark status={gps.status === 'idle' ? 'prompt' : gps.kind} onRetry={requestGps} onCancel={onClose} />
+                  <GpsPermissionRecoveryAlert dark status={gps.status === 'idle' ? 'prompt' : gps.kind} onRetry={requestGps} onCancel={() => { if (!isSubmittingRef.current) onClose(); }} />
                 </div>
               </div>
             )}
@@ -610,7 +630,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           <div className="w-full max-w-md grid grid-cols-2 gap-2">
             <button type="button" disabled={cameraEnabled || isProcessing} onClick={() => setCameraEnabled(true)} className="py-3 px-2 rounded-xl bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"><Camera size={17} /> Kamera</button>
             <button type="button" disabled={!online || isProcessing || gps.status !== 'ready'} onClick={() => { if (ensureFreshGps()) { setCameraEnabled(false); galleryInputRef.current?.click(); } }} className="py-3 px-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"><ImagePlus size={17} /> Pilih dari Galeri</button>
-            <input ref={galleryInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => void handleNativeFileChange(e, true)} />
+            <input ref={galleryInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => void handleGalleryFileChange(e)} />
           </div>
         )}
         {!capturedPreviewUrl ? (cameraEnabled && (
@@ -641,25 +661,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="p-3.5 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-200 active:scale-90 transition-all border border-slate-700 cursor-pointer"
-              title="Gunakan Kamera Perangkat"
-              aria-label="Ambil foto baru, bukan dari galeri."
-              disabled={!online || isProcessing || gps.status !== 'ready'}
-            >
-              <Camera size={22} />
-            </button>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={e => void handleNativeFileChange(e)}
-            />
+            <span aria-hidden="true" className="w-[52px]" />
           </div>)
         ) : (
           <div className="w-full flex items-center justify-between gap-3 max-w-md mx-auto">

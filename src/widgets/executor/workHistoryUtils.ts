@@ -1,5 +1,6 @@
 import { WorkReport } from '@/entities/types';
-import { matchesTaskReference, isTermiteService } from './techLiteUtils';
+import { matchesTaskReference, isTermiteService, wibDateKey, taskDateKey } from './techLiteUtils';
+import { parseRecordedInstant } from '@/shared/utils/pdfReportHelpers';
 
 export type HistoryCategoryFilter = 'ALL' | 'AR' | 'PCO';
 export type HistoryDatePreset = 'ALL' | 'TODAY' | 'WEEK' | 'MONTH';
@@ -45,47 +46,26 @@ export interface HistorySummaryStats {
 const WEEKDAY_NAMES_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const MONTH_SHORT_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-/**
- * Formats a Date into local YYYY-MM-DD calendar key.
- */
-export function toHistoryDateKey(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+export const UNKNOWN_COMPLETION_DATE = 'UNKNOWN';
+
+/** Actual completion date in the operational WIB calendar. */
+export function toHistoryDateKey(d: Date | null): string {
+  return d ? wibDateKey(d) || UNKNOWN_COMPLETION_DATE : UNKNOWN_COMPLETION_DATE;
 }
 
-/**
- * Parses a YYYY-MM-DD string or ISO timestamp into a local Date.
- */
 export function parseHistoryDate(raw?: string | null): Date | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const [y, m, day] = trimmed.split('-').map(Number);
-    const localDate = new Date(y, m - 1, day, 12, 0, 0);
-    return Number.isNaN(localDate.getTime()) ? null : localDate;
-  }
-  const parsed = new Date(trimmed);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  return parseRecordedInstant(raw?.trim());
 }
 
-/**
- * Resolves the authoritative completion timestamp for a history report.
- */
+/** Missing/invalid check-out timestamps are unknown, not scheduled/check-in/creation dates. */
 export function getReportCompletionDate(
-  report: Pick<WorkReport, 'checkOutAt' | 'checkInAt' | 'createdAt'> & {
-    scheduledDate?: string | null;
-  }
-): Date {
-  return (
-    parseHistoryDate(report.checkOutAt) ||
-    parseHistoryDate(report.checkInAt) ||
-    parseHistoryDate(report.scheduledDate) ||
-    parseHistoryDate(report.createdAt) ||
-    new Date()
-  );
+  report: Pick<WorkReport, 'checkOutAt'>
+): Date | null {
+  return parseHistoryDate(report.checkOutAt);
 }
+
+const dayIndex = (key: string) => Date.parse(key + 'T00:00:00Z') / 86_400_000;
+const completedAt = (report: Pick<WorkReport, 'checkOutAt'>) => getReportCompletionDate(report)?.getTime() ?? -Infinity;
 
 /**
  * Formats human-friendly Indonesian date header title and subtitle for a YYYY-MM-DD key.
@@ -98,18 +78,13 @@ export function formatHistoryDateHeader(
   dateKey: string,
   referenceDate: Date = new Date()
 ): { title: string; subtitle: string } {
-  const [y, m, day] = dateKey.split('-').map(Number);
-  const target = new Date(y, (m || 1) - 1, day || 1);
-  if (Number.isNaN(target.getTime())) {
-    return { title: dateKey, subtitle: '' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !taskDateKey(dateKey)) {
+    return { title: 'Tanggal selesai belum tercatat', subtitle: 'Waktu check-out tidak tersedia atau tidak valid.' };
   }
-
-  const weekday = WEEKDAY_NAMES_ID[target.getDay()];
-  const fullReadable = `${weekday}, ${target.getDate()} ${MONTH_SHORT_ID[target.getMonth()]} ${target.getFullYear()}`;
-
-  const refStart = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
-  const targetStart = new Date(target.getFullYear(), target.getMonth(), target.getDate());
-  const diffDays = Math.round((refStart.getTime() - targetStart.getTime()) / (24 * 60 * 60 * 1000));
+  const target = new Date(dateKey + 'T00:00:00Z');
+  const weekday = WEEKDAY_NAMES_ID[target.getUTCDay()];
+  const fullReadable = `${weekday}, ${target.getUTCDate()} ${MONTH_SHORT_ID[target.getUTCMonth()]} ${target.getUTCFullYear()}`;
+  const diffDays = dayIndex(wibDateKey(referenceDate)) - dayIndex(dateKey);
 
   if (diffDays === 0) {
     return { title: 'Hari Ini', subtitle: fullReadable };
@@ -140,11 +115,11 @@ export function filterHistoryReports<T extends WorkReport>(
   options: HistoryFilterOptions
 ): T[] {
   const ref = options.referenceDate ?? new Date();
-  const refStart = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate(), 0, 0, 0, 0);
+  const refKey = wibDateKey(ref);
   const q = options.search.trim().toLowerCase();
 
-  const fromDate = options.dateFrom ? new Date(`${options.dateFrom}T00:00:00`) : null;
-  const toDate = options.dateTo ? new Date(`${options.dateTo}T23:59:59.999`) : null;
+  const fromDate = taskDateKey(options.dateFrom);
+  const toDate = taskDateKey(options.dateTo);
 
   const filtered = reports.filter(rep => {
     if (options.category === 'AR' && !isTermiteService(rep.serviceType)) return false;
@@ -163,15 +138,16 @@ export function filterHistoryReports<T extends WorkReport>(
       if (!haystack.includes(q) && !matchesTaskReference(rep.id, q)) return false;
     }
 
-    const repDate = getReportCompletionDate(rep);
+    const dateKey = toHistoryDateKey(getReportCompletionDate(rep));
+    // Unknown completion dates may be browsed in All, never assigned to a date filter.
+    if ((fromDate || toDate || options.preset !== 'ALL') && dateKey === UNKNOWN_COMPLETION_DATE) return false;
 
-    // Custom date range takes precedence when set
-    if (fromDate && repDate < fromDate) return false;
-    if (toDate && repDate > toDate) return false;
+    // Custom date range takes precedence when set, using inclusive WIB calendar dates.
+    if (fromDate && dateKey < fromDate) return false;
+    if (toDate && dateKey > toDate) return false;
 
     if (!fromDate && !toDate && options.preset !== 'ALL') {
-      const repDayStart = new Date(repDate.getFullYear(), repDate.getMonth(), repDate.getDate(), 0, 0, 0, 0);
-      const diffDays = Math.floor((refStart.getTime() - repDayStart.getTime()) / (24 * 60 * 60 * 1000));
+      const diffDays = dayIndex(refKey) - dayIndex(dateKey);
       if (options.preset === 'TODAY' && diffDays !== 0) return false;
       if (options.preset === 'WEEK' && (diffDays < 0 || diffDays > 6)) return false;
       if (options.preset === 'MONTH' && (diffDays < 0 || diffDays > 29)) return false;
@@ -181,12 +157,12 @@ export function filterHistoryReports<T extends WorkReport>(
   });
 
   return [...filtered].sort(
-    (a, b) => getReportCompletionDate(b).getTime() - getReportCompletionDate(a).getTime()
+    (a, b) => completedAt(b) - completedAt(a)
   );
 }
 
 /**
- * Groups completed reports by local calendar date (newest date first),
+ * Groups completed reports by WIB calendar date (newest date first),
  * preserving newest-first order inside each date category.
  */
 export function groupHistoryReportsByDate<T extends WorkReport>(
@@ -194,7 +170,7 @@ export function groupHistoryReportsByDate<T extends WorkReport>(
   referenceDate: Date = new Date()
 ): HistoryDateGroup<T>[] {
   const sorted = [...reports].sort(
-    (a, b) => getReportCompletionDate(b).getTime() - getReportCompletionDate(a).getTime()
+    (a, b) => completedAt(b) - completedAt(a)
   );
 
   const map = new Map<string, T[]>();
@@ -209,7 +185,7 @@ export function groupHistoryReportsByDate<T extends WorkReport>(
   }
 
   return Array.from(map.entries())
-    .sort(([a], [b]) => b.localeCompare(a))
+    .sort(([a], [b]) => a === UNKNOWN_COMPLETION_DATE ? 1 : b === UNKNOWN_COMPLETION_DATE ? -1 : b.localeCompare(a))
     .map(([dateKey, items]) => {
       const { title, subtitle } = formatHistoryDateHeader(dateKey, referenceDate);
       return {
@@ -239,7 +215,7 @@ export function buildHistorySummaryStats(
 
   return {
     totalReports,
-    totalDays: groups.length,
+    totalDays: groups.filter(g => g.dateKey !== UNKNOWN_COMPLETION_DATE).length,
     termiteCount,
     pestCount,
   };

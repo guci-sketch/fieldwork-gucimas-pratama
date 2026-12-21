@@ -114,3 +114,9 @@ describe('dateRangePickerUtils', () => {
     );
   });
 });
+
+it('quick ranges and today indicator follow WIB at the UTC date boundary', () => {
+  const ref = new Date('2026-11-19T17:01:00Z');
+  assert.deepEqual(computeQuickDateRange('LAST_7', ref), { startDate: '2026-11-14', endDate: '2026-11-20' });
+  assert.equal(buildCalendarMonthGrid(2026, 10, ref).find(c => c.isToday)?.dateKey, '2026-11-20');
+});

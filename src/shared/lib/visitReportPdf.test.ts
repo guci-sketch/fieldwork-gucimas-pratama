@@ -160,3 +160,138 @@ test('Long names fit the measured signature name area and both images move toget
     writeFileSync(process.env.RUN_Z_PDF_FIXTURE, Buffer.from(await blob.arrayBuffer()));
   }
 });
+
+const unknownLabel = 'Jenis pekerjaan belum tercatat';
+const ambiguousFinding = 'Temuan belum terverifikasi';
+const positiveSummary = 'Monitoring saja (tanpa treatment). Area: Gudang. Hasil inspeksi: ada temuan hama.';
+const zeroSummary = 'Monitoring saja (tanpa treatment). Area: Gudang. Hasil inspeksi: tidak ditemukan hama.';
+const validRow = { pestName: 'Tikus', quantity: 2, treatmentMethod: 'Monitoring saja (tanpa treatment)', location: 'Gudang', notes: '' };
+const tag = (rows: unknown) => `[TEMUAN_HAMA_JSON:${JSON.stringify(rows)}]`;
+const assertAmbiguous = (raw: string) => {
+  const data = pdfData({ notes: raw });
+  assert.equal(data.jenisPekerjaan, unknownLabel, raw);
+  assert.equal(data.findings.length, 1, raw);
+  assert.equal(data.findings[0].hama, ambiguousFinding, raw);
+  assert.equal(data.findings[0].quantity, '-', raw);
+  assert.equal(data.findings[0].penanganan, 'Metode belum tercatat', raw);
+  assert.doesNotMatch(data.catatan ?? '', /\[TEMUAN_HAMA_JSON/);
+};
+
+test('RUN-AB ambiguous or duplicated canonical summaries do not claim positive or zero findings', () => {
+  for (const raw of [
+    zeroSummary + '\n' + positiveSummary + ' ' + tag([validRow]),
+    positiveSummary + '\n' + zeroSummary + ' ' + tag([validRow]),
+    zeroSummary + '\n' + zeroSummary,
+    positiveSummary + '\n' + positiveSummary + ' ' + tag([validRow]),
+    zeroSummary + '\n' + 'Hasil inspeksi: ada temuan hama.',
+    'Catatan lama. ' + zeroSummary,
+    'Saran: ' + zeroSummary,
+    positiveSummary + ' ' + 'Hasil inspeksi: ada temuan hama.' + ' ' + tag([validRow]),
+    positiveSummary + '\n' + 'Monitoring saja (tanpa treatment). Area: Gudang' + ' ' + tag([validRow]),
+  ]) assertAmbiguous(raw);
+});
+
+test('RUN-AB repeated machine tags, even identical copies, cannot manufacture a confirmed inspection', () => {
+  for (const raw of [
+    positiveSummary + ' ' + tag([validRow]) + ' ' + tag([validRow]),
+    positiveSummary + ' ' + tag([validRow]) + ' ' + tag([{ ...validRow, quantity: 5 }]),
+    zeroSummary + ' ' + tag([validRow]),
+    tag([validRow]) + '\n' + positiveSummary,
+  ]) assertAmbiguous(raw);
+});
+
+test('RUN-AB malformed and semantically invalid findings block false zero and partial positive evidence', () => {
+  for (const bad of [
+    '[TEMUAN_HAMA_JSON:[broken]]',
+    '[TEMUAN_HAMA_JSON:[{"pestName":"Tikus"}]',
+    '[TEMUAN_HAMA_JSON:{"quantity":2}]',
+    '[TEMUAN_HAMA_JSON:[[broken]',
+    '[TEMUAN_HAMA_JSON',
+    tag([]),
+    tag([{ ...validRow, quantity: 0 }]),
+    tag([{ ...validRow, quantity: -1 }]),
+    tag([{ ...validRow, quantity: 1.5 }]),
+    tag([{ ...validRow, quantity: '2' }]),
+    tag([{ ...validRow, quantity: Number.MAX_SAFE_INTEGER + 1 }]),
+    tag([{ ...validRow, location: '' }]),
+    tag([validRow, { ...validRow, treatmentMethod: 'Spraying' }]),
+    tag([validRow, { ...validRow, pestName: 'Kecoa', treatmentMethod: 'Spraying' }]),
+    tag([validRow, { ...validRow, quantity: 7 }]),
+    tag([validRow, { ...validRow, pestName: ' ', quantity: 4 }]),
+  ]) {
+    assertAmbiguous(zeroSummary + ' ' + bad);
+    assertAmbiguous(positiveSummary + ' ' + bad);
+  }
+  // A broken payload with no surrounding human note must never leak into the PDF.
+  assertAmbiguous('[TEMUAN_HAMA_JSON:[broken]]');
+});
+
+test('RUN-AB a valid single tag preserves distinct real findings, escaped quotes, nested-looking brackets and multiline JSON', () => {
+  const submission = buildActualWorksheetSubmission({
+    ...monitoring,
+    pestEntries: [
+      { name: 'Tikus', selected: true, quantity: 2, locationNote: 'Rak ]]"A" [Utara]', conditions: ['Kotoran [lama]'] },
+      { name: 'Kecoa', selected: true, quantity: 3, locationNote: 'Rak lain' },
+    ],
+  }, methods);
+  const data = pdfData({ notes: submission.monitoringNotes });
+  assert.equal(data.jenisPekerjaan, 'Monitoring saja (tanpa treatment)');
+  assert.deepEqual(data.findings.map(f => [f.hama, f.quantity]), [['Tikus', 2], ['Kecoa', 3]]);
+  assert.equal(data.findings[0].lokasi, 'Rak ]]"A" [Utara]');
+  assert.equal(data.findings[0].notes, 'Kotoran [lama]');
+  assert.doesNotMatch(data.catatan ?? '', /\[TEMUAN_HAMA_JSON/);
+
+  const multilineTag = `[TEMUAN_HAMA_JSON:${JSON.stringify([validRow], null, 2)}]`;
+  const pretty = pdfData({ notes: positiveSummary + ' ' + multilineTag });
+  assert.equal(pretty.jenisPekerjaan, data.jenisPekerjaan);
+  assert.equal(pretty.findings[0].quantity, 2);
+});
+
+test('RUN-AB treatment records still take precedence but ambiguous inspection results are never invented', () => {
+  for (const serviceMode of ['PCO', 'AR'] as const) {
+    const treatment = buildActualWorksheetSubmission({
+      ...monitoring, serviceMode, operationMode: 'TREATMENT', findingsMode: 'NONE', methods: ['Spraying'],
+      chemicalName: 'Bahan aktual', dosage: 'Dosis aktual', treatmentAreaSqm: '20',
+    }, methods).treatment!;
+    for (const technicianNotes of [
+      zeroSummary,
+      positiveSummary + ' ' + tag([validRow]),
+      treatment.technicianNotes + ' ' + tag([]),
+      treatment.technicianNotes + '\n' + treatment.technicianNotes,
+    ]) {
+      const data = pdfData({
+        serviceType: serviceMode === 'AR' ? 'TERMITE_CONTROL' : 'GENERAL_PEST_CONTROL',
+        treatmentRecord: { ...treatment, technicianNotes },
+      });
+      assert.equal(data.jenisPekerjaan, serviceMode === 'AR' ? 'Treatment Anti Rayap' : 'Treatment Pest Control');
+      assert.match(data.chemicalSummary!, /Bahan aktual/);
+      assert.equal(data.findings[0].hama, ambiguousFinding);
+      assert.equal(data.findings[0].quantity, '-');
+      assert.match(data.findings[0].penanganan, /Spraying/);
+    }
+    const positive = buildActualWorksheetSubmission({
+      ...monitoring, serviceMode, operationMode: 'TREATMENT', methods: ['Spraying'],
+      termiteEntries: [{ name: 'Rayap', selected: true, quantity: 4, locationNote: 'Pondasi' }],
+      chemicalName: 'Bahan aktual', dosage: 'Dosis aktual', treatmentAreaSqm: '20',
+    }, methods).treatment!;
+    const actual = pdfData({
+      treatmentRecord: positive, serviceType: serviceMode === 'AR' ? 'TERMITE_CONTROL' : 'GENERAL_PEST_CONTROL',
+      notes: zeroSummary,
+    });
+    assert.equal(actual.findings[0].quantity, serviceMode === 'AR' ? 4 : 2);
+    assert.equal(actual.findings[0].penanganan, 'Spraying');
+  }
+});
+
+test('RUN-AB ambiguous authoritative evidence cannot be masked by a supplied PDF findings override', async () => {
+  const data = visitReportFromWorkReport({
+    ...report, notes: zeroSummary + '\n' + positiveSummary + ' ' + tag([validRow]),
+  }, { ...options, findings: [{ hama: 'Tikus', quantity: 100, penanganan: 'Monitoring saja', lokasi: 'Gudang', notes: '' }] });
+  assert.equal(data.jenisPekerjaan, unknownLabel);
+  assert.equal(data.findings[0].hama, ambiguousFinding);
+  assert.equal(data.findings[0].quantity, '-');
+  const pdf = Buffer.from(await generateVisitReportPDF(data).arrayBuffer()).toString('latin1');
+  assert.match(pdf, /Jenis pekerjaan belum tercatat/);
+  assert.ok(pdf.includes('(Temuan belum) Tj') && pdf.includes('(terverifikasi) Tj'), 'Unknown result wraps in the PDF findings cell');
+  assert.doesNotMatch(pdf, /TEMUAN_HAMA_JSON/);
+});

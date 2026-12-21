@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Calendar, ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react';
 import { MOTION_EASE } from '@/shared/lib/motion';
+import { wibDateKey } from './techLiteUtils';
 import {
   applyCalendarDaySelection,
   buildCalendarMonthGrid,
@@ -34,7 +35,7 @@ export const HistoryDateRangePicker: React.FC<HistoryDateRangePickerProps> = ({
 }) => {
   const initialRef = useMemo(() => {
     const parsed = parseDateKey(startDate) || parseDateKey(endDate);
-    return parsed || new Date();
+    return parsed || parseDateKey(wibDateKey(new Date())) || new Date();
   }, [startDate, endDate]);
 
   const [viewYear, setViewYear] = useState(initialRef.getFullYear());

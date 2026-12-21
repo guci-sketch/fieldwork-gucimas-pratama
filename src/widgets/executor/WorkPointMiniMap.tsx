@@ -3,7 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Check, Copy, Crosshair, MapPin } from 'lucide-react';
 import { formatDistance } from '@/shared/utils/geo';
-import { formatTimeWib } from './techLiteUtils';
+import { formatRecordedTimeWib } from './techLiteUtils';
 import {
   formatAccuracyLabel,
   formatWorkPointCoordinates,
@@ -37,7 +37,7 @@ export const WorkPointMiniMap: React.FC<WorkPointMiniMapProps> = ({
 
   const coordsText = formatWorkPointCoordinates(location.latitude, location.longitude);
   const accuracyLabel = formatAccuracyLabel(location.accuracy);
-  const capturedTimeLabel = location.capturedAt ? formatTimeWib(location.capturedAt) : null;
+  const capturedTimeLabel = location.capturedAt ? formatRecordedTimeWib(location.capturedAt) : null;
 
   useEffect(() => {
     const el = containerRef.current;

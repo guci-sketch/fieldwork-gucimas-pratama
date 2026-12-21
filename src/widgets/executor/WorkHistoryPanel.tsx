@@ -27,7 +27,7 @@ import {
 } from '@/shared/lib/motion';
 import {
   formatDurationId,
-  formatTimeWib,
+  formatRecordedTimeWib,
   formatTaskDisplayCode,
   getServiceLabel,
   isSampleCompleteReport,
@@ -81,7 +81,8 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
   const availableReportDateKeys = useMemo(() => {
     const keys = new Set<string>();
     for (const rep of completedJobs) {
-      keys.add(toHistoryDateKey(getReportCompletionDate(rep)));
+      const completion = getReportCompletionDate(rep);
+      if (completion) keys.add(toHistoryDateKey(completion));
     }
     return keys;
   }, [completedJobs]);
@@ -527,7 +528,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                             );
                             const isSample = isSampleCompleteReport(rep.id);
                             const isTermite = isTermiteService(rep.serviceType);
-                            const completedTime = formatTimeWib(rep.checkOutAt || rep.createdAt);
+                            const completedTime = formatRecordedTimeWib(rep.checkOutAt);
                             const hasGpsTag =
                                                             isValidCoordinate(rep.checkInLatitude, rep.checkInLongitude);
                             const statusMeta = getHistoryStatusMeta(rep.status);

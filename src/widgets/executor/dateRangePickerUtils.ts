@@ -1,3 +1,5 @@
+import { wibDateKey } from './techLiteUtils';
+
 export interface DateRangeValue {
   startDate: string; // YYYY-MM-DD or ''
   endDate: string;   // YYYY-MM-DD or ''
@@ -122,7 +124,7 @@ export function buildCalendarMonthGrid(
   monthIndex: number,
   referenceDate: Date = new Date()
 ): CalendarDayCell[] {
-  const todayKey = toDateKey(referenceDate);
+  const todayKey = wibDateKey(referenceDate);
   const firstOfMonth = new Date(year, monthIndex, 1);
   // Convert JS Sunday=0..Saturday=6 into Monday=0..Sunday=6
   const startWeekday = (firstOfMonth.getDay() + 6) % 7;
@@ -148,11 +150,8 @@ export function computeQuickDateRange(
   preset: QuickDateRangePreset,
   referenceDate: Date = new Date()
 ): DateRangeValue {
-  const today = new Date(
-    referenceDate.getFullYear(),
-    referenceDate.getMonth(),
-    referenceDate.getDate()
-  );
+  const today = parseDateKey(wibDateKey(referenceDate));
+  if (!today) return { startDate: '', endDate: '' };
 
   if (preset === 'LAST_7') {
     const start = new Date(today);

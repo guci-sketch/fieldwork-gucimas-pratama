@@ -43,7 +43,7 @@ import { TreatmentInput, MAX_PHOTOS_PER_REPORT } from '@/shared/api/workReports'
 import { parsePestFindingsFromNotes } from '@/shared/lib/permenkesRecapEngine';
 import { AuthedImage } from '../common/AuthedImage';
 import {
-  formatTimeWib,
+  formatRecordedTimeWib,
   formatTaskDisplayCode,
   getInitials,
   isTermiteService,
@@ -920,7 +920,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                       ? `Akurasi ${formatAccuracyLabel(draft.workPointLocation.accuracy)}`
                       : 'GPS aktif'}
                     {draft.workPointLocation.capturedAt
-                      ? ` · ${formatTimeWib(draft.workPointLocation.capturedAt)}`
+                      ? ` · ${formatRecordedTimeWib(draft.workPointLocation.capturedAt)}`
                       : ''}
                   </span>
                 </div>

@@ -33,7 +33,7 @@ import { AuthedImage } from '../common/AuthedImage';
 import {
   extractColonyFromFindings,
   extractSeverityFromFindings,
-  formatTimeWib,
+  formatRecordedTimeWib,
   formatTaskDisplayCode,
   getInitials,
   getServiceLabel,
@@ -440,7 +440,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                     />
                     <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1">
                       <span className="px-1.5 py-0.5 rounded bg-black/65 text-white text-[9.5px] font-mono backdrop-blur-xs">
-                        {formatTimeWib(photo.capturedAt)}
+                        {formatRecordedTimeWib(photo.capturedAt)}
                       </span>
                       {photo.isWithinRadius && (
                         <span className="px-1.5 py-0.5 rounded bg-emerald-600/90 text-white text-[9.5px] font-semibold">
@@ -495,7 +495,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                     {displayTechName}
                   </strong>
                   <span className="block text-[10px] font-mono text-[var(--tl-text-variant)]">
-                    {resolvedTechSig && resolvedTechSig !== failedTechSig && report.technicianSignedAt ? formatTimeWib(report.technicianSignedAt) : "—"}
+                    {resolvedTechSig && resolvedTechSig !== failedTechSig && report.technicianSignedAt ? formatRecordedTimeWib(report.technicianSignedAt) : "—"}
                   </span>
                 </div>
               </div>
@@ -522,7 +522,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                     {report.customerName || 'Perwakilan Lokasi'}
                   </strong>
                   <span className="block text-[10px] font-mono text-[var(--tl-text-variant)]">
-                    {resolvedCustomerSig && resolvedCustomerSig !== failedCustomerSig && report.checkOutAt ? `Check-out: ${formatTimeWib(report.checkOutAt)}` : "—"}
+                    {resolvedCustomerSig && resolvedCustomerSig !== failedCustomerSig && report.checkOutAt ? `Check-out: ${formatRecordedTimeWib(report.checkOutAt)}` : "—"}
                   </span>
                 </div>
               </div>

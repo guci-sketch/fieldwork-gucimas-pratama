@@ -64,24 +64,24 @@ describe('workHistoryUtils', () => {
       makeCompletedReport({
         id: 'wr-old',
         projectName: 'Gudang Lama',
-        checkOutAt: '2026-11-17T09:00:00',
+        checkOutAt: '2026-11-17T09:00:00+07:00',
       }),
       makeCompletedReport({
         id: 'wr-today-morning',
         projectName: 'Kantor Pagi',
-        checkOutAt: '2026-11-20T09:30:00',
+        checkOutAt: '2026-11-20T09:30:00+07:00',
       }),
       makeCompletedReport({
         id: 'wr-yesterday',
         projectName: 'Resto Kemarin',
         serviceType: 'TERMITE_CONTROL',
-        checkOutAt: '2026-11-19T15:00:00',
+        checkOutAt: '2026-11-19T15:00:00+07:00',
       }),
       makeCompletedReport({
         id: 'wr-today-afternoon',
         projectName: 'Kantor Siang',
         serviceType: 'TERMITE_CONTROL',
-        checkOutAt: '2026-11-20T13:15:00',
+        checkOutAt: '2026-11-20T13:15:00+07:00',
       }),
     ];
 
@@ -112,25 +112,25 @@ describe('workHistoryUtils', () => {
         id: 'wr-1001',
         projectName: 'Menara Sudirman',
         serviceType: 'TERMITE_CONTROL',
-        checkOutAt: '2026-11-20T10:00:00',
+        checkOutAt: '2026-11-20T10:00:00+07:00',
       }),
       makeCompletedReport({
         id: 'wr-1002',
         projectName: 'Resto Kemang',
         serviceType: 'GENERAL_PEST_CONTROL',
-        checkOutAt: '2026-11-18T11:00:00',
+        checkOutAt: '2026-11-18T11:00:00+07:00',
       }),
       makeCompletedReport({
         id: 'wr-1003',
         projectName: 'Gudang Bekasi',
         serviceType: 'TERMITE_CONTROL',
-        checkOutAt: '2026-11-05T14:00:00',
+        checkOutAt: '2026-11-05T14:00:00+07:00',
       }),
       makeCompletedReport({
         id: 'wr-1004',
         projectName: 'Pabrik Lama',
         serviceType: 'GENERAL_PEST_CONTROL',
-        checkOutAt: '2026-09-10T14:00:00',
+        checkOutAt: '2026-09-10T14:00:00+07:00',
       }),
     ];
 
@@ -199,25 +199,25 @@ describe('workHistoryUtils', () => {
         id: 'wr-s1',
         status: 'COMPLETED',
         serviceType: 'TERMITE_CONTROL',
-        checkOutAt: '2026-11-20T10:00:00',
+        checkOutAt: '2026-11-20T10:00:00+07:00',
       }),
       makeCompletedReport({
         id: 'wr-s2',
         status: 'FLAGGED',
         serviceType: 'GENERAL_PEST_CONTROL',
-        checkOutAt: '2026-11-20T09:00:00',
+        checkOutAt: '2026-11-20T09:00:00+07:00',
       }),
       makeCompletedReport({
         id: 'wr-s3',
         status: 'REVIEWED',
         serviceType: 'TERMITE_CONTROL',
-        checkOutAt: '2026-11-19T14:00:00',
+        checkOutAt: '2026-11-19T14:00:00+07:00',
       }),
       makeCompletedReport({
         id: 'wr-s4',
         status: 'COMPLETED',
         serviceType: 'GENERAL_PEST_CONTROL',
-        checkOutAt: '2026-11-18T11:00:00',
+        checkOutAt: '2026-11-18T11:00:00+07:00',
       }),
     ];
 
@@ -259,4 +259,20 @@ describe('workHistoryUtils', () => {
     assert.deepEqual(getHistoryStatusMeta('REVIEWED'), { label: 'Ditinjau', tone: 'reviewed' });
     assert.deepEqual(getHistoryStatusMeta('FLAGGED'), { label: 'Ditandai', tone: 'flagged' });
   });
+});
+
+it('filters and groups by WIB midnight, without fabricating unknown completion times', () => {
+  const reports = [
+    makeCompletedReport({ id: 'previous-wib', checkOutAt: '2026-11-19T16:59:59Z' }),
+    makeCompletedReport({ id: 'today-wib', checkOutAt: '2026-11-19T17:00:00Z' }),
+    makeCompletedReport({ id: 'unknown-missing', checkOutAt: null }),
+    makeCompletedReport({ id: 'unknown-unzoned', checkOutAt: '2026-11-20T10:00:00' }),
+  ];
+  const referenceDate = new Date('2026-11-19T17:01:00Z');
+  const groups = groupHistoryReportsByDate(reports, referenceDate);
+  assert.deepEqual(groups.map(g => g.dateKey), ['2026-11-20', '2026-11-19', 'UNKNOWN']);
+  assert.equal(groups[2].count, 2);
+  assert.equal(buildHistorySummaryStats(groups).totalDays, 2);
+  assert.deepEqual(filterHistoryReports(reports, { category: 'ALL', search: '', preset: 'TODAY', referenceDate }).map(r => r.id), ['today-wib']);
+  assert.deepEqual(filterHistoryReports(reports, { category: 'ALL', search: '', preset: 'ALL', dateFrom: '2026-11-20', dateTo: '2026-11-20', referenceDate }).map(r => r.id), ['today-wib']);
 });
