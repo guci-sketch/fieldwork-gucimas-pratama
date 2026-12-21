@@ -11,6 +11,20 @@ export const accountSchema = z.object({
 }).strict();
 
 export type NewAccount = z.infer<typeof accountSchema>;
+/** A validator can include the rejected enum/input value in its message.
+ * Return only fixed copy, never an arbitrary submitted role or property name. */
+export function accountValidationMessage(issue?: {path:(string|number)[]}): string {
+  switch(issue?.path[0]){
+    case 'email': return 'Email tidak valid.';
+    case 'password': return 'Kata sandi harus minimal 8 karakter dan tidak lebih dari 72 byte.';
+    case 'name': return 'Nama wajib diisi (2–120 karakter).';
+    case 'role': return 'Fieldwork hanya mendukung Admin dan Teknisi Lapangan.';
+    case 'phone': return 'Nomor telepon tidak valid.';
+    case 'nip': return 'NIP tidak valid.';
+    case 'token': return 'Token undangan tidak valid.';
+    default: return 'Data akun tidak valid.';
+  }
+}
 export type AccountContext = { company_id: string; role?: string };
 type Failure = { code?: string; message?: string; status?: number };
 type Result<T> = { data: T | null; error: Failure | null };
@@ -40,7 +54,7 @@ export async function readAccountContext(provider: AccountProvider, actor: strin
 
 export async function provisionAccount(provider: AccountProvider, actor: string, company: string | null, payload: unknown): Promise<AccountProfile> {
   const parsed = accountSchema.safeParse(payload);
-  if (!parsed.success) throw new HttpError(400, parsed.error.errors[0]?.message || 'Data akun tidak valid.');
+  if (!parsed.success) throw new HttpError(400, accountValidationMessage(parsed.error.errors[0]));
   const input = parsed.data;
   const context = await readAccountContext(provider, actor, company);
   if (company && context.company_id.toLowerCase() !== company.toLowerCase()) throw new HttpError(403, 'Perusahaan tidak sesuai dengan sesi atau undangan.');
@@ -58,26 +72,28 @@ export async function provisionAccount(provider: AccountProvider, actor: string,
   } catch {
     profile = { data: null, error: null };
   }
-  if (!profile.error && profile.data?.id === uid) return profile.data;
+  if (!profile.error && profile.data?.id === uid && profile.data.role===input.role &&
+      typeof profile.data.email==='string' && profile.data.email.toLowerCase()===input.email &&
+      profile.data.is_active===true) return profile.data;
   // Auth and PostgreSQL are separate operations. Never delete an existing account,
   // or an account whose profile may have committed despite a network failure.
   // Only compensate on a definite PostgreSQL rejection. Transport/unknown failures
   // could still be committing; deleting during that window risks orphaning the profile.
   if (!profile.error?.code || !/^[0-9A-Z]{5}$/.test(profile.error.code) || profile.error.code.startsWith('PGRST')) {
-    console.error('[RUN-M] provisioning outcome uncertain; inspect newly created auth uid', uid);
+    console.error('[accounts]', {event:'provisioning_outcome_uncertain',action:'reconcile_auth_and_profile'});
     throw new HttpError(503, 'Status pembuatan akun belum dapat dipastikan. Muat ulang daftar pengguna dan hubungi Admin sistem bila belum terlihat.');
   }
   try {
     const lookup = await provider.lookupProfile(uid);
     if (lookup.error || lookup.data) {
-      console.error('[RUN-M] provisioning outcome uncertain; inspect newly created auth uid', uid);
+      console.error('[accounts]', {event:'provisioning_outcome_uncertain',action:'reconcile_auth_and_profile'});
       throw new HttpError(503, 'Status pembuatan akun belum dapat dipastikan. Muat ulang daftar pengguna dan hubungi Admin sistem bila belum terlihat.');
     }
     const deletion = await provider.deleteAuth(uid);
     if (deletion.error) throw new Error('compensation_failed');
   } catch (error) {
     if (error instanceof HttpError) throw error;
-    console.error('[RUN-M] account compensation requires manual review', uid);
+    console.error('[accounts]', {event:'compensation_review_required',action:'reconcile_auth_and_profile'});
     throw new HttpError(503, 'Penyimpanan akun gagal dan memerlukan pemeriksaan Admin sistem. Jangan ulangi pembuatan sebelum diperiksa.');
   }
   throw databaseError(profile.error);

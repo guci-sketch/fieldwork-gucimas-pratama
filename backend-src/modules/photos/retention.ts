@@ -1,5 +1,5 @@
 import { query } from '../../db/pool.js';
-import { deletePhoto } from './storage.js';
+import { deletePhoto, isEvidenceObjectKey } from './storage.js';
 
 export interface PurgeResult {
   cutoffDate: string;
@@ -66,16 +66,19 @@ export async function purgeOldPhotos(olderThanMonths: number = DEFAULT_RETENTION
 
   for (const photo of eligible) {
     try {
+      // Inline evidence is stored inside the row (not an object). Never mark it
+      // purged without actually reclaiming its bytes via an approved migration.
+      if (!isEvidenceObjectKey(photo.storage_path)) { failedCount++; continue; }
       await deletePhoto(photo.storage_path);
       // The row — and every other table — is untouched. Only purged_at is set,
       // marking the file (not the record) as gone.
       await query('update documentation_photos set purged_at = now() where id = $1', [photo.id]);
       purgedCount++;
-    } catch (err) {
+    } catch {
       // One bad file (already missing, storage hiccup, etc.) shouldn't stop
       // the rest of the batch — log and move on, it'll be retried next run
       // since purged_at stays null for anything that failed.
-      console.error(`[retention] failed to purge photo ${photo.id}:`, err);
+      console.error('[retention]', { event: 'photo_purge_failed' });
       failedCount++;
     }
   }

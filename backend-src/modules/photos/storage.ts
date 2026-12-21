@@ -19,6 +19,11 @@ function useSupabaseStorage(): boolean {
 
 const UPLOAD_ROOT = join(process.cwd(), 'uploads');
 
+/** Accept only keys emitted by savePhoto; inline and unknown legacy paths are not files. */
+export function isEvidenceObjectKey(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{4}-(?:0[1-9]|1[0-2])\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpg|jpeg|png|webp)$/i.test(value);
+}
+
 const MIME_BY_EXT: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -27,6 +32,7 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 export async function savePhoto(buffer: Buffer, extension: string): Promise<string> {
+  if (!Object.prototype.hasOwnProperty.call(MIME_BY_EXT, extension)) throw new Error('Format foto tidak didukung.');
   const folder = new Date().toISOString().slice(0, 7);
   const filename = `${randomUUID()}.${extension}`;
   const storagePath = `${folder}/${filename}`;
@@ -47,6 +53,7 @@ export async function savePhoto(buffer: Buffer, extension: string): Promise<stri
 }
 
 export async function readPhoto(storagePath: string): Promise<Buffer> {
+  if (!isEvidenceObjectKey(storagePath)) throw new Error('Kunci bukti tidak didukung.');
   if (useSupabaseStorage()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.storage.from(EVIDENCE_BUCKET).download(storagePath);
@@ -58,11 +65,13 @@ export async function readPhoto(storagePath: string): Promise<Buffer> {
 }
 
 export async function deletePhoto(storagePath: string): Promise<void> {
+  if (!isEvidenceObjectKey(storagePath)) throw new Error('Kunci bukti tidak didukung untuk pembersihan.');
   if (useSupabaseStorage()) {
     const supabase = getSupabaseClient();
-    await supabase.storage.from(EVIDENCE_BUCKET).remove([storagePath]).catch(() => undefined);
+    const { data, error } = await supabase.storage.from(EVIDENCE_BUCKET).remove([storagePath]);
+    if (error || !data?.length) throw new Error('Penghapusan objek bukti belum terkonfirmasi.');
     return;
   }
 
-  await unlink(join(UPLOAD_ROOT, storagePath)).catch(() => undefined);
+  await unlink(join(UPLOAD_ROOT, storagePath));
 }

@@ -5,14 +5,13 @@ import {
     CheckCircle2, XCircle, Copy, Check, AlertCircle,
 } from "lucide-react";
 import { useAuthStore } from '@/app/store/authStore';
-import { getUsersByCompany, setUserActive, countActiveUsers, MAX_USERS_PER_COMPANY } from '@/shared/api/userService';
+import { getUsersByCompany, setUserActive, countActiveUsers } from '@/shared/api/userService';
 import { createInvite } from '@/shared/api/inviteService';
 import type { AppUser, UserRole } from '@/entities/types';
 
 const ROLE_LABELS: Record<string, string> = {
-    marketing: "Marketing",
-    admin_ops: "Admin Operasional",
-    teknisi: "Teknisi",
+    ADMIN: "Admin Operasional",
+    TEKNISI_LAPANGAN: "Teknisi",
 };
 const ROLE_COLORS: Record<string, string> = {
     administrator: "bg-indigo-100 text-indigo-700",
@@ -36,7 +35,7 @@ function InviteModal({
     createdBy: string;
     onClose: () => void;
 }) {
-    const [role, setRole] = useState<"MARKETING" | "ADMIN" | "TEKNISI_LAPANGAN">("MARKETING");
+    const [role, setRole] = useState<"ADMIN" | "TEKNISI_LAPANGAN">("TEKNISI_LAPANGAN");
     const [generating, setGenerating] = useState(false);
     const [link, setLink] = useState("");
     const [copied, setCopied] = useState(false);
@@ -45,7 +44,7 @@ function InviteModal({
         setGenerating(true);
         try {
             const token = await createInvite({ companyId, companyName, role, createdBy });
-            setLink(`${publicAppOrigin()}/signup?invite=${token}`);
+            setLink(`${publicAppOrigin()}/signup#invite=${encodeURIComponent(token)}`);
         } finally {
             setGenerating(false);
         }
@@ -72,7 +71,7 @@ function InviteModal({
                                 Role
                             </label>
                             <div className="space-y-2">
-                                {(["MARKETING", "ADMIN", "TEKNISI_LAPANGAN"] as const).map(r => (
+                                {(["ADMIN", "TEKNISI_LAPANGAN"] as const).map(r => (
                                     <button key={r} type="button" onClick={() => setRole(r)}
                                         className={`w-full flex items-center gap-3 px-4 py-3 border rounded-xl text-left transition-all
                                             ${role === r ? "border-blue-500 bg-blue-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
@@ -82,7 +81,6 @@ function InviteModal({
                                                 {ROLE_LABELS[r]}
                                             </div>
                                             <div className="text-xs text-slate-400">
-                                                {r === "MARKETING" && "Buat & kelola quotation"}
                                                 {r === "ADMIN" && "Lihat quotation & laporan"}
                                                 {r === "TEKNISI_LAPANGAN" && "Laporan pekerjaan lapangan"}
                                             </div>
@@ -173,8 +171,6 @@ function ConfirmToggleModal({
 
 // ─── MAIN PAGE ────────────────────────────────────────────────────────────────
 
-const INVITE_ROLES: UserRole[] = ["MARKETING", "ADMIN", "TEKNISI_LAPANGAN"];
-
 export function TeamPage() {
     const { user } = useAuthStore();
     const [members, setMembers] = useState<AppUser[]>([]);
@@ -207,9 +203,7 @@ export function TeamPage() {
 
     useEffect(() => { load(); }, [user?.companyId]);
 
-    const canInvite = INVITE_ROLES.includes(user?.role as UserRole)
-        ? false
-        : activeCount < MAX_USERS_PER_COMPANY;
+    const canInvite = user?.role === "ADMIN" && user.isActive;
 
     const handleToggle = async () => {
         if (!toggleTarget) return;
@@ -223,9 +217,6 @@ export function TeamPage() {
         }
     };
 
-    const slotUsed = activeCount;
-    const slotMax = MAX_USERS_PER_COMPANY;
-    const slotPct = Math.min((slotUsed / slotMax) * 100, 100);
 
     return (
         <div className="p-4 md:p-6 max-w-screen-lg mx-auto space-y-5">
@@ -246,7 +237,7 @@ export function TeamPage() {
                     <button
                         onClick={() => setInviteOpen(true)}
                         disabled={!canInvite}
-                        title={!canInvite ? `Slot penuh (${slotMax} user)` : "Undang anggota baru"}
+                        title={!canInvite ? "Hanya Admin dapat mengundang anggota" : "Undang anggota baru"}
                         className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
                         <UserPlus size={16} />
                         Undang Anggota
@@ -254,26 +245,8 @@ export function TeamPage() {
                 </div>
             </div>
 
-            {/* Slot usage */}
             <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-semibold text-slate-700">Slot Pengguna Aktif</span>
-                    <span className={`text-sm font-bold ${slotUsed >= slotMax ? "text-red-600" : "text-slate-900"}`}>
-                        {slotUsed} / {slotMax}
-                    </span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2">
-                    <div
-                        className={`h-2 rounded-full transition-all ${slotUsed >= slotMax ? "bg-red-500" : "bg-blue-500"}`}
-                        style={{ width: `${slotPct}%` }}
-                    />
-                </div>
-                {slotUsed >= slotMax && (
-                    <p className="text-xs text-red-600 flex items-center gap-1 mt-2">
-                        <AlertCircle size={11} />
-                        Slot penuh. Nonaktifkan salah satu user untuk mengundang anggota baru.
-                    </p>
-                )}
+                <span className="text-sm font-semibold text-slate-700">Pengguna aktif: {activeCount}</span>
             </div>
 
             {/* Table */}

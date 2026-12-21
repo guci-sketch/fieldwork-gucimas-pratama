@@ -1,6 +1,6 @@
 import type { AppUser } from '@/entities/types';
 import { supabase } from '@/shared/lib/supabase';
-import { isUserRole, USER_PROFILE_COLUMNS } from '@/shared/lib/roles';
+import { USER_PROFILE_COLUMNS } from '@/shared/lib/roles';
 /** Status perusahaan yang boleh memakai aplikasi. TRIAL ikut diizinkan — masa percobaan memang untuk dipakai. */
 const ALLOWED_COMPANY_STATUS = ['ACTIVE', 'TRIAL'];
 
@@ -18,9 +18,9 @@ export async function fetchAppUser(uid: string): Promise<ProfileResult> {
     if (!u) return { user: null, message: 'Data akun tidak ditemukan di sistem. Pastikan Anda mendaftar melalui tautan undangan resmi.' };
     if (!u.is_active) return { user: null, message: 'Akun Anda sedang ditangguhkan (suspended). Hubungi administrator.' };
 
-    if (!isUserRole(u.role)) return { user: null, message: "Role akun tidak didukung." };
+    if (u.role !== 'ADMIN' && u.role !== 'TEKNISI_LAPANGAN') return { user: null, message: "Fieldwork hanya mendukung Admin dan Teknisi Lapangan. Gunakan ERP untuk peran lain." };
     const role = u.role;
-    if (role !== 'MASTER_SUPER_ADMIN') {
+    {
         if (!u.company_id) {
             return { user: null, message: 'Akun belum terhubung ke perusahaan mana pun.' };
         }

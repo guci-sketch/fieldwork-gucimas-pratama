@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (18 Desember 2026, RUN-Z live / RUN-AA kandidat lokal v56):** RUN-Z marker/health terkonfirmasi; 5/6 defect PDF/UI/ZIP PASS live, Y-B01 residual FAIL dan FIXED LOCAL RUN-AA (10 focused PASS, 348 thesis PASS, 477 all PASS/7 SKIP/0 FAIL, lint/build exit 0). Owner metadata/counts menunjukkan hash K/T/R/X/M dan guard/privasi baseline cocok; risiko legacy auth SECURITY DEFINER dan TRUNCATE masih open. Teknisi GPS gate expected; real-device UAT BLOCKED di browser cloud, Admin dashboard PASS. No SQL mutation. GO LIVE HOLD / NO-GO data riil sampai retest RUN-AA, hardening auth/ACL dan runtime security, GPS/worksheet/PIC, backup/restore, shared DB compatibility, sign-off.
+**Status keseluruhan (21 Desember 2026, RUN-AB v59):** kandidat RUN-AB terintegrasi; 544 local tests / 537 PASS / 7 SKIP / 0 FAIL, lint & build PASS; 23 actual isolated HTTP cases PASS (included in suite). Staging browser masih RUN-AA. SQL security PREVIEW/APPLY/VERIFY/REVERT dan 15 group role-runtime siap diperiksa, belum dijalankan. Browser kandidat BLOCKED (Chromium lokal tidak tersedia); clone belum tersedia sesuai keputusan pemilik. Semua live AB dan device/runtime sign-off tetap pending. **GO LIVE HOLD / NO-GO data riil; jangan APPLY ke DB shared.**
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -896,3 +896,62 @@ Referensi: FIELDWORK_RUN_Z_PRD_20261218.md, FIELDWORK_RUN_Z_BLUEPRINT_20261218.m
 - [ ] GO LIVE HOLD: semua gate sebelumnya tetap berlaku, local PASS bukan live PASS.
 
 Laporan: FIELDWORK_RUN_Z_STAGING_SECURITY_QA_20261218.md; kandidat FIELDWORK_KANDIDAT_RUN_AA_PDF_RESIDUAL_20261218.zip.
+
+### RUN-AA staging verification — 18 Desember 2026 (v57)
+
+- [x] AA-DEP02 Pemilik melaporkan upload RUN-AA ke staging. Live browser setelah reload: meta HTML masih RUN-Z-20261218; fresh query fieldwork-release.json?qa=run-aa-20261218 juga RUN-Z-20261218; /api/health ok=true, service fieldwork-api, release RUN-Z-20261218, commit c3f2ab3ed82890049e091a3ae364ec5fde13167e (identik dengan RUN-Z sebelumnya).
+- [ ] AA-DEP01 BLOCKED VERSION MISMATCH: deployment target belum memperlihatkan RUN-AA, sebab belum diketahui. Vercel connector get_deployment via hostname 404 not_found; tidak dapat memastikan status build/alias/team dari connector, bukan bukti aplikasi tidak tersedia. Pemilik perlu cek deployment Ready/branch/target alias atau kirim URL preview deployment RUN-AA.
+- [ ] AA-ADM01 Retest Y-B01 actual PDF monitoring NOT RUN karena marker versi tidak cocok; tidak menyatakan patch gagal atau lulus live. Tidak ada perubahan aplikasi, database maupun deployment oleh QA.
+- [ ] Semua gate security/physical GPS/backup/restore tetap HOLD.
+
+
+### RUN-AA staging blackbox retest — 21 Desember 2026 (v58)
+
+- [x] AA-DEP01/02 mismatch v57 RESOLVED; HTML/JSON fresh/API health RUN-AA-20261218; health ok; commit 81025f4f41e2a66d381fb68c60248d3a47f95391. Supabase project identity belum independently verified.
+- [x] AA-01–04 Admin existing session tanpa GPS, KPI 11/0/1/1; event claim terdahulu terbaca, detail terminal dan assignment disabled. PASS live read/UI; login baru dan event baru tidak diuji.
+- [x] AA-05–07 dua signature dan enam foto termuat; Admin positive read PIC feedback. PASS pada fixture QA, bukan bukti negative authorization.
+- [x] AA-08/Y-B01 corrected actual PDF: header Jenis Pekerjaan dan row Penanganan = Monitoring saja (tanpa treatment). CLOSED fixture. Y-B01–06 kini mempunyai closure evidence RUN-Z dan RUN-AA sesuai kondisi uji.
+- [x] AA-09/Y-B02–03 render actual PDF 2 A4 pages, dual TTD + wrapped long name, jadwal/check-in/out WIB dan durasi, enam foto. PASS. AA-10 marker private PIC absent pada text PDF fixture. Tidak menggeneralisasi ke seluruh channel.
+- [x] AA-11/Y-B06 actual ZIP 6 WebP + manifest 7 entries total, CRC/header valid; AA-12/Y-B05 focus kembali dan Escape detail. PASS diuji.
+- [x] AA-13 pencarian exact/empty state/filter Hari Ini dan Semua. AA-14/15 CSV/XLSX actual parsed, header+1 filtered row 12 kolom identical normalize. AA-16 review catatan wajib, cancel tanpa simpan. PASS.
+- [x] AA-REG02 Codi rerun focused 10 PASS / 0 FAIL / 0 SKIP. ZIP integrity 491 entries. Full suite 477 PASS/7 SKIP historis, bukan rerun hari ini. 16 PASS/0 FAIL hanya subset actual AA-01–16; tidak mencakup NOT RUN atau BLOCKED.
+- [ ] AA-R01 P1 source-only risk: conflicting/duplicate canonical summary atau malformed structured findings; tambah regression dan fallback unknown jika ambigu. Live monitoring zero, treatment, Anti Rayap, legacy unknown, corrupt/unsupported image belum retest.
+- [ ] AA-ADMIN-WRITE fresh login, project/task/account/invite/import/garansi CRUD dan actual review persistence. No destructive test.
+- [ ] AA-TECH/FIELD/SHARE fresh login Teknisi, HP real GPS permission/recovery (cloud blocked sebelumnya), self-claim/race/new event, radius/pin provisional, network, galeri/camera, worksheet/VTT OFF, PIC phone/custom role, dual signature, hidden feedback, draft/reload, final button gating, checkout, arsip/PDF/WA/clipboard. NOT RUN dalam AA.
+- [ ] AA-UX mobile/desktop/landscape/dark/keyboard/error; selected paths PASS, remaining NOT RUN.
+- [ ] AA-SEC01 P0 legacy auth/auto-confirm/registration audit hardening compatible; AA-SEC02 two-tenant negative REST/RPC/RLS/Storage, private rating, inactive/anon/role, claim/attendance replay. Prior owner metadata PASS only; direct runtime NOT RUN.
+- [ ] AA-SEC03 ACL TRUNCATE public business tables (storage.objects/buckets truncate=false pada metadata owner), reconcile 1 active unconfirmed, 1 checkout missing private feedback, storage/inline evidence & 0 pristine unassigned. No fake data/confirmation.
+- [ ] AA-OPS01/02 target DB, isolated clone and backup DB/media, restore/rollback drill, shared ERP compatibility, credential rotation, safe logs/error; owner sign-off. GO LIVE HOLD / NO-GO data riil.
+
+Laporan: FIELDWORK_RUN_AA_STAGING_BLACKBOX_QA_20261221.md. Retest baca/unduh fixture dengan sesi Admin yang sudah login; review batal. Tidak ada perubahan source, deployment, SQL, ERP/DIPMS atau data bisnis. Lanjut staging UAT; bukan klaim seluruh checklist PASS.
+
+
+### RUN-AB — Release candidate dan isolasi database (21 Desember 2026, v59)
+
+**Owner decision:** persiapkan clone dan SQL, jangan apply DB bersama. Source ERP/DIPMS tidak diubah. Bukti AA tetap berlaku hanya untuk kondisi versi AA yang diuji.
+
+- [x] AB-BASE — baseline AA ZIP hash verified; live browser marker tetap RUN-AA-20261218. PASS baseline only.
+- [x] AB-F01 / AA-R01 — local regression PDF parser conflicting/duplicate/malformed/unknown, treatment precedence and PCO/AR variants. FIXED LOCAL. Actual PDF clone remains pending.
+- [x] AB-A01 — risk effective persisted read-only, no false save; config missing or invalid -> error/retry. FIXED LOCAL.
+- [x] AB-A02 — project filters/search/pagination and history, stale archive result guard, assignment and review receipt validation. FIXED LOCAL.
+- [x] AB-A03 — review actor / note 1–2000 required; hardened clone SQL candidate includes scoped review RPC, report guard. Runtime NOT RUN.
+- [x] AB-S01 — source audit and hardening candidate: 9 legacy RPC retire, 2 old Auth triggers disabled, service-only invite and RUN-M account flow retained; no quota, 2 role, deactivation not destructive deletion. SQL NOT RUN.
+- [x] AB-S02 — 13 restrictive policies, 2 guard triggers, 4 new functions, 3 replacements and 11 public-table ACL changes; original G/K/M/R/T/X contracts checked statically. Two-tenant negative runtime NOT RUN, no evidence of live exploit.
+- [x] AB-S03 — local safe evidence retention, canonical paths and explicit errors; purge default OFF. No actual data deletion.
+- [x] AB-T01 — direct camera attendance, GPS recovery, no synthetic geocoding, progress gallery remains; no fake GPS assurance. LOCAL only.
+- [x] AB-T02 — WIB and missing time handling, share/archive regression; inherited VTT flag OFF, PIC privacy gate. Actual end-to-end NOT RUN.
+- [x] AB-O01 — release markers, env safeguards, remove credentials/business seed & mass auto-heal from historical setup reference (.sql.txt), safe error logs. No public credential commitment.
+- [x] AB-REG — npm run lint and build exit 0; TZ=Asia/Jakarta npm run test:all 544 total / 537 PASS / 7 SKIP / 0 FAIL. 23 actual isolated HTTP scenarios PASS: health, no valid session denies, invalid role/body, retired endpoints, cron disabled, 404; included in total. 7 historical excluded non-thesis cases not PASS. Build warnings remain deployment check.
+- [x] AB-SQL-PLAN — PREVIEW/VERIFY read-only, APPLY/REVERT default NO, schema-only dummy clone runtime harness AB-00..14. Static cross-file validation PASS; PostgreSQL compilation and actual execution NOT RUN.
+- [ ] AB-CLONE — create restore environment & separate schema-only dummy test target (2 tenants + 8 controlled QA users), backup DB & media, validate project refs and restore. BLOCKED: owner confirms clone absent.
+- [ ] AB-SQL — full PREVIEW → APPLY → VERIFY → clone rollback drill → APPLY/VERIFY; stop drift. NOT RUN. No original DB change.
+- [ ] AB-RUNTIME — 15 SQL assertion groups and rollback, real REST/RPC/Auth/Storage role isolation and privacy, two-client claim race, replay/atomicity; no synthetic row residue. NOT RUN.
+- [ ] AB-DEP — isolated Vercel AB preview (correct clone env, secure service-only keys, markers/health, rate limiter). NOT RUN; original still AA.
+- [ ] AB-BROWSER — local browser harness blocked executable unavailable, 0 UI PASS at candidate level.
+- [ ] AB-U01–04/U09 — fresh logins, create/suspend/invite/expiry/replay, project/task/team/garansi/import and review real persistence, self-claim race and new notification.
+- [ ] AB-U05–08 — real HP GPS permission allow/revoke/recovery, inaccurate/timeout, radius and provisional pin; camera direct check-in/out, progress gallery, complete worksheet/VTT OFF, PIC phone/custom job, dual signature, hidden feedback, draft persistence, checkout gating/retry.
+- [ ] AB-U10–11 — actual PDF PCO/AR various cases, ZIP/CSV/XLSX, WA dummy destination and clipboard, rating leakage negative.
+- [ ] AB-U12–14 — auth expiry/network, actual cross-tenant and Storage, mobile/desktop/dark/landscape/keyboard/accessibility.
+- [ ] AB-U15 — restore and rollback, no fake historical confirmation/rating, credential rotation, global rate limiting, ERP compatibility, explicit owner acceptance and cutover approval.
+
+**Keputusan:** GO LIVE HOLD. Dokumentasi: FIELDWORK_RUN_AB_IMPLEMENTATION_QA_20261221.md, FIELDWORK_RUN_AB_DEPLOYMENT_RUNBOOK_20261221.md. Runbook menjadi blueprint/WBS dan UAT matrix. SQL disiapkan hanya untuk clone; PREVIEW pertama read-only. Jangan menggunakan script full setup historis sebagai instalasi.

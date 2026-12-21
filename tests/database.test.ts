@@ -7,7 +7,7 @@ import { DB_ROLES } from '../src/shared/lib/roles.ts'
 // Historical suite imported backend-src/db/seed.ts, which executes seed() on
 // module load. Never import it in a read-only test. These are source-DDL
 // contract tests, NOT evidence of the deployed database contents or RLS.
-const schema = readFileSync(new URL('../supabase/guci_emas_full_database_setup.sql', import.meta.url), 'utf8')
+const schema = readFileSync(new URL('../supabase/guci_emas_full_database_setup.sql.txt', import.meta.url), 'utf8')
 function table(name: string): string {
   const match = schema.match(new RegExp(`CREATE TABLE IF NOT EXISTS public\\.${name} \\(\\s*([\\s\\S]*?)\\n\\);`))
   assert.ok(match, `Missing schema table ${name}`)

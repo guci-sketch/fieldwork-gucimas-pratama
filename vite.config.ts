@@ -1,9 +1,12 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
+import { assertPublicSupabaseEnvironment } from './scripts/verify-public-env';
 
-export default defineConfig({
+export default defineConfig(({mode}) => {
+  assertPublicSupabaseEnvironment({...loadEnv(mode, process.cwd(), "VITE_"), ...process.env});
+  return {
   plugins: [
     react(),
     tailwindcss(),
@@ -40,4 +43,5 @@ export default defineConfig({
     port: 3000,
     hmr: false,
   },
+  };
 });

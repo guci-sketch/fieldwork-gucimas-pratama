@@ -4,7 +4,7 @@ import rateLimit from 'express-rate-limit';
 import { asyncHandler, HttpError } from '../../utils/asyncHandler.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { getSupabaseClient, isSupabaseStorageConfigured } from '../../lib/supabase.js';
-import { accountSchema, provisionAccount, type AccountProvider } from '../admin/accountProvisioning.js';
+import { accountSchema, accountValidationMessage, provisionAccount, type AccountProvider } from '../admin/accountProvisioning.js';
 
 export const authRouter = Router();
 const inviteSchema = accountSchema.omit({ role: true }).extend({ token: z.string().trim().min(1).max(256) }).strict();
@@ -16,24 +16,28 @@ async function validatedInvite(token: string) {
   const client = serverClient();
   const { data, error } = await client.rpc('fieldwork_m_invite_context', { p_token: token });
   if (error?.message?.includes('FIELDWORK_INVITE_INVALID')) throw new HttpError(400, 'Token undangan tidak valid, sudah digunakan, atau kedaluwarsa.');
-  if (error || !data?.company_id || !['ADMIN','TEKNISI_LAPANGAN'].includes(data.role)) throw new HttpError(503, 'Layanan undangan belum dapat digunakan.');
+  if (error || !data?.company_id || !(Date.parse(data.expiresAt)>Date.now()) || !['ADMIN','TEKNISI_LAPANGAN'].includes(data.role)) throw new HttpError(503, 'Layanan undangan belum dapat digunakan.');
   return data as {company_id:string;role:'ADMIN'|'TEKNISI_LAPANGAN';expiresAt:string;companyName:string};
 }
 
-authRouter.get('/invite/:token', asyncHandler(async (req,res)=>{
-  res.set('Cache-Control','no-store');
-  const token = req.params.token.trim();
-  if (!token || token.length>256) throw new HttpError(400,'Token undangan tidak valid.');
-  const ctx=await validatedInvite(token);
-  res.json({token,companyId:ctx.company_id,companyName:ctx.companyName,role:ctx.role,expiresAt:ctx.expiresAt});
-}));
-
+// Shared limit for public validation/registration within each server instance.
 const invitationLimiter=rateLimit({windowMs:60_000,limit:12,standardHeaders:'draft-7',legacyHeaders:false,
-  message:{error:'Terlalu banyak percobaan pendaftaran. Coba kembali sebentar lagi.'}});
+  message:{error:'Terlalu banyak percobaan undangan. Coba kembali sebentar lagi.'}});
+authRouter.use(['/invite','/register-invite','/auto-confirm-email'],(_req,res,next)=>{res.set('Cache-Control','no-store');next();});
+const validateInviteSchema=z.object({token:z.string().trim().min(1).max(256)}).strict();
+authRouter.post('/invite/validate', invitationLimiter, asyncHandler(async(req,res)=>{
+  const parsed=validateInviteSchema.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400,'Token undangan tidak valid.');
+  const ctx=await validatedInvite(parsed.data.token);
+  res.json({companyId:ctx.company_id,companyName:ctx.companyName,role:ctx.role,expiresAt:ctx.expiresAt});
+}));
+// Old clients cannot pass bearer invitation secrets in URL paths.
+authRouter.get('/invite/:token', (_req,res)=>res.status(410).json({error:'Muat ulang aplikasi untuk memeriksa undangan.'}));
+
 authRouter.post('/register-invite', invitationLimiter, asyncHandler(async (req,res)=>{
   res.set('Cache-Control','no-store');
   const parsed=inviteSchema.safeParse(req.body);
-  if (!parsed.success) throw new HttpError(400,parsed.error.errors[0]?.message || 'Data pendaftaran tidak valid.');
+  if (!parsed.success) throw new HttpError(400,accountValidationMessage(parsed.error.errors[0]));
   const {token,...input}=parsed.data;
   const ctx=await validatedInvite(token);
   const client=serverClient();

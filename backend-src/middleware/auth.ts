@@ -36,35 +36,42 @@ async function verifyAccessToken(token: string): Promise<{ sub: string }> {
   }
 
   try {
+    // Prefer the Auth server over locally decoded claims whenever configured.
+    // It validates the token against the actual Supabase project/user.
+    if (isSupabaseStorageConfigured) {
+      const { data,error }=await getSupabaseClient().auth.getUser(token);
+      if (error || !data.user?.id || !data.user.email_confirmed_at || data.user.is_anonymous) {
+        throw new HttpError(401,'Sesi tidak valid. Silakan masuk kembali.');
+      }
+      return {sub:data.user.id};
+    }
+    const base=getSupabaseUrl();
+    if (!base) throw new HttpError(503,'Layanan autentikasi belum dikonfigurasi.');
+    const issuer=`${base.replace(/\/$/, '')}/auth/v1`;
     if (alg === 'HS256') {
       const secret = process.env.SUPABASE_JWT_SECRET;
       if (secret) {
         const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
           algorithms: ['HS256'],
           audience: 'authenticated',
+          issuer,
+          requiredClaims: ['sub','exp'],
         });
-        if (!payload.sub) throw new Error('no sub');
+        if (!payload.sub || payload.role !== 'authenticated' || payload.is_anonymous === true) throw new Error('invalid identity');
         return { sub: payload.sub };
       }
-      // Fallback otomatis via Supabase Auth API apabila SUPABASE_JWT_SECRET tidak diset di .env
-      if (isSupabaseStorageConfigured) {
-        const { data, error } = await getSupabaseClient().auth.getUser(token);
-        if (!error && data.user?.id) {
-          return { sub: data.user.id };
-        }
-      }
-      throw new HttpError(500, 'Konfigurasi autentikasi Supabase (SUPABASE_SERVICE_ROLE_KEY) belum lengkap di server.');
+      throw new HttpError(503, 'Layanan autentikasi belum dikonfigurasi.');
     }
 
     if (alg === 'ES256' || alg === 'RS256') {
-      const base = getSupabaseUrl();
-      if (!base) throw new HttpError(500, 'VITE_SUPABASE_URL belum dikonfigurasi di server.');
       jwks ??= createRemoteJWKSet(new URL(`${base.replace(/\/$/, '')}/auth/v1/.well-known/jwks.json`));
       const { payload } = await jwtVerify(token, jwks, {
         algorithms: ['ES256', 'RS256'],
         audience: 'authenticated',
+        issuer,
+        requiredClaims: ['sub','exp'],
       });
-      if (!payload.sub) throw new Error('no sub');
+      if (!payload.sub || payload.role !== 'authenticated' || payload.is_anonymous === true) throw new Error('invalid identity');
       return { sub: payload.sub };
     }
   } catch (err) {
@@ -73,21 +80,33 @@ async function verifyAccessToken(token: string): Promise<{ sub: string }> {
   throw new HttpError(401, 'Sesi telah berakhir. Silakan masuk kembali.');
 }
 
-export const requireAuth = asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
+type LiveProfile = { id:string;company_id:string|null;name:string;email:string;role:UserRole;is_active:boolean;confirmed:boolean;company_status:string|null };
+export function createAuthMiddleware(
+  verify: (token:string)=>Promise<{sub:string}> = verifyAccessToken,
+  loadProfile: (uid:string)=>Promise<LiveProfile|undefined> = async uid => {
+    const rows=await query<LiveProfile>(`select u.id, u.company_id, u.name, u.email, u.role, u.is_active,
+      (a.email_confirmed_at is not null) as confirmed, c.status::text as company_status
+      from public.users u left join auth.users a on a.id=u.id
+      left join public.companies c on c.id=u.company_id where u.id=$1`,[uid]);
+    return rows[0];
+  },
+) {
+return asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) throw new HttpError(401, 'Sesi tidak ditemukan. Silakan masuk kembali.');
-  const { sub } = await verifyAccessToken(header.slice('Bearer '.length));
+  const { sub } = await verify(header.slice('Bearer '.length));
   if (!isUuid(sub)) throw new HttpError(401, 'Sesi tidak valid.');
 
-  const rows = await query<{ id: string; company_id: string | null; name: string; email: string; role: UserRole; is_active: boolean }>(
-    'select id, company_id, name, email, role, is_active from users where id = $1', [sub]
-  );
-  const u = rows[0];
+  const u=await loadProfile(sub);
   if (!u) throw new HttpError(401, 'Akun tidak terdaftar di sistem.');
-  if (!u.is_active) throw new HttpError(401, 'Akun Anda dinonaktifkan. Hubungi administrator perusahaan.');
+  if (u.id!==sub || !u.is_active || !u.confirmed) throw new HttpError(401, 'Akun tidak aktif atau belum terkonfirmasi. Hubungi administrator.');
+  if (u.role!=='ADMIN' && u.role!=='TEKNISI_LAPANGAN') throw new HttpError(403,'Peran akun ini dikelola melalui ERP.');
+  if(!u.company_id || !['ACTIVE','TRIAL'].includes(u.company_status??'')) throw new HttpError(403,'Perusahaan belum aktif.');
   req.user = { id: u.id, companyId: u.company_id, name: u.name, email: u.email, role: u.role };
   next();
 });
+}
+export const requireAuth=createAuthMiddleware();
 
 type CompanyExists = (companyId: string) => Promise<boolean>;
 

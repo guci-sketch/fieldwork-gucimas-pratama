@@ -175,7 +175,7 @@ record(
 # ==============================================================================
 
 # BB-01: Database Setup SQL & Multi-Role Accounts Verification
-with open(os.path.join(root, "supabase/guci_emas_full_database_setup.sql"), "r", encoding="utf-8") as f:
+with open(os.path.join(root, "supabase/guci_emas_full_database_setup.sql.txt"), "r", encoding="utf-8") as f:
     sql_src = f.read()
 
 required_emails = [

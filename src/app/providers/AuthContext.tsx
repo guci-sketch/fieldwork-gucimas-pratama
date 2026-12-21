@@ -7,9 +7,8 @@ import { createAuthHydrationGuard } from './authHydrationGuard';
 import {
   clearCachedAuthProfile,
   clearTechnicianDataCache,
-  loadCachedAuthProfile,
-  saveCachedAuthProfile,
 } from '@/widgets/executor/offlineSyncUtils';
+import { clearLegacyPendingInvite } from '@/shared/api/inviteService';
 
 interface AuthContextValue {
   user: AppUser | null;
@@ -28,45 +27,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const guard = useRef(createAuthHydrationGuard());
 
   const applyUser = useCallback((u: AppUser | null) => {
-    setUserState(u);
-    setStatus(u ? 'authenticated' : 'unauthenticated');
     const store = useAuthStore.getState();
-    store.setUser(u);
+    const prior=store.user;
+    // Routine background checks should not reset an in-progress worksheet.
+    // Preserve the object reference when the actual profile is unchanged.
+    const stable=u&&prior&&JSON.stringify(u)===JSON.stringify(prior)?prior:u;
+    setUserState(stable);
+    setStatus(stable ? 'authenticated' : 'unauthenticated');
+    if(stable!==prior) store.setUser(stable);
     store.setLoading(false);
   }, []);
 
-  const hydrate = useCallback(async (uid: string | null, ticket: number) => {
+  const hydrate = useCallback(async (uid: string | null, ticket: number, background = false) => {
     if (!guard.current.current(ticket)) return;
     if (!uid) { applyUser(null); return; }
-    setStatus('checking');
+    if (!background) setStatus('checking');
     setAuthError(null);
     try {
-      // Cached profile only for a known existing session when the device is offline.
+      // Internet is required for Fieldwork. A cached profile cannot authorize
+      // a suspended, removed or switched account. Draft storage is separate.
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        const cached = loadCachedAuthProfile(uid);
-        if (cached) {
-          if (guard.current.current(ticket)) applyUser(cached);
-          return;
+        setAuthError('Koneksi internet diperlukan untuk memeriksa sesi. Sambungkan kembali jaringan.');
+        applyUser(null);
+        return;
+      }
+      const verified=await supabase.auth.getUser();
+      if (!guard.current.current(ticket)) return;
+      if (verified.error || verified.data.user?.id !== uid || !verified.data.user.email_confirmed_at || verified.data.user.is_anonymous) {
+        clearCachedAuthProfile(uid);
+        setAuthError('Sesi belum dapat diverifikasi. Coba masuk kembali atau periksa koneksi.');
+        applyUser(null);
+        // Retryable transport failures keep the actual Supabase session for recovery.
+        if (!verified.error || [400,401,403].includes(verified.error.status ?? 0)) {
+          await supabase.auth.signOut();
         }
+        return;
       }
       const res = await fetchAppUser(uid);
       if (!guard.current.current(ticket)) return;
       if (!res.user) {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          const cached = loadCachedAuthProfile(uid);
-          if (cached) { applyUser(cached); return; }
-        }
+        clearCachedAuthProfile(uid);
         setAuthError(res.message ?? 'Profil akun tidak dapat digunakan.');
         // A transient profile failure is not an invalid login. Keep the session
         // for retry, but never expose protected screens without a validated profile.
-        if (!res.retryable) {
-          await supabase.auth.signOut();
-          if (!guard.current.current(ticket)) return;
-        }
         applyUser(null);
+        if (!res.retryable) await supabase.auth.signOut();
         return;
       }
-      saveCachedAuthProfile(res.user);
       applyUser(res.user);
     } catch {
       if (!guard.current.current(ticket)) return;
@@ -77,6 +84,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     let active = true;
+    // Old versions cached identity and invite details. Never use them for auth.
+    clearCachedAuthProfile();
+    clearLegacyPendingInvite();
     const initialTicket = guard.current.begin();
     void supabase.auth.getSession().then(({ data: { session }, error }) => {
       if (!active || !guard.current.current(initialTicket)) return;
@@ -95,9 +105,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       const uid = session?.user?.id ?? null;
-      if ((event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') && uid && useAuthStore.getState().user?.uid === uid) return;
+      if (event === 'SIGNED_IN' && uid && useAuthStore.getState().user?.uid === uid) return;
       const ticket = guard.current.begin();
       if (event === 'SIGNED_OUT' || !uid) { applyUser(null); return; }
+      const sameIdentity = useAuthStore.getState().user?.uid === uid;
       // Clear the old identity synchronously before deferred hydration.
       if (useAuthStore.getState().user?.uid !== uid) {
         applyUser(null);
@@ -105,7 +116,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       // Supabase callbacks must not wait for a nested session/profile request.
       setTimeout(() => {
-        if (active && guard.current.current(ticket)) void hydrate(uid, ticket);
+        if (active && guard.current.current(ticket)) void hydrate(uid, ticket, sameIdentity);
       }, 0);
     });
 
@@ -116,19 +127,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [hydrate, applyUser]);
 
-  const refreshUser = useCallback(async () => {
+  const revalidate = useCallback(async (background: boolean) => {
     const ticket = guard.current.begin();
     try {
       const { data: { session }, error } = await supabase.auth.getSession();
       if (!guard.current.current(ticket)) return;
       if (error) throw error;
-      await hydrate(session?.user?.id ?? null, ticket);
+      const uid=session?.user?.id ?? null;
+      const sameIdentity=uid!==null&&useAuthStore.getState().user?.uid===uid;
+      if (!sameIdentity) applyUser(null);
+      await hydrate(uid, ticket, background&&sameIdentity);
     } catch {
       if (!guard.current.current(ticket)) return;
       setAuthError('Sesi belum dapat dimuat. Silakan coba masuk kembali.');
       applyUser(null);
     }
   }, [hydrate, applyUser]);
+  const refreshUser=useCallback(()=>revalidate(false),[revalidate]);
+
+  useEffect(()=>{
+    const offline=()=>{
+      guard.current.begin();
+      clearCachedAuthProfile();
+      setAuthError('Koneksi internet diperlukan. Sambungkan kembali jaringan untuk melanjutkan.');
+      applyUser(null);
+    };
+    const online=()=>{void revalidate(true);};
+    const visible=()=>{if(document.visibilityState==='visible') void revalidate(true);};
+    const timer=window.setInterval(visible,60_000);
+    window.addEventListener('offline',offline);
+    window.addEventListener('online',online);
+    document.addEventListener('visibilitychange',visible);
+    return ()=>{
+      window.clearInterval(timer);
+      window.removeEventListener('offline',offline);
+      window.removeEventListener('online',online);
+      document.removeEventListener('visibilitychange',visible);
+    };
+  },[applyUser,revalidate]);
 
   const logout = useCallback(async () => {
     const uid = user?.uid ?? useAuthStore.getState().user?.uid;

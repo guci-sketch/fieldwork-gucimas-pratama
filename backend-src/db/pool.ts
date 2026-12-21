@@ -24,8 +24,8 @@ export function getPool(): pg.Pool {
       max: process.env.VERCEL ? 1 : 10,
     });
 
-    pool.on('error', err => {
-      console.error('[db] unexpected error on idle client', err);
+    pool.on('error', () => {
+      console.error('[db]', { event: 'idle_client_error' });
     });
   }
   return pool;

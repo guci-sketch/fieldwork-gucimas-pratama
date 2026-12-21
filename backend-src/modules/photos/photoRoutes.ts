@@ -3,7 +3,7 @@ import { query } from '../../db/pool.js';
 import { asyncHandler, HttpError } from '../../utils/asyncHandler.js';
 import { requireAuth, withTenant } from '../../middleware/auth.js';
 import { assertOwnerOrAdmin } from '../workReports/reportMapper.js';
-import { readPhoto } from './storage.js';
+import { readPhoto, isEvidenceObjectKey } from './storage.js';
 import { uuidParam } from '../../utils/validate.js';
 
 export const photoRouter = Router();
@@ -40,11 +40,12 @@ photoRouter.get(
     const encoded = typeof photo.storage_path === 'string'
       ? /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(photo.storage_path)
       : null;
-    if (!encoded && (!photo.storage_path || photo.storage_path.startsWith('data:'))) {
+    if (!encoded && !isEvidenceObjectKey(photo.storage_path)) {
       throw new HttpError(410, 'Format atau isi foto tidak tersedia.');
     }
     const buffer = encoded ? Buffer.from(encoded[2], 'base64') : await readPhoto(photo.storage_path);
-    res.setHeader('Content-Type', encoded ? encoded[1] : 'image/jpeg');
+    const contentType = encoded?.[1] ?? (/\.webp$/i.test(photo.storage_path) ? 'image/webp' : /\.png$/i.test(photo.storage_path) ? 'image/png' : 'image/jpeg');
+    res.setHeader('Content-Type', contentType);
     // Cegah browser menebak tipe konten dari byte (file diunggah pengguna).
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store');

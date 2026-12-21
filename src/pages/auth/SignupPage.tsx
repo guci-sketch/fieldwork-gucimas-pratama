@@ -1,12 +1,11 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useSearchParams, Link } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation, Link } from "react-router-dom";
 import { supabase } from '@/shared/lib/supabase';
 import {
     getInviteByToken,
+    clearLegacyPendingInvite,
     type Invite,
 } from '@/shared/api/inviteService';
-import { fetchAppUser } from '@/shared/api/authProfile';
-import { useAuthStore } from '@/app/store/authStore';
 import {
     AlertCircle, Loader2, User, Mail, Lock, Eye, EyeOff,
     ShieldCheck, CheckCircle2, ArrowLeft, KeyRound, ArrowRight
@@ -22,9 +21,10 @@ const ROLE_DISPLAY_NAMES: Record<string, string> = {
 
 export function SignupPage() {
     const navigate = useNavigate();
-    const { setUser } = useAuthStore();
-    const [searchParams, setSearchParams] = useSearchParams();
-    const rawParamToken = searchParams.get("invite") || searchParams.get("token") || "";
+    const [searchParams] = useSearchParams();
+    const location = useLocation();
+    const fragment = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const rawParamToken = fragment.get("invite") || fragment.get("token") || searchParams.get("invite") || searchParams.get("token") || "";
     const inviteToken = rawParamToken.replace(/^["']|["']$/g, "").trim();
 
     const [manualToken, setManualToken] = useState("");
@@ -44,6 +44,14 @@ export function SignupPage() {
         confirmPassword: "",
     });
     const [showPassword, setShowPassword] = useState(false);
+    useEffect(() => {
+        clearLegacyPendingInvite();
+        // Old query-string links still work. Replace URL so later navigation and
+        // network requests no longer carry the invitation in the query string.
+        if (inviteToken && (searchParams.has('invite') || searchParams.has('token'))) {
+            navigate(`/signup#invite=${encodeURIComponent(inviteToken)}`, { replace: true });
+        }
+    }, [inviteToken, searchParams, navigate]);
 
     // Deteksi dan bersihkan parameter hash atau query error Supabase (contoh: #error=access_denied&error_code=otp_expired)
     useEffect(() => {
@@ -53,11 +61,11 @@ export function SignupPage() {
         const errCode = hashParams.get("error_code") || searchParams.get("error_code");
         const errDesc = hashParams.get("error_description") || searchParams.get("error_description") || searchParams.get("error");
         if (errCode || errDesc) {
-            window.history.replaceState(null, "", window.location.pathname + (inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : ""));
+            window.history.replaceState(null, "", window.location.pathname + (inviteToken ? `#invite=${encodeURIComponent(inviteToken)}` : ""));
             if (errCode === "otp_expired" || (errDesc && errDesc.toLowerCase().includes("expired"))) {
                 setError("Tautan konfirmasi email dari tautan sebelumnya telah kedaluwarsa. Jika Anda mendaftar melalui token undangan, akun Anda akan langsung aktif tanpa memerlukan verifikasi email.");
             } else {
-                setError(decodeURIComponent(errDesc?.replace(/\+/g, " ") || "Terjadi kendala pada tautan verifikasi email."));
+                setError("Tautan verifikasi email tidak dapat diproses. Gunakan undangan resmi atau hubungi Admin.");
             }
         }
     }, [searchParams, inviteToken]);
@@ -104,13 +112,14 @@ export function SignupPage() {
         try {
             if (raw.includes("invite=") || raw.includes("token=")) {
                 const u = new URL(raw.startsWith("http") ? raw : `http://localhost/${raw}`);
-                extracted = u.searchParams.get("invite") || u.searchParams.get("token") || raw;
+                const hash=new URLSearchParams(u.hash.replace(/^#/, ''));
+                extracted = hash.get("invite") || hash.get("token") || u.searchParams.get("invite") || u.searchParams.get("token") || raw;
             }
         } catch {
             extracted = raw;
         }
         extracted = extracted.replace(/^["']|["']$/g, "").trim();
-        setSearchParams({ invite: extracted });
+        navigate(`/signup#invite=${encodeURIComponent(extracted)}`, {replace:true});
     };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -143,25 +152,21 @@ export function SignupPage() {
                 body: JSON.stringify({ token: cleanToken, name: cleanName, email: cleanEmail, password: form.password }),
             });
             const result = await resp.json().catch(() => null);
-            if (!resp.ok || !result?.success) throw new Error(result?.error || 'Pendaftaran belum dapat diselesaikan. Periksa koneksi dan hubungi Admin.');
-            // 3. Login otomatis dan validasi sesi
+            if (!resp.ok || !result?.success) {
+                const message=resp.status===400?'Data atau token undangan tidak valid.':resp.status===409?'Email atau NIP sudah terdaftar.':resp.status===429?'Terlalu banyak percobaan. Coba kembali sebentar lagi.':'Pendaftaran belum dapat diselesaikan. Periksa koneksi dan hubungi Admin.';
+                throw new Error(message);
+            }
+            // AuthProvider is the sole authority for session/profile hydration.
             const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
                 email: cleanEmail,
                 password: form.password,
             });
 
             if (!signInErr && signInData?.user) {
-                // Pastikan klaim undangan tuntas jika sebelumnya menunggu sesi login aktif
-                const profileRes = await fetchAppUser(signInData.user.id);
-                if (profileRes.user) {
-                    setUser(profileRes.user);
-                    setSuccessNote("Akun aktif. Membuka halaman utama...");
-                    setSuccess(true);
-                    setTimeout(() => {
-                        navigate("/");
-                    }, 1200);
-                    return;
-                }
+                setForm(prev=>({...prev,password:'',confirmPassword:''}));
+                setSuccessNote("Akun telah dibuat. Memeriksa sesi masuk...");
+                setSuccess(true);
+                return;
             }
 
             if (signInErr) {
@@ -348,7 +353,7 @@ export function SignupPage() {
                             <div>
                                 <h2 className="text-base font-bold text-slate-900">Verifikasi Token Undangan</h2>
                                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                                    Masukkan kode token undangan atau tautan undangan yang Anda terima untuk mengaktifkan akun Superadmin atau Staf Perusahaan.
+                                            Masukkan token atau tautan undangan untuk mengaktifkan akun Admin atau Teknisi Lapangan.
                                 </p>
                             </div>
                         </div>

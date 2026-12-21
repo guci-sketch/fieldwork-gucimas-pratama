@@ -1,3 +1,4 @@
+import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import type { UserLocation } from '@/entities/types';
@@ -27,7 +28,7 @@ export async function postLocation(input: PostLocationInput): Promise<{ success:
   });
 
   if (error) {
-    console.warn('[location] gagal mencatat titik GPS:', error.message);
+    reportFailure('GPS_TRACKING_INSERT', error, 'Lokasi belum dapat dicatat.');
     return { success: false };
   }
   return { success: true };

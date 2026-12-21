@@ -1,6 +1,6 @@
 import { publicAppOrigin } from '@/shared/lib/publicAppOrigin';
 import { supabase } from '@/shared/lib/supabase';
-import { createInvite } from '@/shared/api/inviteService';
+import { requestInvite } from '@/shared/api/inviteService';
 import type { InviteRole } from '@/shared/api/inviteService';
 
 
@@ -16,8 +16,7 @@ export async function changePassword(oldPassword: string, newPassword: string): 
 }
 
 export async function generateInvite(role: InviteRole, context: { companyId: string; createdBy: string; companyName?: string }): Promise<{ token: string; expiresAt: Date; role: InviteRole }> {
-  const token = await createInvite({ ...context, companyName: context.companyName || 'Perusahaan', role });
-  return { token, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), role };
+  return requestInvite({ ...context, companyName: context.companyName || 'Perusahaan', role });
 }
 
 export async function sendPasswordResetEmail(email: string): Promise<string> {

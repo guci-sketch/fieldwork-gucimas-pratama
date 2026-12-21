@@ -5,7 +5,10 @@ import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { sendPasswordResetEmail } from './auth';
 import { TRACKING_TECHNICIAN_ROLE } from './trackingEvidence';
 import { FIELDWORK_ACCOUNT_ROLES, scopeFieldworkAccounts, canManageFieldworkAccount } from './fieldworkAccountScope';
-import { supabase } from '@/shared/lib/supabase';
+import { supabase, createActorSupabaseClient } from '@/shared/lib/supabase';
+import { effectiveRiskConfig, RISK_CONFIG_COLUMNS } from './riskConfigRead';
+import { matchesProjectSearch, projectLockFilter } from './adminProjectFilters';
+import { hasCommittedReview, normalizedReviewNotes } from './adminReviewReceipt';
 import { useAuthStore } from '@/app/store/authStore';
 import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
 import { fetchWorkReport } from './workReports';
@@ -32,27 +35,6 @@ import {
   WorkReportStatus,
 } from '@/entities/types';
 
-export const DEFAULT_RISK_CONFIG_CLIENT: RiskConfig = {
-  lateCheckinThresholdMinutes: 15,
-  lateCheckinPoints: 10,
-  outsideRadiusPoints: 30,
-  shortDurationCriticalMinutes: 30,
-  shortDurationCriticalPoints: 20,
-  shortDurationWarningMinutes: 60,
-  shortDurationWarningPoints: 10,
-  minTotalPhotos: 3,
-  minTotalPhotosPoints: 10,
-  requireProgressPhoto: true,
-  noProgressPhotoPoints: 15,
-  locationDriftThresholdMeters: 300,
-  locationDriftPoints: 15,
-  missingTreatmentRecordPoints: 20,
-  fumigationMissingAerationPoints: 40,
-  reviewThreshold: 40,
-  highRiskThreshold: 60,
-  criticalThreshold: 80,
-  lowRiskThreshold: 20,
-};
 
 function getTargetCompanyId(): string | null {
   const st = useAuthStore.getState();
@@ -342,42 +324,36 @@ export async function fetchAdminProjects(filters?: ProjectFilters): Promise<{
   page: number;
   totalPages: number;
 }> {
-  await syncCompanyProjectsAndReports();
   const companyId = getTargetCompanyId();
+  const uid = useAuthStore.getState().user?.uid;
+  const current = () => Boolean(companyId && uid && getTargetCompanyId() === companyId && useAuthStore.getState().user?.uid === uid);
+  if (!companyId || !current()) throw new ApiError(403, 'Perusahaan aktif belum tersedia.');
+  await syncCompanyProjectsAndReports();
+  if (!current()) throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
   const page = Math.max(1, filters?.page ?? 1);
   const limit = Math.max(1, filters?.limit ?? 8);
-
-  let q = supabase.from('projects').select('*').order('created_at', { ascending: false });
-  if (companyId) q = q.eq('company_id', companyId);
-  if (filters?.serviceType && filters.serviceType !== 'ALL') {
-    q = q.eq('service_type', filters.serviceType);
-  }
-
-  const { data, error } = await q;
-  if (error || !data) {
-    return { projects: [], totalCount: 0, page: 1, totalPages: 1 };
-  }
-
-  let mapped = data.map(mapDbProject);
-  if (filters?.search && filters.search.trim()) {
-    const kw = filters.search.trim().toLowerCase();
-    mapped = mapped.filter(
-      p =>
-        p.projectName.toLowerCase().includes(kw) ||
-        p.clientName.toLowerCase().includes(kw) ||
-        p.address.toLowerCase().includes(kw)
-    );
-  }
-
-  const totalCount = mapped.length;
-  const totalPages = Math.max(1, Math.ceil(totalCount / limit));
-  const paged = mapped.slice((page - 1) * limit, page * limit);
-
+  const localFiltering = Boolean(filters?.search?.trim());
+  const lock = projectLockFilter(filters?.status);
+  const { rows, totalCount: exactCount } = await fetchReportPageRows(async (from, to) => {
+    if (!current()) throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
+    let q = supabase.from('projects').select('*', { count: 'exact' })
+      .eq('company_id', companyId).order('created_at', { ascending: false }).order('id', { ascending: false });
+    if (filters?.serviceType && filters.serviceType !== 'ALL') q = q.eq('service_type', filters.serviceType);
+    if (lock === 'open') q = q.is('locked_at', null);
+    if (lock === 'locked') q = q.not('locked_at', 'is', null);
+    const { data, error, count } = await q.range(from, to);
+    if (!current()) throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
+    if (error) throw toHumanReadableApiError(error, 'Daftar proyek belum dapat dimuat.');
+    if (count == null) throw new ApiError(500, 'Jumlah proyek belum dapat dipastikan.');
+    return { rows: data ?? [], totalCount: count };
+  }, { page, limit, localFiltering });
+  const mapped = rows.map(mapDbProject).filter(p => matchesProjectSearch(p, filters?.search));
+  const totalCount = localFiltering ? mapped.length : exactCount;
   return {
-    projects: paged,
+    projects: localFiltering ? mapped.slice((page - 1) * limit, page * limit) : mapped,
     totalCount,
     page,
-    totalPages,
+    totalPages: Math.max(1, Math.ceil(totalCount / limit)),
   };
 }
 
@@ -407,42 +383,51 @@ export async function fetchAuditLogs(): Promise<AuditLogEntry[]> {
 
 export async function fetchRiskConfig(): Promise<RiskConfig> {
   const companyId = getTargetCompanyId();
-  if (companyId) {
-    const { data } = await supabase
-      .from('company_settings')
-      .select('settings')
-      .eq('company_id', companyId)
-      .maybeSingle();
-    const override = (data?.settings as any)?.riskConfig;
-    if (override && typeof override === 'object') {
-      return { ...DEFAULT_RISK_CONFIG_CLIENT, ...override };
-    }
+  const userId = useAuthStore.getState().user?.uid;
+  if (!companyId || !userId) throw new ApiError(403, 'Perusahaan aktif belum tersedia.');
+  const [global, settings] = await Promise.all([
+    supabase.from('risk_config').select(RISK_CONFIG_COLUMNS).eq('id', 1).maybeSingle(),
+    supabase.from('company_settings').select('settings').eq('company_id', companyId).maybeSingle(),
+  ]);
+  if (getTargetCompanyId() !== companyId || useAuthStore.getState().user?.uid !== userId) {
+    throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
   }
-  return { ...DEFAULT_RISK_CONFIG_CLIENT };
-}
-
-export async function updateRiskConfig(partial: Partial<RiskConfig>): Promise<RiskConfig> {
-  const current = await fetchRiskConfig();
-  return { ...current, ...partial };
-}
-
-export async function resetRiskConfig(): Promise<RiskConfig> {
-  return { ...DEFAULT_RISK_CONFIG_CLIENT };
+  if (global.error || settings.error) {
+    throw toHumanReadableApiError(global.error || settings.error, 'Konfigurasi risiko belum dapat dimuat.');
+  }
+  try {
+    return effectiveRiskConfig(global.data, (settings.data?.settings as Record<string, unknown> | null)?.riskConfig);
+  } catch {
+    throw new ApiError(422, 'Konfigurasi risiko sistem belum lengkap atau tidak valid. Hubungi pengelola sistem.');
+  }
 }
 
 export async function reviewReport(id: string, notes: string): Promise<WorkReport> {
+  const actor = useAuthStore.getState().user;
+  const companyId = getTargetCompanyId();
+  const normalized = normalizedReviewNotes(notes);
   const scope = await requireAdminReportScope(id);
-  if (!isReviewableStatus(scope.status) || !notes.trim())
-    throw new ApiError(400, 'Hanya laporan selesai atau perlu ditinjau yang dapat diverifikasi dengan catatan.');
-  if (!scope.isCurrent()) throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
-  const { error } = await supabase.rpc('process_status_approval', {
+  if (!isReviewableStatus(scope.status) || !normalized)
+    throw new ApiError(400, 'Hanya laporan selesai atau perlu ditinjau yang dapat diverifikasi dengan catatan 1–2000 karakter.');
+  const isCurrent = () => Boolean(actor?.uid && companyId) && scope.isCurrent() &&
+    getTargetCompanyId() === companyId && useAuthStore.getState().user?.uid === actor?.uid;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!actor || !session || session.user.id !== actor.uid || !isCurrent())
+    throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah. Muat ulang laporan.');
+  // Bind the write to the actor verified above, even if shared auth changes.
+  const client = createActorSupabaseClient(session.access_token);
+  const { error } = await client.rpc('process_status_approval', {
     p_report_id: id,
     p_status: 'REVIEWED',
-    p_notes: notes,
+    p_notes: normalized,
   });
   if (error) throw toHumanReadableApiError(error, 'Verifikasi laporan gagal disimpan.');
-  if (!scope.isCurrent()) throw new ApiError(403, 'Sesi telah berubah. Muat ulang laporan untuk melihat hasil verifikasi.');
-  return fetchAdminReportDetail(id);
+  if (!isCurrent()) throw new ApiError(403, 'Sesi telah berubah. Muat ulang laporan untuk melihat hasil verifikasi.');
+  const report = await fetchAdminReportDetail(id);
+  if (!isCurrent() || !hasCommittedReview(report, { id, reviewerId: actor.uid, notes: normalized })) {
+    throw new ApiError(409, 'Verifikasi belum dapat dipastikan tersimpan. Muat ulang laporan sebelum mencoba lagi.');
+  }
+  return report;
 }
 
 /** All filtered rows, preserving the same scoped query and detecting changing/partial results. */
@@ -522,18 +507,22 @@ export async function fetchUsers(): Promise<AdminUser[]> {
 
 // Verify target from the same company before invoking a legacy shared RPC.
 // The RPC itself remains subject to the coordinated shared-database audit.
-async function verifyFieldworkAccountTarget(id: string): Promise<AdminUser> {
+async function verifyFieldworkAccountTarget(id: string) {
   const actor = useAuthStore.getState().user;
   if (!actor?.companyId || !actor.isActive || actor.role !== 'ADMIN')
     throw new ApiError(403, 'Hanya Admin Fieldwork aktif yang dapat mengelola teknisi.');
-  const { data, error } = await supabase.from('users')
+  const {data:{session}}=await supabase.auth.getSession();
+  if(!session || session.user.id!==actor.uid || useAuthStore.getState().user?.uid!==actor.uid)
+    throw new ApiError(401,'Sesi telah berubah. Muat ulang daftar pengguna.');
+  const client=createActorSupabaseClient(session.access_token);
+  const { data, error } = await client.from('users')
     .select('id, company_id, name, email, nip, phone, role, is_active, created_at')
     .eq('id', id).eq('company_id', actor.companyId).maybeSingle();
   const target = data as AdminUser | null;
   if (error || !target || !canManageFieldworkAccount(useAuthStore.getState().user, target) ||
       useAuthStore.getState().user?.uid !== actor.uid)
     throw new ApiError(403, 'Akun tidak dapat dikelola dari Fieldwork.');
-  return target;
+  return {target,client};
 }
 
 export interface NewUserInput {
@@ -546,28 +535,24 @@ export interface NewUserInput {
 }
 
 export async function createUser(input: NewUserInput): Promise<AdminUser> {
-  if (!getTargetCompanyId()) throw new Error('Perusahaan belum dipilih.');
+  const actor=useAuthStore.getState().user;
+  if (!actor?.companyId || !actor.isActive || actor.role!=='ADMIN') throw new ApiError(403,'Hanya Admin aktif yang dapat membuat akun.');
+  if (!FIELDWORK_ACCOUNT_ROLES.some(role=>role===input.role)) throw new ApiError(403,'Role tidak didukung Fieldwork.');
   const result = await api.post<{ user: AdminUser; confirmed: boolean }>('/admin/users', input);
   if (!result.confirmed || !result.user?.id) throw new Error('Status akun belum dapat dipastikan. Muat ulang daftar pengguna.');
   return result.user;
 }
 
 export async function suspendUser(id: string): Promise<void> {
-  await verifyFieldworkAccountTarget(id);
-  const { error } = await supabase.rpc('admin_set_user_active', { p_user_id: id, p_active: false });
-  if (error) throw new Error(error.message);
+  const {client}=await verifyFieldworkAccountTarget(id);
+  const { error } = await client.rpc('admin_set_user_active', { p_user_id: id, p_active: false });
+  if (error) throw toHumanReadableApiError(error, 'Status akun belum dapat diperbarui. Muat ulang daftar pengguna.');
 }
 
 export async function activateUser(id: string): Promise<void> {
-  await verifyFieldworkAccountTarget(id);
-  const { error } = await supabase.rpc('admin_set_user_active', { p_user_id: id, p_active: true });
-  if (error) throw new Error(error.message);
-}
-
-export async function deleteUser(id: string): Promise<void> {
-  await verifyFieldworkAccountTarget(id);
-  const { error } = await supabase.rpc('admin_delete_company_user', { p_user_id: id });
-  if (error) throw new Error(error.message);
+  const {client}=await verifyFieldworkAccountTarget(id);
+  const { error } = await client.rpc('admin_set_user_active', { p_user_id: id, p_active: true });
+  if (error) throw toHumanReadableApiError(error, 'Status akun belum dapat diperbarui. Muat ulang daftar pengguna.');
 }
 
 export interface PhotoPurgePreview {
@@ -605,31 +590,14 @@ export async function fetchPhotoPurgePreview(olderThanMonths = 2): Promise<Photo
   };
 }
 
-export async function purgeOldPhotos(olderThanMonths = 2): Promise<PhotoPurgeResult> {
-  const cutoff = new Date();
-  cutoff.setMonth(cutoff.getMonth() - olderThanMonths);
-  const cutoffIso = cutoff.toISOString();
-
-  const { data, error } = await supabase
-    .from('documentation_photos')
-    .update({ purged_at: new Date().toISOString() })
-    .is('purged_at', null)
-    .lt('captured_at', cutoffIso)
-    .select('id');
-
-  if (error) {
-    throw toHumanReadableApiError(error, 'Gagal menghapus file foto lama. Coba lagi beberapa saat.');
-  }
-
-  return {
-    cutoffDate: cutoffIso.slice(0, 10),
-    purgedCount: data?.length ?? 0,
-    failedCount: 0,
-  };
+export async function purgeOldPhotos(_olderThanMonths = 2): Promise<PhotoPurgeResult> {
+  // Retention cannot be simulated by marking the DB row without deleting its
+  // object. This client path is disabled; owner must verify backup and policy.
+  throw new ApiError(403, 'Pembersihan bukti dinonaktifkan sampai cadangan diverifikasi.');
 }
 
 export async function resetUserPassword(id: string, email: string): Promise<string> {
-  const target = await verifyFieldworkAccountTarget(id);
+  const {target} = await verifyFieldworkAccountTarget(id);
   if (target.email !== email) throw new ApiError(403, 'Alamat akun sudah berubah. Muat ulang daftar akun.');
   return sendPasswordResetEmail(target.email);
 }

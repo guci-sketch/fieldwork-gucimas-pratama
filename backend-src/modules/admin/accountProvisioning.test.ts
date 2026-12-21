@@ -95,3 +95,15 @@ test('tenant change during invite provisioning rejected before Auth creation',as
  await assert.rejects(provisionAccount(provider,'admin','company-b',payload),status(403));
  assert.deepEqual(calls,['context:admin:company-b']);
 });
+test('invalid role or unknown field value never reflected in account error',async()=>{
+ const {provider}=fixture();
+ for(const bad of [{...payload,role:'SENSITIVE_FIXTURE_MARKER'},{...payload,SENSITIVE_FIXTURE_MARKER:1}]){
+   await assert.rejects(provisionAccount(provider,'admin',null,bad),
+     e=>e instanceof HttpError && e.status===400 && !e.message.includes('SENSITIVE_FIXTURE_MARKER'));
+ }
+});
+test('mismatched profile result is uncertain, not success or compensating delete',async()=>{
+ const {provider,calls}=fixture({createProfile:async()=>({data:{...profile,email:'different@example.invalid'},error:null})});
+ await assert.rejects(provisionAccount(provider,'admin',null,payload),status(503));
+ assert.ok(!calls.includes('delete:new-uid'));
+});

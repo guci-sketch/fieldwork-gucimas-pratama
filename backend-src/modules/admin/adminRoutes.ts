@@ -1,14 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { query, withTransaction } from '../../db/pool.js';
+import { query } from '../../db/pool.js';
 import { asyncHandler, HttpError } from '../../utils/asyncHandler.js';
 import { requireAuth, requireRole, withTenant } from '../../middleware/auth.js';
 import { ADMIN_ROLES } from '../../types.js';
-import { getSupabaseClient, isSupabaseStorageConfigured } from '../../lib/supabase.js';
 import { getRiskConfig, updateRiskConfig, resetRiskConfig } from '../risk/riskConfigRepository.js';
 import { logAction } from '../../utils/audit.js';
 import { getReportOrThrow, mapReportFull } from '../workReports/reportMapper.js';
-import { readPicFeedbackForCaller } from '../../lib/callerSupabase.js';
+import { readPicFeedbackForCaller, getCallerClient } from '../../lib/callerSupabase.js';
 import { previewPhotoPurge, purgeOldPhotos } from '../photos/retention.js';
 import { uuidParam } from '../../utils/validate.js';
 import { APP_TIMEZONE } from '../risk/riskEngine.js';
@@ -29,143 +28,26 @@ adminRouter.get('/users', asyncHandler(async (req, res) => {
   res.json({ users: rows });
 }));
 
-/** Tolak aksi bila `id` adalah satu-satunya ADMIN aktif di perusahaannya — perusahaan tidak boleh kehilangan semua admin. */
-async function assertNotLastActiveAdmin(id: string, companyId: string) {
-  const rows = await query<{ role: string; is_active: boolean }>('select role, is_active from users where id = $1 and company_id = $2', [id, companyId]);
-  const target = rows[0];
-  if (!target || target.role !== 'ADMIN' || !target.is_active) return;
-  const others = await query<{ n: string }>(
-    "select count(*)::text as n from users where role = 'ADMIN' and is_active = true and company_id = $2 and id <> $1", [id, companyId]
-  );
-  if (Number(others[0]?.n ?? 0) === 0) {
-    throw new HttpError(400, 'Tidak dapat melakukan aksi ini pada satu-satunya Admin aktif.');
-  }
+// Old HTTP routes must use the same SQL authorization as the browser.
+// Never bypass the same-tenant active ADMIN technician gate with a privileged UPDATE.
+for(const [path,active] of [['suspend',false],['activate',true]] as const){
+  adminRouter.post(`/users/:id/${path}`,asyncHandler(async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const {error}=await getCallerClient(req).rpc('admin_set_user_active',{p_user_id:req.params.id,p_active:active});
+    if(error?.code==='42501') throw new HttpError(403,'Akses untuk mengubah status akun ditolak.');
+    if(error) throw new HttpError(503,'Status akun belum dapat diperbarui. Muat ulang daftar pengguna.');
+    res.json({success:true});
+  }));
 }
 
-adminRouter.post('/users/:id/suspend', asyncHandler(async (req, res) => {
-  const { id } = req.params;
-  const companyId = req.user!.companyId!;
-  if (req.user?.id === id) throw new HttpError(400, 'Tidak dapat menonaktifkan akun Anda sendiri.');
-  await assertNotLastActiveAdmin(id, companyId);
+// Preserve historical assignments, signatures and audit attribution. Disabling
+// an account is reversible; permanent deletion requires a separate retention policy.
+adminRouter.delete('/users/:id', (_req,res)=>{
+  res.set('Cache-Control','no-store');
+  res.status(409).json({error:'Nonaktifkan akun untuk mempertahankan riwayat pekerjaan.'});
+});
 
-  const targetUserRows = await query<{ role: string }>('select role from users where id = $1 and company_id = $2', [id, companyId]);
-  if (targetUserRows.length === 0) throw new HttpError(404, 'User tidak ditemukan.');
-  if (!['ADMIN','TEKNISI_LAPANGAN'].includes(targetUserRows[0].role)) throw new HttpError(403, 'Akun ini dikelola melalui ERP.');
-  if (req.user!.role === 'ADMIN' && targetUserRows[0].role === 'ADMIN') {
-    throw new HttpError(403, 'Admin tidak memiliki wewenang untuk menonaktifkan akun Admin lainnya. Hanya Direktur yang berwenang.');
-  }
-
-  const result = await query(
-    "update users set is_active = false, updated_at = now() where id = $1 and company_id = $2 and role in ('ADMIN', 'TEKNISI_LAPANGAN') returning id",
-    [id, companyId]
-  );
-  if (result.length === 0) throw new HttpError(404, 'User tidak ditemukan.');
-  await logAction(req.user!, 'SUSPEND_USER', 'users', id, 'Akun dinonaktifkan.');
-  res.json({ success: true });
-}));
-
-adminRouter.post('/users/:id/activate', asyncHandler(async (req, res) => {
-  const { id } = req.params;
-  const companyId = req.user!.companyId!;
-  const targetUserRows = await query<{ role: string }>('select role from users where id = $1 and company_id = $2', [id, companyId]);
-  if (targetUserRows.length === 0) throw new HttpError(404, 'User tidak ditemukan.');
-  if (!['ADMIN','TEKNISI_LAPANGAN'].includes(targetUserRows[0].role)) throw new HttpError(403, 'Akun ini dikelola melalui ERP.');
-  if (req.user!.role === 'ADMIN' && targetUserRows[0].role === 'ADMIN') {
-    throw new HttpError(403, 'Admin tidak memiliki wewenang untuk mengaktifkan akun Admin lainnya. Hanya Direktur yang berwenang.');
-  }
-
-  const result = await query(
-    "update users set is_active = true, updated_at = now() where id = $1 and company_id = $2 and role in ('ADMIN', 'TEKNISI_LAPANGAN') returning id",
-    [id, companyId]
-  );
-  if (result.length === 0) throw new HttpError(404, 'User tidak ditemukan.');
-  await logAction(req.user!, 'ACTIVATE_USER', 'users', id, 'Akun diaktifkan kembali.');
-  res.json({ success: true });
-}));
-
-adminRouter.delete('/users/:id', asyncHandler(async (req, res) => {
-  const { id } = req.params;
-  const companyId = req.user!.companyId!;
-  if (req.user?.id === id) throw new HttpError(400, 'Tidak dapat menghapus akun Anda sendiri.');
-  await assertNotLastActiveAdmin(id, companyId);
-
-  await withTransaction(async (client) => {
-    const userCheck = await client.query('select name, role from users where id = $1 and company_id = $2', [id, companyId]);
-    if (userCheck.rowCount === 0) throw new HttpError(404, 'User tidak ditemukan.');
-    if (!['ADMIN','TEKNISI_LAPANGAN'].includes(userCheck.rows[0].role)) throw new HttpError(403, 'Akun ini dikelola melalui ERP.');
-    if (req.user!.role === 'ADMIN' && userCheck.rows[0].role === 'ADMIN') {
-      throw new HttpError(403, 'Admin tidak memiliki wewenang untuk menghapus akun Admin lainnya. Hanya Direktur yang berwenang.');
-    }
-    const userName = userCheck.rows[0].name;
-    await client.query('update audit_logs set user_id = null where user_id = $1', [id]);
-    await client.query('update risk_config set updated_by = null where updated_by = $1', [id]);
-    await client.query('update company_settings set updated_by = null where updated_by = $1', [id]);
-    await client.query('update projects set created_by = null where created_by = $1', [id]);
-    await client.query('update work_reports set executor_id = null where executor_id = $1', [id]);
-    await client.query('update work_reports set reviewed_by = null where reviewed_by = $1', [id]);
-    await client.query('delete from user_locations where user_id = $1', [id]);
-    await client.query('delete from users where id = $1 and company_id = $2', [id, companyId]);
-
-    await client.query(
-      `insert into audit_logs (user_id, user_name, user_role, action, entity_type, entity_id, details, company_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [req.user!.id, req.user!.name, req.user!.role, 'DELETE_USER', 'users', id, `Akun pengguna ${userName} telah dihapus permanen.`, companyId]
-    );
-  });
-
-  // Hapus juga akun login-nya agar tidak ada kredensial yang masih berlaku tanpa profil.
-  let authDeleted = true;
-  if (isSupabaseStorageConfigured) {
-    const { error } = await getSupabaseClient().auth.admin.deleteUser(id);
-    if (error && !/not found/i.test(error.message)) { authDeleted = false; console.error('[admin] gagal menghapus akun auth', id, error.message); }
-  }
-  res.json({ success: true, authDeleted, message: authDeleted ? 'User berhasil dihapus.' : 'Profil dihapus, tetapi akun login belum terhapus — hapus manual di Supabase → Authentication.' });
-}));
-
-adminRouter.post('/invites', asyncHandler(async (req, res) => {
-  const schema = z.object({
-    role: z.enum(['ADMIN', 'TEKNISI_LAPANGAN']),
-    companyId: z.string().uuid().optional(),
-  });
-  const parsed = schema.safeParse(req.body);
-  if (!parsed.success) throw new HttpError(400, parsed.error.errors[0]?.message ?? 'Data undangan tidak valid.');
-
-  const companyId = req.user!.companyId!;
-  if (req.user!.role !== 'ADMIN' || (parsed.data.companyId && parsed.data.companyId.toLowerCase() !== companyId.toLowerCase())) {
-    throw new HttpError(403, 'Hanya Admin perusahaan ini yang dapat membuat undangan Fieldwork.');
-  }
-  const co = await query<{ company_name: string }>('select company_name from companies where id = $1', [companyId]);
-  const companyName = co[0]?.company_name || 'PT Guci Emas Pratama';
-
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-  const payload = {
-    companyId,
-    companyName,
-    role: parsed.data.role,
-    createdBy: req.user!.id,
-    createdAt: now.toISOString(),
-    expiresAt: expiresAt.toISOString(),
-    used: false,
-    usedBy: null,
-  };
-
-  const result = await query<{ id: string }>(
-    `insert into invites (company_id, payload, created_at)
-     values ($1, $2, now())
-     returning id`,
-    [companyId, JSON.stringify(payload)]
-  );
-
-  await logAction(req.user!, 'CREATE_INVITE', 'invites', result[0].id, `Membuat token undangan ${parsed.data.role}.`);
-  res.status(201).json({
-    token: result[0].id,
-    expiresAt: expiresAt.toISOString(),
-    role: parsed.data.role,
-    companyName,
-  });
-}));
-
+// Creation is handled exclusively by accountRouter via service-only RUN-AB RPC.
 adminRouter.get('/invites', asyncHandler(async (req, res) => {
   const companyId = req.user!.companyId!;
   const rows = await query<{ id: string; company_id: string; payload: any; created_at: string }>(
@@ -760,6 +642,7 @@ adminRouter.get(
 adminRouter.post(
   '/photos/purge',
   asyncHandler(async (req, res) => {
+    if (process.env.FIELDWORK_ENABLE_EVIDENCE_PURGE !== 'true') throw new HttpError(403, 'Penghapusan dokumentasi belum diaktifkan. Hubungi pengelola sistem.');
     const parsed = purgeQuerySchema.safeParse(req.body);
     if (!parsed.success) throw new HttpError(400, 'Parameter tidak valid.');
     const months = parsed.data.olderThanMonths ?? 2;

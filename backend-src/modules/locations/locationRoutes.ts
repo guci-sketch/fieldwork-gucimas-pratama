@@ -9,11 +9,11 @@ export const locationRouter = Router();
 
 locationRouter.use(requireAuth, withTenant);
 
-const locationSchema = z.object({
-  latitude: z.number(),
-  longitude: z.number(),
-  accuracy: z.number(),
-});
+export const locationSchema = z.object({
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  accuracy: z.number().finite().positive(),
+}).strict().refine(d => d.latitude !== 0 || d.longitude !== 0, { message: 'Titik lokasi belum valid.' });
 
 // Pelaksana records their location
 locationRouter.post(
@@ -48,7 +48,7 @@ locationRouter.get(
         l.latitude, l.longitude, l.accuracy, l.tracked_at
       from user_locations l
       join users u on u.id = l.user_id
-      where u.company_id = $1 and u.is_active = true and l.tracked_at > now() - interval '24 hours'
+      where u.company_id = $1 and u.role::text = 'TEKNISI_LAPANGAN' and u.is_active = true and l.tracked_at > now() - interval '24 hours'
       order by l.user_id, l.tracked_at desc
     `, [req.user!.companyId]);
 

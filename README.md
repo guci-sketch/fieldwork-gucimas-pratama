@@ -1,7 +1,13 @@
 # Fieldwork Guci Emas Pratama — Skripsi (2-role)
 Aplikasi validasi geolocation Haversine dan laporan pekerjaan digital untuk `ADMIN` dan `TEKNISI_LAPANGAN`. ERP dan portal DIPMS bukan bagian dari release ini.
 
-## Menjalankan kandidat RUN-K
+## Menjalankan kandidat RUN-AB-20261221 (clone QA only)
+
+**NO-GO data riil sampai UAT dan security runtime lulus.** Jangan deploy kandidat ke alias staging yang masih menunjuk database bersama. RUN-AB mengharuskan Supabase terisolasi dengan baseline Stage G/K/M/R/T/X yang terverifikasi; ikuti `release/RUN-AB/FIELDWORK_RUN_AB_DEPLOYMENT_RUNBOOK_20261221.md`. Jalankan SQL PREVIEW/VERIFY utuh dan APPLY/REVERT hanya setelah konfirmasi clone dan restore. Setup/migration/seed historis tidak menjadi langkah install RUN-AB.
+
+Admin membuat akun lewat handler server; undangan melalui token sah dan RPC server-only. Deaktivasi menggantikan hard delete; retensi bukti default OFF. Auth harus online/confirmed, VTT default OFF, GPS teknisi & camera attendance wajib. Jangan memasukkan service key atau credential production dalam variable VITE_. `npm run test:all` termasuk tes HTTP lokal tanpa database, bukan validasi server Supabase. Actual blackbox di staging dilakukan setelah deploy AB ke clone.
+
+## Petunjuk baseline historis RUN-K (referensi saja)
 1. Gunakan database Supabase **dummy/staging** yang benar, bukan database operasional. Kedua repo memakai schema yang sama; perubahan policy perlu regresi ERP.
 2. Ikuti preflight, SQL preview (rollback/fixture test) dan panduan RUN-K yang menyertai paket. Stage G harus sudah terpasang. Jangan menjalankan ulang setup database penuh maupun seed historis.
 3. Salin `.env.example` menjadi `.env.local`, lalu isi Supabase URL dan key **anon/publishable**. Untuk backend Express lihat environment yang digunakan `backend-src/lib` dan `backend-src/server.ts`; jangan menaruh service-role key di VITE_.
