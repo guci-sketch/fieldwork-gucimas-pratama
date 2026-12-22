@@ -120,7 +120,7 @@ test('BENTO-02 [KPI & Deduplication]: aggregateOperationalSummaryFromRows comput
   assert.equal(summary.priorityReports.length, 2);
   assert.equal(summary.priorityReports[0].id, 'rep-4');
   assert.equal(summary.priorityReports[1].id, 'rep-5');
-  assert.equal(summary.avgDurationMinutes, 48);
+  assert.equal(summary.avgDurationMinutes, 60);
   assert.equal(summary.avgRiskScore, 34);
   assert.equal(summary.dailyTrend.length, 30);
   assert.equal(summary.statusBreakdown.length, 6);
@@ -136,11 +136,88 @@ test('BENTO-03 [Empty Dataset Integrity]: Zero reports produces honest zero coun
   assert.equal(summary.flaggedJobs, 0);
   assert.equal(summary.highRiskCount, 0);
   assert.equal(summary.priorityUniqueCount, 0);
-  assert.equal(summary.avgDurationMinutes, 0);
+  assert.equal(summary.avgDurationMinutes, null);
   assert.equal(summary.avgRiskScore, 0);
   assert.equal(summary.dailyTrend.length, 30);
   assert.ok(summary.dailyTrend.every(d => d.total === 0 && d.completed === 0 && d.flagged === 0));
   assert.equal(summary.priorityReports.length, 0);
+});
+
+test('AE-R05 [Mean denominator]: (120 completed + 0 completed) / 2 = 1 minute; stale WORKING duration excluded', () => {
+  const created_at = '2026-12-22T00:00:00Z';
+  const check_out_at = '2026-12-22T01:00:00Z';
+  const base = { created_at, check_out_at, status: 'COMPLETED' };
+  const summary = aggregateOperationalSummaryFromRows([
+    { ...base, id: 'completed-120', duration_seconds: 120 },
+    { ...base, id: 'completed-zero', duration_seconds: 0 },
+    { ...base, id: 'completed-unknown', duration_seconds: null },
+    { ...base, id: 'working-dirty', status: 'WORKING', check_out_at: null, duration_seconds: 600 },
+  ], new Date('2026-12-22T02:00:00Z'));
+  assert.equal(summary.completedJobs, 3);
+  assert.equal(summary.totalJobs, 4);
+  assert.equal(summary.avgDurationMinutes, 1);
+});
+
+test('AE-R05 [Actual checkout duration population]: includes zero, excludes stale/invalid values with unchanged WIB created_at window', () => {
+  const created_at = '2026-12-21T17:30:00Z'; // 22 Dec, 00:30 WIB
+  const check_out_at = '2026-12-21T18:00:00Z';
+  const base = { created_at, check_out_at, status: 'COMPLETED' };
+  const rows: RawOperationalReportRow[] = [
+    { ...base, id: 'complete', duration_seconds: 120 },
+    { ...base, id: 'flagged-zero', status: 'FLAGGED', duration_seconds: '0' },
+    { ...base, id: 'reviewed-null', status: 'REVIEWED', duration_seconds: null },
+    { ...base, id: 'stale-working', status: 'WORKING', duration_seconds: 600 },
+    { ...base, id: 'legacy-flagged', status: 'FLAGGED', check_out_at: null, duration_seconds: 600 },
+    { ...base, id: 'legacy-completed', check_out_at: 'invalid', duration_seconds: 800 },
+    { ...base, id: 'negative', duration_seconds: -15 },
+    { ...base, id: 'nonfinite', duration_seconds: Infinity },
+    { ...base, id: 'string-nonfinite', duration_seconds: 'Infinity' },
+    { ...base, id: 'empty', duration_seconds: '' },
+    { ...base, id: 'whitespace', duration_seconds: '   ' },
+    { ...base, id: 'invalid-text', duration_seconds: 'unknown' },
+    { ...base, id: 'old', created_at: '2026-12-21T16:59:59Z', duration_seconds: 7200 },
+  ];
+  const result = aggregateOperationalSummaryFromRows(rows, new Date('2026-12-22T01:00:00Z'), 1);
+  assert.equal(result.periodStart, '2026-12-22');
+  assert.equal(result.periodEnd, '2026-12-22');
+  assert.equal(result.totalJobs, 12);
+  assert.equal(result.completedJobs, 9);
+  assert.equal(result.flaggedJobs, 2);
+  assert.equal(result.workingJobs, 1);
+  assert.equal(result.dailyTrend[0].completed, 9);
+  assert.equal(result.avgDurationMinutes, 1); // (120 + 0) / 2 / 60
+});
+
+test('AE-R05 [Empty vs recorded zero]: no eligible duration is unknown, actual zero is valid', () => {
+  const created_at = '2026-12-22T01:00:00Z';
+  const check_out_at = '2026-12-22T02:00:00Z';
+  const reference = new Date('2026-12-22T03:00:00Z');
+  const base = { created_at, status: 'REVIEWED', check_out_at };
+  const unknown = aggregateOperationalSummaryFromRows([
+    { ...base, id: 'unknown-complete', duration_seconds: null },
+  ], reference);
+  const zero = aggregateOperationalSummaryFromRows([
+    { ...base, id: 'known-zero', duration_seconds: 0 },
+  ], reference);
+  assert.equal(unknown.completedJobs, 1);
+  assert.equal(unknown.avgDurationMinutes, null);
+  assert.equal(zero.completedJobs, 1);
+  assert.equal(zero.avgDurationMinutes, 0);
+  const forUi = (summary: typeof unknown | null) => computeJarivisDashboardMetrics({
+    summary, reports: [], projects: [], executors: [], quotations: [],
+    selectedDateKey: '2026-12-22', selectedPeriod: 'month', referenceDate: reference,
+  }).operationCenter.efficiency.avgDuration;
+  assert.equal(forUi(null), 'Belum tercatat');
+  assert.equal(forUi(unknown), 'Belum tercatat');
+  assert.equal(forUi(zero), '0m');
+});
+
+test('AE-R05 [Equivalent backend summary]: same checkout AVG predicate, nullable empty result', () => {
+  const adminRoutes = fs.readFileSync(path.resolve('backend-src/modules/admin/adminRoutes.ts'), 'utf8');
+  // Static route contract: PostgreSQL duration_seconds is int4 (no non-finite values).
+  const summaryRoute = adminRoutes.slice(adminRoutes.indexOf("'/summary'"), adminRoutes.indexOf("'/executors'"));
+  assert.ok(summaryRoute.includes("avg(wr.duration_seconds) filter (where wr.status in ('COMPLETED','REVIEWED','FLAGGED') and wr.check_out_at is not null and isfinite(wr.check_out_at) and wr.duration_seconds >= 0) as avg_duration"));
+  assert.ok(summaryRoute.includes("avgDurationMinutes: s.avg_duration != null ? Math.round(Number(s.avg_duration) / 60) : null"));
 });
 
 test('BENTO-04 [Theme System]: Light, Dark, and System preference resolution', () => {

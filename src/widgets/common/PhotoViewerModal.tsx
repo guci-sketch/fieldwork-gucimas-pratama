@@ -8,13 +8,16 @@ import { AuthedImage } from './AuthedImage';
 import { useTechnicianGpsGateBlocked } from '@/app/providers/technicianGpsGateContext';
 import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { photoLocationPresentation } from '@/shared/utils/photoLocationPresentation';
+import { parseRecordedInstant } from '@/shared/utils/pdfReportHelpers';
 
 interface PhotoViewerModalProps {
   photo: DocumentationPhoto | null;
+  /** Optional stage/ordinal shared with the Admin report thumbnail and PDF. */
+  stageLabel?: string;
   onClose: () => void;
 }
 
-export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClose }) => {
+export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, stageLabel, onClose }) => {
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
   const downloadSequence = useRef(0);
@@ -27,9 +30,9 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
   useEffect(() => { if (blocked && photo) onClose(); }, [blocked, photo, onClose]);
   if (!photo || blocked) return null;
 
-  const recordedAt = new Date(photo.capturedAt);
-  const validTime = Boolean(photo.capturedAt) && Number.isFinite(recordedAt.getTime());
-  const { dateStr, timeStr } = validTime ? formatWIBDate(recordedAt) : { dateStr: 'Waktu belum tercatat', timeStr: '' };
+  const recordedAt = stageLabel ? parseRecordedInstant(photo.capturedAt) : new Date(photo.capturedAt);
+  const validTime = Boolean(photo.capturedAt) && recordedAt !== null && Number.isFinite(recordedAt.getTime());
+  const { dateStr, timeStr } = validTime && recordedAt ? formatWIBDate(recordedAt) : { dateStr: 'Waktu belum tercatat', timeStr: '' };
   const location = photoLocationPresentation(photo);
   const fromGallery = photo.photoType === 'PROGRESS' && photo.metadata.source === 'GALLERY';
 
@@ -79,7 +82,7 @@ export const PhotoViewerModal: React.FC<PhotoViewerModalProps> = ({ photo, onClo
                   : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
               }`}
             >
-              {fromGallery ? 'Foto galeri' : photo.photoType.replace('_', ' ')}
+              {stageLabel ?? (fromGallery ? 'Foto galeri' : photo.photoType.replace('_', ' '))}
             </span>
             <h3 className="text-sm font-semibold text-white max-w-full min-w-0 truncate" title={photo.metadata.projectName}>{photo.metadata.projectName}</h3>
           </div>

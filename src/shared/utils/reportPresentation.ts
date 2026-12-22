@@ -33,6 +33,29 @@ export function formatRecordedDuration(seconds: number | null | undefined, compa
   return compact ? `${Math.floor(minutes / 60)}j ${minutes % 60}m` : `${minutes} menit`;
 }
 
+/** Admin timeline supplements the WIB clock with its recorded calendar date. */
+export function formatAdminReportDateTimeWib(raw?: string | null): string {
+  const label = formatReportDateTimeWib(raw);
+  return label === '—' ? 'Belum tercatat' : label;
+}
+
+/** Admin-only long-duration presentation; no change to recorded seconds or other consumers. */
+export function formatAdminRecordedDuration(seconds: number | null | undefined, compact = false): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return 'Belum tercatat';
+  if (seconds === 0) return '0 menit';
+  // Keep sub-minute evidence distinguishable from a genuinely zero duration.
+  if (seconds < 60) return seconds < 1 ? 'Kurang dari 1 detik' : `${Math.floor(seconds)} detik`;
+  const minutes = Math.round(seconds / 60);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const remainder = minutes % 60;
+  return [
+    days ? `${days} hari` : '',
+    hours ? compact ? `${hours}j` : `${hours} jam` : '',
+    remainder ? compact ? `${remainder}m` : `${remainder} menit` : '',
+  ].filter(Boolean).join(' ');
+}
+
 /** False can mean a provisional pin, so only explicitly known canonical pins justify 'outside radius'. */
 export function attendanceValidationLabel(valid: boolean | null | undefined, reference: 'unknown' | 'provisional' | 'canonical' = 'unknown'): string {
   if (reference === 'provisional') return 'Pin sementara · perlu tinjauan';

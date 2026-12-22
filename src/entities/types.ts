@@ -569,7 +569,8 @@ export interface KPIStats {
   workingJobs: number;
   flaggedJobs: number;
   highRiskCount: number;
-  avgDurationMinutes: number;
+  /** null: no actual check-out with a valid recorded duration in the window. */
+  avgDurationMinutes: number | null;
   avgRiskScore: number;
   windowDays?: number;
   periodStart?: string;

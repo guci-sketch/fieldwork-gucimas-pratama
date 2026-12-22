@@ -2,7 +2,7 @@ import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { useGpsRequest } from '@/shared/hooks/useGpsRequest';
 import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
 import { useState, useEffect, useMemo, useRef } from "react";
-import { customerWorkStatus, customerQuotationStatusLabel, parseScheduleCoordinates } from './customerWorkStatus';
+import { customerWorkStatus, customerQuotationStatusLabel, parseScheduleCoordinates, mergeCustomerServices, countCompletedCustomerVisits, type CustomerVisitEvidence } from './customerWorkStatus';
 import { parseControlDate, todayInJakarta } from './controlDate';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { Pagination } from '@/shared/ui/Pagination';
@@ -42,8 +42,7 @@ interface WarrantyInfo {
     quotationId: string; noSurat: string; garansiTahun: number; garansiBulan: number; jenisGaransi?: string;
     dealAt: Date; expiredAt: Date; isActive: boolean; daysRemaining: number;
 }
-interface ServiceRecord {
-    source: "quotation" | "project";
+interface ServiceRecord extends CustomerVisitEvidence {
     noSurat: string; kategori: "AR" | "PCO"; jenisLayanan: string;
     tanggal: Date; status: string; marketingNama: string;
     garansiTahun?: number; jenisGaransi?: string;
@@ -962,7 +961,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                         </p>
                         <div className="space-y-2">
                             {customer.services.sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime()).map(s => (
-                                <div key={s.noSurat} className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                                <div key={s.reportId ? `report:${s.reportId}` : s.noSurat} className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                                     <div className="flex items-center gap-2 flex-wrap mb-1">
                                         <code className={`text-xs font-bold font-mono px-1.5 py-0.5 rounded ${s.kategori === "AR" ? "bg-purple-100 text-purple-700" : "bg-cyan-100 text-cyan-700"}`}>
                                             {s.noSurat}
@@ -2009,7 +2008,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 }).catch(() => [] as Quotation[]),
                 supabase
                     .from("projects")
-                    .select("id, client_name, project_name, address, latitude, longitude, service_type, warranty_months, work_date, created_at, work_reports(id, status, check_in_at)")
+                    .select("id, client_name, project_name, address, latitude, longitude, service_type, warranty_months, work_date, created_at, work_reports(id, status, check_in_at, check_out_at)")
                     .eq("company_id", user.companyId)
                     .order("created_at", { ascending: false })
                     .limit(300),
@@ -2167,7 +2166,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             const svcLabel = isTermite ? "Anti Rayap" : "Pest Control";
             const reportRows = Array.isArray(p.work_reports) ? p.work_reports : p.work_reports ? [p.work_reports] : [];
             const matchingReports = reportRows.map((r: any) => ({
-                id: r.id, status: r.status, checkInAt: r.check_in_at,
+                id: r.id, status: r.status, checkInAt: r.check_in_at, checkOutAt: r.check_out_at,
                 serviceType: p.service_type,
                 executorName: "Tim Teknisi Lapangan", customerPhone: "", customerName: undefined,
             }));
@@ -2195,29 +2194,34 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 };
             }
 
+            const serviceEntries: ServiceRecord[] = matchingReports.length > 0
+                ? matchingReports.map((rep, idx) => ({
+                    source: "project", noSurat: `LKP-${String(rep.id || p.id).slice(0, 6).toUpperCase()}-${idx + 1}`,
+                    reportId: typeof rep.id === "string" && rep.id.trim() ? rep.id : undefined,
+                    reportStatus: rep.status, checkOutAt: typeof rep.checkOutAt === "string" ? rep.checkOutAt : null,
+                    kategori: rep.serviceType === "TERMITE_CONTROL" ? "AR" : "PCO",
+                    jenisLayanan: rep.serviceType === "TERMITE_CONTROL" ? "Anti Rayap" : "Pest Control",
+                    tanggal: rep.checkInAt ? new Date(rep.checkInAt) : visitDate,
+                    status: customerWorkStatus(rep.status),
+                    marketingNama: rep.executorName || executorLabel,
+                    garansiTahun: warrantyYears > 0 ? warrantyYears : undefined,
+                    jenisGaransi: isTermite ? "Anti Rayap" : undefined,
+                }))
+                : [{
+                    source: "project", noSurat: `LKP-${String(p.id).slice(0, 6).toUpperCase()}`,
+                    kategori: isTermite ? "AR" : "PCO",
+                    jenisLayanan: svcLabel,
+                    tanggal: visitDate,
+                    status: "unknown",
+                    marketingNama: executorLabel,
+                    garansiTahun: warrantyYears > 0 ? warrantyYears : undefined,
+                    jenisGaransi: isTermite ? "Anti Rayap" : undefined,
+                }];
+
+            const uniqueServiceEntries = mergeCustomerServices([], serviceEntries);
+
             if (!map.has(key)) {
                 const addr = String(p.address || "").trim();
-                const serviceEntries: ServiceRecord[] = matchingReports.length > 0
-                    ? matchingReports.map((rep, idx) => ({
-                        source: "project", noSurat: `LKP-${String(rep.id || p.id).slice(0, 6).toUpperCase()}-${idx + 1}`,
-                        kategori: rep.serviceType === "TERMITE_CONTROL" ? "AR" : "PCO",
-                        jenisLayanan: rep.serviceType === "TERMITE_CONTROL" ? "Anti Rayap" : "Pest Control",
-                        tanggal: rep.checkInAt ? new Date(rep.checkInAt) : visitDate,
-                        status: customerWorkStatus(rep.status),
-                        marketingNama: rep.executorName || executorLabel,
-                        garansiTahun: warrantyYears > 0 ? warrantyYears : undefined,
-                        jenisGaransi: isTermite ? "Anti Rayap" : undefined,
-                    }))
-                    : [{
-                        source: "project", noSurat: `LKP-${String(p.id).slice(0, 6).toUpperCase()}`,
-                        kategori: isTermite ? "AR" : "PCO",
-                        jenisLayanan: svcLabel,
-                        tanggal: visitDate,
-                        status: "unknown",
-                        marketingNama: executorLabel,
-                        garansiTahun: warrantyYears > 0 ? warrantyYears : undefined,
-                        jenisGaransi: isTermite ? "Anti Rayap" : undefined,
-                    }];
 
                 map.set(key, {
                     id: key,
@@ -2229,10 +2233,10 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                     wilayah: extractWilayah(addr),
                     latitude: typeof p.latitude === "number" && p.latitude !== 0 ? p.latitude : undefined,
                     longitude: typeof p.longitude === "number" && p.longitude !== 0 ? p.longitude : undefined,
-                    services: serviceEntries,
-                    totalQuotations: serviceEntries.length,
-                    totalDeal: serviceEntries.filter(s => s.status === "deal").length,
-                    lastServiceDate: serviceEntries[0]?.tanggal ?? visitDate,
+                    services: uniqueServiceEntries,
+                    totalQuotations: uniqueServiceEntries.length,
+                    totalDeal: countCompletedCustomerVisits(uniqueServiceEntries),
+                    lastServiceDate: uniqueServiceEntries[0]?.tanggal ?? visitDate,
                     jasaDigunakan: [svcLabel],
                     warranties: warrantyObj ? [warrantyObj] : [],
                     activeWarranty: warrantyObj && warrantyObj.isActive ? warrantyObj : null,
@@ -2246,16 +2250,8 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 if (!existing.up && picName) existing.up = picName;
                 if (!existing.wa && customerPhone) existing.wa = customerPhone;
                 if (!existing.jasaDigunakan.includes(svcLabel)) existing.jasaDigunakan.push(svcLabel);
-                existing.services.push({
-                    source: "project", noSurat: `LKP-${String(p.id).slice(0, 6).toUpperCase()}`,
-                    kategori: isTermite ? "AR" : "PCO",
-                    jenisLayanan: svcLabel,
-                    tanggal: visitDate,
-                    status: customerWorkStatus(matchingReports[0]?.status),
-                    marketingNama: executorLabel,
-                    garansiTahun: warrantyYears > 0 ? warrantyYears : undefined,
-                });
-                existing.totalDeal = existing.services.filter(s => s.noSurat.startsWith("LKP-") && s.status === "deal").length;
+                existing.services = mergeCustomerServices(existing.services, uniqueServiceEntries);
+                existing.totalDeal = countCompletedCustomerVisits(existing.services);
                 existing.totalQuotations = existing.services.length;
                 if (warrantyObj && existing.warranties.length === 0) {
                     existing.warranties.push(warrantyObj);

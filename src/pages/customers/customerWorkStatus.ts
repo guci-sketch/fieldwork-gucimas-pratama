@@ -1,3 +1,35 @@
+import type { WorkReport } from '@/entities/types';
+import { hasActualCheckout } from '@/shared/utils/pdfReportHelpers';
+
+export interface CustomerVisitEvidence {
+  source: 'quotation' | 'project';
+  reportId?: string;
+  reportStatus?: WorkReport['status'] | null;
+  checkOutAt?: string | null;
+}
+
+/** Merge read-only visit rows by report identity, not label, project, or quotation. */
+export function mergeCustomerServices<T extends CustomerVisitEvidence>(
+  current: readonly T[],
+  incoming: readonly T[],
+): T[] {
+  const seenReportIds = new Set<string>();
+  return [...current, ...incoming].filter(service => {
+    if (service.source !== 'project' || !service.reportId) return true;
+    if (seenReportIds.has(service.reportId)) return false;
+    seenReportIds.add(service.reportId);
+    return true;
+  });
+}
+
+/** A completed visit is independent of its status badge and any quotation deal. */
+export function countCompletedCustomerVisits(services: readonly CustomerVisitEvidence[]): number {
+  return mergeCustomerServices([], services).filter(service =>
+    service.source === 'project' && Boolean(service.reportId) && service.reportStatus != null &&
+    hasActualCheckout({ status: service.reportStatus, checkOutAt: service.checkOutAt ?? null })
+  ).length;
+}
+
 /** A project is not a completed visit merely because a schedule exists. */
 export function customerWorkStatus(status?: string | null): 'deal' | 'pending' | 'working' | 'flagged' | 'unknown' {
   switch (status) {

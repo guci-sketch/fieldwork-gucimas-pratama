@@ -164,3 +164,35 @@ test('RUN-AD actual checkout excludes field issue without evidence and zoneless 
   assert.equal(hasActualCheckout({ status: 'COMPLETED', checkOutAt: '2026-12-22T04:00:00' }), false);
   assert.equal(hasActualCheckout({ status: 'COMPLETED', checkOutAt: '2026-02-31T04:00:00Z' }), false);
 });
+
+test('AE-R02 six photo stages retain attendance precedence, stable process ordinals and gallery provenance', () => {
+  const base: DocumentationPhoto = {
+    id: 'base', photoType: 'PROGRESS', latitude: null, longitude: null, accuracy: null,
+    distanceToProject: null, isWithinRadius: null, capturedAt: '', metadata: {}, url: '',
+  };
+  const photos: DocumentationPhoto[] = [
+    { ...base, id: 'out', photoType: 'CHECK_OUT', photoTag: 'AFTER', capturedAt: '2026-12-22T05:00:00Z' },
+    { ...base, id: 'before', photoTag: 'BEFORE', capturedAt: '2026-12-22T00:55:00Z' },
+    { ...base, id: 'in', photoType: 'CHECK_IN', photoTag: 'BEFORE', capturedAt: '2026-12-22T00:50:00Z' },
+    { ...base, id: 'second', capturedAt: '2026-12-22T01:00:00Z' },
+    { ...base, id: 'first', metadata: { source: 'GALLERY' }, capturedAt: '2026-12-22T01:00:00Z' },
+    { ...base, id: 'after', photoTag: 'AFTER', capturedAt: '2026-12-22T04:30:00Z' },
+  ];
+  const entries = reportPhotoEntries(photos);
+  assert.deepEqual(entries.map(e => [e.photo.id, e.label, e.isGallery]), [
+    ['in', 'Kehadiran (Check-In)', false],
+    ['before', 'Kondisi Awal (Before)', false],
+    ['second', 'Proses Pekerjaan 1', false],
+    ['first', 'Proses Pekerjaan 2', true],
+    ['after', 'Hasil Akhir (After)', false],
+    ['out', 'Penyelesaian (Check-Out)', false],
+  ]);
+  assert.equal(reportPhotoEntries(photos)[3].label, entries[3].label);
+  for (const entry of entries) assert.ok(buildPdfPhotoCaption(entry.photo, entry.index, entry.processOrdinal).includes(entry.label));
+  assert.match(buildPdfPhotoCaption(entries[3].photo, 3, 2), /Galeri, waktu unggah/);
+  assert.equal(reportPhotoLocationLabel(entries[3].photo), 'Lokasi unggah belum terverifikasi');
+  assert.equal(reportPhotoLocationLabel(entries[1].photo), 'Lokasi belum terverifikasi');
+  const invalid = reportPhotoEntries([{ ...base, id: 'z', capturedAt: 'bad' }, { ...base, id: 'a', capturedAt: '' }]);
+  assert.deepEqual(invalid.map(e => [e.photo.id, e.label]), [['z', 'Proses Pekerjaan 1'], ['a', 'Proses Pekerjaan 2']]);
+  assert.doesNotMatch(buildPdfPhotoCaption(invalid[0].photo, 0, 1), /WIB/);
+});

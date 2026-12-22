@@ -296,7 +296,7 @@ adminRouter.get(
           count(*) filter (where wr.status = 'FLAGGED') as flagged,
           count(*) filter (where wr.risk_level in ('HIGH_RISK','CRITICAL')) as high_risk,
           count(*) filter (where wr.status = 'FLAGGED' or wr.risk_level in ('HIGH_RISK','CRITICAL')) as priority_unique,
-          avg(wr.duration_seconds) filter (where wr.duration_seconds is not null and wr.duration_seconds > 0) as avg_duration,
+          avg(wr.duration_seconds) filter (where wr.status in ('COMPLETED','REVIEWED','FLAGGED') and wr.check_out_at is not null and isfinite(wr.check_out_at) and wr.duration_seconds >= 0) as avg_duration,
           avg(wr.risk_score) as avg_risk,
           (select start_date::text from bounds) as period_start,
           (select end_date::text from bounds) as period_end
@@ -421,7 +421,7 @@ adminRouter.get(
       workingJobs: Number(s.working),
       flaggedJobs: Number(s.flagged),
       highRiskCount: Number(s.high_risk),
-      avgDurationMinutes: s.avg_duration ? Math.round(Number(s.avg_duration) / 60) : 0,
+      avgDurationMinutes: s.avg_duration != null ? Math.round(Number(s.avg_duration) / 60) : null,
       avgRiskScore: s.avg_risk ? Math.round(Number(s.avg_risk)) : 0,
       windowDays,
       periodStart: s.period_start,

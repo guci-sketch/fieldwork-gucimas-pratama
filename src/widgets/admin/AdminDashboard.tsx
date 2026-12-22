@@ -1,5 +1,5 @@
-import { hasActualCheckout } from '@/shared/utils/pdfReportHelpers';
-import { formatReportDateWib, formatReportClockWib, formatReportDateTimeWib, formatRecordedDuration, formatRecordedMeters, attendanceValidationLabel } from '@/shared/utils/reportPresentation';
+import { hasActualCheckout, reportPhotoEntries } from '@/shared/utils/pdfReportHelpers';
+import { formatReportDateWib, formatReportClockWib, formatReportDateTimeWib, formatAdminReportDateTimeWib, formatAdminRecordedDuration, formatRecordedMeters, attendanceValidationLabel } from '@/shared/utils/reportPresentation';
 import { publicAppOrigin } from '@/shared/lib/publicAppOrigin';
 import { motion, AnimatePresence } from 'framer-motion';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -15,7 +15,6 @@ import {
   Project,
   ExecutorStats,
   RiskConfig,
-  DocumentationPhoto,
   ReportFilters,
   DEFAULT_FILTERS,
   KPIStats,
@@ -124,6 +123,7 @@ import { ClaimEventsPanel } from '@/widgets/admin/ClaimEventsPanel';
 import { fetchDashboardReportData, type DashboardReportData } from './dashboardReportData';
 import { AdminTaskAssignment } from '@/widgets/admin/AdminTaskAssignment';
 import { AdminReportSignatures } from './AdminReportSignatures';
+import { AdminPicFeedback } from './AdminPicFeedback';
 import { isDirectorUser } from '@/shared/lib/roles';
 import { useAuthStore } from '@/app/store/authStore';
 import { supabase } from '@/shared/lib/supabase';
@@ -178,7 +178,7 @@ const EMPTY_KPI: KPIStats = {
   workingJobs: 0,
   flaggedJobs: 0,
   highRiskCount: 0,
-  avgDurationMinutes: 0,
+  avgDurationMinutes: null,
   avgRiskScore: 0,
 };
 
@@ -350,7 +350,9 @@ export const AdminDashboard: React.FC = () => {
   const [detailError, setDetailError] = useState<string | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [viewingPhoto, setViewingPhoto] = useState<DocumentationPhoto | null>(null);
+  const reportPhotoDisplayEntries = useMemo(() => reportPhotoEntries(selectedReport?.photos ?? []), [selectedReport?.photos]);
+  const [viewingPhotoId, setViewingPhotoId] = useState<string | null>(null);
+  const viewingPhoto = reportPhotoDisplayEntries.find(entry => entry.photo.id === viewingPhotoId);
   const [adminReviewNotes, setAdminReviewNotes] = useState('');
   const [isReviewing, setIsReviewing] = useState(false);
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
@@ -388,7 +390,7 @@ export const AdminDashboard: React.FC = () => {
     setDetailResult(null);
     setDetailError(null);
     setDetailLoading(Boolean(ticket));
-    setViewingPhoto(null);
+    setViewingPhotoId(null);
     setAdminReviewNotes('');
     returnReviewFocusRef.current = false;
     setIsReviewing(false);
@@ -1494,14 +1496,14 @@ export const AdminDashboard: React.FC = () => {
 
                     <div className="kpi-card ready col-span-2 sm:col-span-1 cursor-default">
                       <div>
-                        <span>Rata-Rata Durasi</span>
+                        <span>Rata-Rata Durasi Selesai</span>
                         <Clock size={13} className="text-[#356c91] dark:text-sky-300 shrink-0" />
                       </div>
                       <strong className="font-mono tabular-nums tracking-tight">
-                        {kpi.avgDurationMinutes}m
+                        {formatAdminRecordedDuration(kpi.avgDurationMinutes == null ? null : kpi.avgDurationMinutes * 60, true)}
                       </strong>
                       <small>
-                        Skor Risiko Rata-rata: {kpi.avgRiskScore}
+                        Checkout tercatat · 30 hari · Skor Risiko Rata-rata: {kpi.avgRiskScore}
                       </small>
                     </div>
                   </div>
@@ -2018,7 +2020,7 @@ export const AdminDashboard: React.FC = () => {
                                     )}
                                   </td>
                                   <td className="px-4 py-3 font-mono tabular-nums whitespace-nowrap">
-                                    {formatRecordedDuration(report.durationSeconds, true)}
+                                    {formatAdminRecordedDuration(report.durationSeconds, true)}
                                   </td>
                                   <td className="px-4 py-3 whitespace-nowrap">
                                     <span
@@ -2125,7 +2127,7 @@ export const AdminDashboard: React.FC = () => {
                                 </span>
                               </div>
                               <div className="col-span-2 pt-1 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
-                                <span className="text-[var(--text-muted)] font-sans">Durasi: {formatRecordedDuration(report.durationSeconds)}</span>
+                                <span className="text-[var(--text-muted)] font-sans">Durasi: {formatAdminRecordedDuration(report.durationSeconds)}</span>
                                 {report.checkInValid === false && (
                                   <span className="text-[var(--status-flagged-text)] font-bold font-sans">
                                     Perlu tinjauan GPS
@@ -3491,7 +3493,7 @@ export const AdminDashboard: React.FC = () => {
                     <div>
                       <span className="text-[var(--text-muted)] block text-[11px]">TOTAL DURASI</span>
                       <span className="font-bold text-[var(--text-primary)]">
-                        {formatRecordedDuration(selectedReport.durationSeconds)}
+                        {formatAdminRecordedDuration(selectedReport.durationSeconds)}
                       </span>
                     </div>
                     {selectedReport.targetFocus?.length > 0 ? (
@@ -3593,21 +3595,20 @@ export const AdminDashboard: React.FC = () => {
                             }`}
                           />
                           <span className="font-bold text-[var(--text-primary)] font-mono">
-                            {formatReportClockWib(selectedReport.checkInAt, true)} — CHECK-IN
+                            {formatAdminReportDateTimeWib(selectedReport.checkInAt)} — CHECK-IN
                           </span>
                           <p className="text-[var(--text-secondary)] mt-0.5">
                             {attendanceValidationLabel(selectedReport.checkInValid, hasProvisionalReportAnchor(selectedReport) ? 'provisional' : isReportAnchorUnverified(selectedReport) ? 'unknown' : 'canonical')} · Jarak: {formatRecordedMeters(selectedReport.checkInDistance)}, Akurasi: {formatRecordedMeters(selectedReport.checkInAccuracy)}
                           </p>
                         </div>
                       )}
-                      {selectedReport.photos
-                        .filter(p => p.photoType === 'PROGRESS')
-                        .map((photo, idx) => (
+                      {reportPhotoDisplayEntries
+                        .filter(({ photo }) => photo.photoType === 'PROGRESS')
+                        .map(({ photo, label, isGallery }) => (
                           <div key={photo.id} className="relative">
                             <div className="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full bg-amber-500 border-2 border-[var(--bg-card)]" />
                             <span className="font-bold text-[var(--text-primary)] font-mono">
-                              {formatReportClockWib(photo.capturedAt, true)} — DOKUMENTASI PROGRES #
-                              {idx + 1}
+                              {formatAdminReportDateTimeWib(photo.capturedAt)} — {label}{isGallery ? ' · Galeri, waktu unggah' : ''}
                             </span>
                           </div>
                         ))}
@@ -3619,10 +3620,10 @@ export const AdminDashboard: React.FC = () => {
                             }`}
                           />
                           <span className="font-bold text-[var(--text-primary)] font-mono">
-                            {formatReportClockWib(selectedReport.checkOutAt, true)} — CHECK-OUT
+                            {formatAdminReportDateTimeWib(selectedReport.checkOutAt)} — CHECK-OUT
                           </span>
                           <p className="text-[var(--text-secondary)] mt-0.5">
-                            Total durasi: {formatRecordedDuration(selectedReport.durationSeconds)}.
+                            Total durasi: {formatAdminRecordedDuration(selectedReport.durationSeconds)}.
                           </p>
                         </div>
                       )}
@@ -3774,11 +3775,9 @@ export const AdminDashboard: React.FC = () => {
                             <span className="text-[var(--text-muted)] block text-[11px] font-bold">
                               PENILAIAN PELANGGAN
                             </span>
-                            <p className="font-medium text-[var(--text-primary)] text-sm mt-0.5 whitespace-pre-wrap clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] p-2.5 rounded-lg italic">
-                              {selectedReport.customerFeedback || (
-                                <span className="text-[var(--text-muted)] not-italic">Belum ada penilaian.</span>
-                              )}
-                            </p>
+                            <div className="font-medium text-[var(--text-primary)] text-sm mt-0.5 clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] p-2.5 rounded-lg">
+                              <AdminPicFeedback feedback={selectedReport.customerFeedback} />
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -3811,29 +3810,25 @@ export const AdminDashboard: React.FC = () => {
                       <p className="text-xs text-[var(--text-muted)]">Belum ada foto dokumentasi.</p>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        {selectedReport.photos.map(photo => (
+                        {reportPhotoDisplayEntries.map(({ photo, label, isGallery }) => (
                           <button
                             key={photo.id}
                             type="button"
-                            onClick={() => setViewingPhoto(photo)}
+                            onClick={() => setViewingPhotoId(photo.id)}
                             className="group relative rounded-xl overflow-hidden border border-[var(--border-subtle)] cursor-pointer hover:border-[var(--accent)] transition-all aspect-video bg-black text-left"
                           >
                             <AuthedImage
                               path={photo.url}
-                              alt="Bukti foto pekerjaan"
+                              alt={label}
                               purged={!!photo.purgedAt}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                             />
                             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-2 text-white pointer-events-none">
                               <span className="text-xs font-bold block uppercase tracking-wide">
-                                {photo.photoTag
-                                  ? photo.photoTag === 'BEFORE'
-                                    ? 'Kondisi Awal'
-                                    : 'Hasil Perlakuan'
-                                  : photo.photoType.replace('_', ' ')}
+                                {label}
                               </span>
                               <span className="text-[11px] text-slate-300 font-mono block">
-                                {formatReportClockWib(photo.capturedAt, true)}
+                                {isGallery ? 'Unggah galeri · ' : ''}{formatAdminReportDateTimeWib(photo.capturedAt)}
                               </span>
                             </div>
                           </button>
@@ -4124,8 +4119,9 @@ export const AdminDashboard: React.FC = () => {
         {viewingPhoto && (
           <PhotoViewerModal
             key="admin-photo-viewer"
-            photo={viewingPhoto}
-            onClose={() => setViewingPhoto(null)}
+            photo={viewingPhoto.photo}
+            stageLabel={viewingPhoto.label}
+            onClose={() => setViewingPhotoId(null)}
           />
         )}
       </AnimatePresence>

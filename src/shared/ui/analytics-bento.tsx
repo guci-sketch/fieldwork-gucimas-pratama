@@ -949,7 +949,7 @@ export interface OperationalKpiCardProps {
   periodRangeText?: string;
   totalJobs: number;
   companionMetrics: BentoMetricItem[];
-  avgDurationMinutes: number;
+  avgDurationMinutes: number | null;
   avgRiskScore: number;
   className?: string;
 }
@@ -1059,7 +1059,7 @@ export const OperationalKpiCard: React.FC<OperationalKpiCardProps> = ({
       <span>
         Rata-rata durasi kerja:{' '}
         <strong className="font-mono tabular-nums text-[var(--text-primary)]">
-          {avgDurationMinutes > 0 ? `${formatNumberId(avgDurationMinutes)} menit` : '—'}
+          {avgDurationMinutes != null && Number.isFinite(avgDurationMinutes) && avgDurationMinutes >= 0 ? `${formatNumberId(avgDurationMinutes)} menit` : 'Belum tercatat'}
         </strong>
       </span>
       <span>

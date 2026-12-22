@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (22 Desember 2026, RUN-AD v63):** kandidat lokal RUN-AD-20261222; 17/19 kelompok defect mempunyai perbaikan source lokal; AD-02 dan AD-04 P1 mitigasi saja, OPEN (clone dan transaksi atomik). Regresi final Asia/Jakarta dan UTC masing-masing 588 total / 581 PASS / 7 SKIP / 0 FAIL; typecheck dan build PASS. Staging AC marker pernah terverifikasi; staging AD belum dideploy/diuji. Tidak ada mutasi DB atau source ERP/DIPMS. **READY FOR STAGING UAT; GO LIVE HOLD / NO-GO data riil.**
+**Status keseluruhan (22 Desember 2026, RUN-AE v65):** RUN-AE-20261222 kandidat final stabilisasi source; AE-R01–05 (AD-S01–05) FIXED LOCAL, R05 defect terbukti via synthetic reproduction (angka staging 4593 belum direkonsiliasi). Regresi 604 total / 597 PASS / 7 SKIP / 0 FAIL masing-masing Asia/Jakarta dan UTC, lint & build PASS. 45/45 SQL baseline byte-identik. Staging RUN-AD terverifikasi sebelumnya, RUN-AE staging/HP belum; AD-02/04 P1 OPEN, clone/runtime/restore belum. **READY FOR STAGING UAT; GO LIVE HOLD / NO-GO data riil.**
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -1044,3 +1044,52 @@ Baseline audit v62, marker kandidat RUN-AD-20261222. Status x hanya menandakan p
 - [ ] AD-U09 — Go Live owner signoff, P1 closure, production readiness; HOLD.
 
 Report: FIELDWORK_RUN_AD_IMPLEMENTATION_QA_20261222.md. No deployment or live blackbox RUN-AD in this turn. ERP and DIPMS excluded, no database changes.
+
+
+### RUN-AD — Staging blackbox & export verification (22 Desember 2026, v64)
+
+- [x] AD-ST01 / AD-DEP subset — HTML release dan API health sama RUN-AD-20261222, ok:true; commit e64f1fc361ce23c1d4d4b5b03b67abfd3f6d4445. DB identity/full source verification belum.
+- [x] AD-ST02/04 — gate lokasi Teknisi negative dan login Admin tanpa GPS PASS.
+- [ ] AD-ST03 — GPS recovery cloud BLOCKED; real phone required.
+- [x] AD-ST05–06 — Admin 12 siap/0 bekerja/2 selesai/1 review; drill-down selesai 2, reset 14, pencarian fixture 1. PASS sampel.
+- [ ] AD-ST07 — priority dan notifikasi historis terlihat; variasi prioritas dan delivery event baru belum.
+- [x] AD-ST08–09 — kontrol assignment completed disabled, kedua signature Admin tampil naturalWidth positif.
+- [ ] AD-ST10–11 — 6 foto termuat dan viewer focus kembali, Admin dapat membaca penilaian; residual label/marker, negative access belum.
+- [x] AD-ST12 — fixture unassigned, belum tercatat, pin belum terverifikasi dan label draf internal PASS.
+- [x] AD-ST13–17 — PDF final 2 halaman/dua signature dan 6 foto, PDF draf 1 halaman, ZIP CRC 6 WEBP+manifest, CSV/XLSX 1 row hasil filter; marker privat tidak ditemukan di export sampel. File aktual dibaca, tidak dikirim ke pelanggan.
+- [ ] AD-ST18 / AD-S01 — P2 FAIL completion kartu pelanggan tidak mengikuti actual checkout; mapper dan agregasi multi-report perlu fix.
+- [x] AD-ST19–20 — tim/akun dua role form, peta dan pengaturan read-only smoke PASS (write paths NOT RUN).
+- [ ] AD-ST21 — angka dashboard awal/akhir sama; bukti no-write DB belum tersedia.
+- [ ] AD-S02 — P2 residual photoType/tag/ordinal di thumbnail/viewer Admin.
+- [ ] AD-S03 — P3 raw marker feedback di Admin; format presentasi, bukan kebocoran Teknisi terbukti.
+- [ ] AD-S04 — P3 tanggal timeline lintas hari dan format durasi.
+- [ ] AD-S05 — investigasi KPI rata-rata durasi 4593m vs 2 selesai; rekonsiliasi data valid/rentang, bukan FAIL numerik terkonfirmasi.
+- [ ] AD-ST24 — WA draft recipient no-send NOT RUN.
+- [ ] AD-ST25 / AD-U03–05 — fresh main flow Teknisi/PCO/AR, GPS fisik, claim/notify, draft, gallery, signature, PIC privacy, checkout, review persistence NOT RUN/BLOCKED.
+- [ ] AD-ST26 / AD-U07 — negative RLS/role/tenant/API/Storage/legacy invite NOT RUN; clone-only.
+- [ ] AD-ST27 / AD-U08–09 — AD02/04 P1 atomicity, clone restore, SQL AB/AD verify, ERP compatibility, credential rotation dan sign-off pending.
+
+Report: FIELDWORK_RUN_AD_STAGING_BLACKBOX_QA_20261222.md. Tidak ada aksi mutasi atau SQL, tidak ada perubahan ERP/DIPMS. Admin smoke/export lulus sampel; tidak menyatakan semua main flow lulus. GO LIVE HOLD.
+
+
+### RUN-AE — Final Stabilization, implementation & regression (22 Desember 2026, v65)
+Baseline: RUN-AD ZIP hash 13761d122c874153e946e9867cb363cd0c224dfc1c9718695d29f467222081b9, checklist v64, scope freeze PRD AE. Tidak ada perubahan scope fitur atau shared DB.
+
+- [x] AE-R01 / AD-S01: actual checkout count dan dedup multi-report, badge/warranty/quotation tetap; focused 6/6 each TZ. FIXED LOCAL; T01–02 PASS, T03 live pending.
+- [x] AE-R02 / AD-S02: classifier foto existing, thumbnail/viewer label + ordinal, gallery upload provenance. FIXED LOCAL; T04–05 local PASS, live pending.
+- [x] AE-R03 / AD-S03: Admin-only private review display, parsed 1–5, legacy/malformed safe text, no marker. 5 tests SSR/presentation/wiring. FIXED LOCAL; T06 local PASS, T07 role runtime pending.
+- [x] AE-R04 / AD-S04: timeline date/time WIB dan Admin-only duration days/hours/minutes, zero/missing. FIXED LOCAL; T08 local PASS. R02/R04 focused 23/23 each TZ.
+- [x] AE-R05 / AD-S05: 3 synthetic repro FAIL → PASS, actual checkout duration mean, 0 valid, null/invalid excluded, no-sample null, same 30-day window; equivalent alternate summary read query parity. 16/16 focused each TZ; T09 PASS. Staging numeric reconciliation T10 pending.
+- [x] AE-REG / T24: baseline 588/581/7/0; integrated 604/597/7/0 each Asia/Jakarta & UTC, lint/typecheck and build exit 0; no new SKIP. Independent 43/43 focused each TZ (overlap, not additive).
+- [x] AE-SCOPE: 19 existing code/test/release marker files modified + 2 new PIC component/test, 45/45 SQL identical, dependencies/lockfile and ERP/DIPMS unchanged. No action on actual DB/deployment.
+- [x] AE-PACKAGE: final source candidate, release manifest, report and checklist; staging only. No new SQL for AE-R01–05.
+- [ ] AE-R06 / AD-02: P1 OPEN mitigation preserved, T11–12 BLOCKED clone revision/race runtime.
+- [ ] AE-R07 / AD-04: P1 OPEN mitigation preserved, T13–14 BLOCKED clone suspend/assignment/claim atomicity.
+- [ ] AE-DEP / T15: deploy RUN-AE source to thesis staging; verify release marker, health, commit, DB target; no shared SQL.
+- [ ] AE-U01 / T03–06/08/10: live customer count/filter, photo parity/viewer, Admin structured rating, multiday timeline, duration population.
+- [ ] AE-U02 / T16–20: fresh dummy tasks only, physical Android GPS/recovery, claim/event, both PCO/AR monitoring/treatment, progress gallery, required PIC, signatures, private evaluation, final checkout, reload and Admin review.
+- [ ] AE-U03 / T21: actual PDF final/draft, ZIP, CSV/XLSX and WA draft recipient no-send; privacy/export proof.
+- [ ] AE-U04 / T07/T22–23: negative role/RLS/runtime, storage/account/legacy ACL, clone backup/restore, 14 concurrency scenarios and owner signoff. Prior AD clone read-only files preserved; no APPLY on shared DB.
+- [ ] AE-GOLIVE: all runtime gates closed; HOLD. No claim of production readiness or all main flow passing.
+
+Report: FIELDWORK_RUN_AE_FINAL_QA_20261222.md. Scope frozen; source candidate eligible for staging UAT. Shared database, ERP, DIPMS unchanged.

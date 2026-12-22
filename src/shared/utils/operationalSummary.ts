@@ -184,7 +184,8 @@ export function aggregateOperationalSummaryFromRows(
 
     statusCounts[status] = (statusCounts[status] ?? 0) + 1;
 
-    if (hasActualCheckout({status, checkOutAt: row.check_out_at ?? null})) {
+    const actualCheckout = hasActualCheckout({status, checkOutAt: row.check_out_at ?? null});
+    if (actualCheckout) {
       completedJobs++;
     }
     if (status === 'WORKING') {
@@ -197,7 +198,11 @@ export function aggregateOperationalSummaryFromRows(
       highRiskCount++;
     }
 
-    if (durationSec != null && durationSec > 0) {
+    // Average only recorded durations of actual completed visits. Blank/invalid values
+    // are not zero; genuine zero is an eligible sample.
+    const recordedDuration = typeof row.duration_seconds === 'number' ||
+      (typeof row.duration_seconds === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(row.duration_seconds.trim()));
+    if (actualCheckout && recordedDuration && durationSec != null && Number.isFinite(durationSec) && durationSec >= 0) {
       durationSumSeconds += durationSec;
       durationCount++;
     }
@@ -236,7 +241,7 @@ export function aggregateOperationalSummaryFromRows(
     }
   }
 
-  const avgDurationMinutes = durationCount > 0 ? Math.round(durationSumSeconds / durationCount / 60) : 0;
+  const avgDurationMinutes = durationCount > 0 ? Math.round(durationSumSeconds / durationCount / 60) : null;
   const avgRiskScore = totalJobs > 0 ? Math.round(riskScoreSum / totalJobs) : 0;
 
   const dailyTrend = dateKeys.map(k => trendMap.get(k)!);
@@ -376,8 +381,8 @@ function getPeriodDayWindow(period: JarivisPeriodKey): { days: number; label: st
   }
 }
 
-function formatMinutesLabel(minutes: number): string {
-  if (!Number.isFinite(minutes) || minutes <= 0) return '0s';
+function formatMinutesLabel(minutes: number | null): string {
+  if (minutes == null || !Number.isFinite(minutes) || minutes < 0) return 'Belum tercatat';
   if (minutes < 60) return `${Math.round(minutes)}m`;
   const h = Math.floor(minutes / 60);
   const m = Math.round(minutes % 60);
@@ -495,7 +500,7 @@ export function computeJarivisDashboardMetrics(params: {
   // Efficiency metrics
   const avgStartTime = computeAverageClockTime(dayReports.map(r => r.checkInAt));
   const avgEndTime = computeAverageClockTime(dayReports.map(r => r.checkOutAt));
-  const avgDuration = formatMinutesLabel(summary?.avgDurationMinutes ?? 0);
+  const avgDuration = formatMinutesLabel(summary?.avgDurationMinutes ?? null);
 
   // Attention rows ("PERLU PERHATIAN!")
   const outsideGpsCount = reports.filter(r => r.checkInValid === false).length;
