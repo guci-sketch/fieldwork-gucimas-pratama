@@ -23,7 +23,7 @@ export function formatShortWoTag(reportId: string): string {
  * Anti Rayap vs Pest Control reports.
  */
 export function buildReportPdfFilename(
-  report: Pick<WorkReport, 'id' | 'serviceType' | 'clientName' | 'projectName' | 'checkOutAt' | 'checkInAt' | 'createdAt'>
+  report: Pick<WorkReport, 'id' | 'serviceType' | 'clientName' | 'projectName' | 'checkOutAt' | 'checkInAt' | 'createdAt' | 'status'>
 ): string {
   const isTermite = resolveReportCategoryMode(report.serviceType) === 'AR';
   const prefix = isTermite ? 'Laporan_Anti_Rayap' : 'Laporan_Pest_Control';
@@ -33,7 +33,7 @@ export function buildReportPdfFilename(
   const actualDate = parseRecordedInstant(report.checkOutAt) ?? parseRecordedInstant(report.checkInAt);
   const dateSegment = actualDate ? formatWibCalendarDate(actualDate).split('-').reverse().join('-') : 'Tanggal_Belum_Tercatat';
 
-  return `${prefix}_${clientSegment}_${woTag}_${dateSegment}.pdf`;
+  return `${hasActualCheckout(report) ? '' : 'Draf_Internal_'}${prefix}_${clientSegment}_${woTag}_${dateSegment}.pdf`;
 }
 
 /** Attendance timestamps are recorded instants, not local/no-zone dates or document creation time. */
@@ -43,6 +43,11 @@ export function parseRecordedInstant(raw?: string | null): Date | null {
   if (!iso || !formatScheduledDate(iso[1])) return null;
   const date = new Date(raw);
   return Number.isFinite(date.getTime()) ? date : null;
+}
+
+/** Terminal workflow status alone does not establish actual completion. */
+export function hasActualCheckout(report: Pick<WorkReport, 'status' | 'checkOutAt'>): boolean {
+  return ['COMPLETED', 'FLAGGED', 'REVIEWED'].includes(report.status) && parseRecordedInstant(report.checkOutAt) !== null;
 }
 
 export function formatWibCalendarDate(date: Date): string {
@@ -86,39 +91,61 @@ export function buildPdfWorkTimes(report: Pick<WorkReport, 'checkInAt' | 'checkO
   };
 }
 
-/**
- * Formats a descriptive Indonesian caption for each photo slot in the PDF document.
- */
+type EvidencePhoto = Pick<DocumentationPhoto, 'photoType' | 'photoTag' | 'capturedAt'> & Partial<Pick<DocumentationPhoto, 'metadata'>>;
+
+export function isGalleryEvidence(photo: EvidencePhoto): boolean {
+  return photo.photoType === 'PROGRESS' && photo.metadata?.source === 'GALLERY';
+}
+
+/** Keep attendance, tagged BEFORE/AFTER and untagged process evidence distinct. */
+export function reportPhotoLabel(photo: EvidencePhoto, processOrdinal?: number): string {
+  if (photo.photoType === 'CHECK_IN') return 'Kehadiran (Check-In)';
+  if (photo.photoType === 'CHECK_OUT') return 'Penyelesaian (Check-Out)';
+  if (photo.photoTag === 'BEFORE') return 'Kondisi Awal (Before)';
+  if (photo.photoTag === 'AFTER') return 'Hasil Akhir (After)';
+  return processOrdinal ? `Proses Pekerjaan ${processOrdinal}` : 'Proses Pekerjaan';
+}
+
+/** Stable chronological order within attendance/progress groups; invalid instants never
+ * receive a fabricated timestamp. Number untagged process photos independently. */
+export function reportPhotoEntries<T extends EvidencePhoto>(photos: readonly T[]) {
+  const groups = { CHECK_IN: 0, PROGRESS: 1, CHECK_OUT: 2 } as const;
+  const sorted = photos.map((photo, index) => ({ photo, index, timestamp: parseRecordedInstant(photo.capturedAt)?.getTime() }))
+    .sort((a, b) =>
+      groups[a.photo.photoType] - groups[b.photo.photoType]
+      || (a.timestamp ?? Infinity) - (b.timestamp ?? Infinity)
+      || a.index - b.index);
+  let processCount = 0;
+  return sorted.map(({ photo }, index) => {
+    const processOrdinal = photo.photoType === 'PROGRESS' && !photo.photoTag ? ++processCount : undefined;
+    return { photo, index, processOrdinal, label: reportPhotoLabel(photo, processOrdinal), isGallery: isGalleryEvidence(photo) };
+  });
+}
+
+/** Gallery position/time describes the upload device only, not image capture. */
+export function reportPhotoLocationLabel(photo: DocumentationPhoto): string {
+  const basis = isGalleryEvidence(photo) ? 'Lokasi unggah' : 'Lokasi';
+  const marker = photo.metadata?.anchorProvisional;
+  const provisional = photo.metadata?.provisional;
+  if (marker === true || marker === 'true' || provisional === true || provisional === 'true') return `${basis} sementara`;
+  const { latitude: lat, longitude: lon } = photo;
+  if (typeof lat !== 'number' || typeof lon !== 'number' ||
+    !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 ||
+    (lat === 0 && lon === 0)) return `${basis} belum terverifikasi`;
+  if (photo.isWithinRadius === true) return `${basis} dalam radius`;
+  if (photo.isWithinRadius === false) return `${basis} di luar radius`;
+  return `${basis} belum terverifikasi`;
+}
+
 export function buildPdfPhotoCaption(
-  photo: Pick<DocumentationPhoto, 'photoType' | 'photoTag' | 'capturedAt'> & Partial<Pick<DocumentationPhoto, 'metadata'>>,
-  index: number
+  photo: EvidencePhoto, index: number, processOrdinal?: number,
 ): string {
-  let label = `Proses Pekerjaan ${index + 1}`;
-  if (photo.photoType === 'CHECK_IN') {
-    label = 'Kehadiran (Check-In)';
-  } else if (photo.photoType === 'CHECK_OUT') {
-    label = 'Penyelesaian (Check-Out)';
-  } else if (photo.photoTag === 'BEFORE') {
-    label = 'Kondisi Awal (Before)';
-  } else if (photo.photoTag === 'AFTER') {
-    label = 'Hasil Akhir (After)';
-  }
-
-  let timeSuffix = '';
-  if (photo.capturedAt) {
-    const d = new Date(photo.capturedAt);
-    if (!Number.isNaN(d.getTime())) {
-      const wib = new Date(d.getTime() + 7*3600000);
-      const hh = String(wib.getUTCHours()).padStart(2, '0');
-      const mm = String(wib.getUTCMinutes()).padStart(2, '0');
-      timeSuffix = ` (${hh}.${mm} WIB)`;
-    }
-  }
-
-  if (photo.photoType === 'PROGRESS' && photo.metadata?.source === 'GALLERY') {
-    return `Foto ${index + 1} - ${label} · Galeri, waktu unggah${timeSuffix}`;
-  }
-  return `Foto ${index + 1} - ${label}${timeSuffix}`;
+  const label = reportPhotoLabel(photo, processOrdinal);
+  const date = parseRecordedInstant(photo.capturedAt);
+  const timeSuffix = date ? ` (${new Intl.DateTimeFormat('id-ID', {
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: DOC_TIMEZONE,
+  }).format(date)} WIB)` : photo.capturedAt?.trim() ? ' (waktu tidak valid)' : '';
+  return `Foto ${index + 1} - ${label}${isGalleryEvidence(photo) ? ' · Galeri, waktu unggah' : ''}${timeSuffix}`;
 }
 
 /**

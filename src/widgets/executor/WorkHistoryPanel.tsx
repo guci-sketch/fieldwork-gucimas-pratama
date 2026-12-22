@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { WorkReport } from '@/entities/types';
+import { hasActualCheckout, terminalReportLabel } from './taskPerformance';
 import {
   COLLAPSE_PANEL_VARIANTS,
   MOTION_EASE,
@@ -142,7 +143,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
             Riwayat Pekerjaan
           </h1>
           <p className="text-[12px] text-[var(--tl-text-variant)] mt-0.5">
-            {summary.totalReports} laporan selesai · {summary.totalDays} tanggal tercatat
+            {summary.totalReports} laporan · {summary.totalDays} tanggal tercatat
           </p>
         </div>
         <span className="text-[11.5px] font-semibold text-[var(--tl-secondary)] pt-1 shrink-0">
@@ -531,7 +532,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                             const completedTime = formatRecordedTimeWib(rep.checkOutAt);
                             const hasGpsTag =
                                                             isValidCoordinate(rep.checkInLatitude, rep.checkInLongitude);
-                            const statusMeta = getHistoryStatusMeta(rep.status);
+                            const statusMeta = getHistoryStatusMeta(rep.status, rep.checkOutAt);
 
                             return (
                               <motion.article
@@ -631,12 +632,12 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                                     ) : (
                                       <CheckCircle2 size={12} className="shrink-0" />
                                     )}
-                                    <span className="truncate">{statusMeta.label}</span>
+                                    <span>{terminalReportLabel(rep)}</span>
                                   </div>
                                 </div>
                               </div>
 
-                              <div className="grid grid-cols-2 gap-2">
+                              <div className={hasActualCheckout(rep) ? "grid grid-cols-2 gap-2" : "grid grid-cols-1 gap-2"}>
                                 <button
                                   type="button"
                                   onClick={() => onOpenDetail(rep)}
@@ -645,7 +646,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                                   <span>Lihat Detail</span>
                                   <ChevronRight size={14} />
                                 </button>
-                                <button
+                                {hasActualCheckout(rep) && <button
                                   type="button"
                                   data-testid="history-download-pdf-btn"
                                   disabled={downloadingPdfId === rep.id}
@@ -656,7 +657,7 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
                                   <span>
                                     {downloadingPdfId === rep.id ? 'Menyiapkan...' : 'Unduh PDF'}
                                   </span>
-                                </button>
+                                </button>}
                               </div>
                             </div>
                               </motion.article>
@@ -677,10 +678,10 @@ export const WorkHistoryPanel: React.FC<WorkHistoryPanelProps> = ({
             </div>
             <div>
               <strong className="block text-[13px] font-bold text-[var(--tl-text)]">
-                {hasActiveFilter ? "Tidak ada laporan yang sesuai" : "Belum ada laporan selesai"}
+                {hasActiveFilter ? "Tidak ada laporan yang sesuai" : "Belum ada riwayat laporan"}
               </strong>
               <p className="text-[11.5px] text-[var(--tl-text-variant)] mt-0.5">
-                {hasActiveFilter ? "Ubah filter untuk melihat laporan lain." : "Laporan selesai akan muncul di sini."}
+                {hasActiveFilter ? "Ubah filter untuk melihat laporan lain." : "Laporan selesai dan kendala lapangan akan muncul di sini."}
               </p>
             </div>
             {hasActiveFilter && (

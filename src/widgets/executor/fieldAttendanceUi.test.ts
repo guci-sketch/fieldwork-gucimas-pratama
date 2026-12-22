@@ -94,3 +94,12 @@ test('a progress photo cannot itself mark the original attendance provisional', 
   const anchor = resolveAttendanceAnchor(report({ photos: [{ photoType:'PROGRESS', metadata:{ anchorProvisional:true } } as WorkReport['photos'][number]] }));
   assert.equal(anchor.provisional,false);
 });
+
+test('AD-07 technician-created and unresolved creator anchors cannot claim canonical attendance on first check-in', () => {
+  for(const projectAnchorVerification of ['PROVISIONAL','UNKNOWN'] as const) {
+    const anchor = resolveAttendanceAnchor(report({projectAnchorVerification}));
+    assert.equal(anchor.provisional,true);
+    assert.equal(assessAttendancePreview(anchor,gps).withinRadius,false);
+  }
+  assert.equal(resolveAttendanceAnchor(report({projectAnchorVerification:'CANONICAL'})).provisional,false);
+});

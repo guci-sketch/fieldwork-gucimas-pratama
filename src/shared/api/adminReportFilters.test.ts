@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { allPeriodReportFilters, fetchReportPageRows, FINISHED_STATUS_FILTER, FINISHED_REPORT_STATUSES, isReviewableStatus, reportCheckInTimeMatches, reportDateBounds, reportDatePreset, reportStatusesForFilter } from './adminReportFilters';
 
-test('aggregate completed drilldown maps to both real statuses, not a synthetic database enum', () => {
+test('aggregate completed drilldown maps to terminal statuses with recorded checkout, not a synthetic database enum', () => {
   assert.deepEqual(reportStatusesForFilter(FINISHED_STATUS_FILTER), [...FINISHED_REPORT_STATUSES]);
   assert.deepEqual(reportStatusesForFilter('COMPLETED'), ['COMPLETED']);
   assert.deepEqual(reportStatusesForFilter('REVIEWED'), ['REVIEWED']);

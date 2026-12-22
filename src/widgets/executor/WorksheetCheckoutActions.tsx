@@ -13,7 +13,7 @@ export function WorksheetCheckoutActions({ prepared, isOnline, busy, onSign, onC
       <button type="button" onClick={onEdit} disabled={busy} className="w-full min-h-11 px-4 rounded-xl border border-[var(--tl-border)] text-[var(--tl-text)] text-xs font-semibold disabled:opacity-50">
         Ubah Laporan dan Tanda Tangan Ulang
       </button>
-    </> : <button type="button" disabled={busy || !isOnline} onClick={onSign}
+    </> : <button data-testid="worksheet-sign-action" type="button" disabled={busy || !isOnline} onClick={onSign}
       className="w-full min-h-12 px-4 rounded-xl bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
       {busy ? 'Menyimpan laporan...' : 'Lanjut ke Tanda Tangan'} <ArrowRight size={16} aria-hidden="true"/>
     </button>}

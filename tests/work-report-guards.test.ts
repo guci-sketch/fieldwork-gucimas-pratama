@@ -16,6 +16,22 @@ test('backend progress anchor validates canonical and provisional coordinates, i
     { latitude: -6, longitude: 106, provisional: true });
   assert.deepEqual(resolveProgressAnchor({ ...report, project_latitude: 0, project_longitude: 105 }, false),
     { latitude: 0, longitude: 105, provisional: false });
+  // Supabase JSON legacy metadata may encode this marker as either boolean or string.
+  const canonical = { ...report, project_latitude: -7, project_longitude: 105 };
+  for (const anchorProvisional of [true, 'true']) {
+    assert.deepEqual(resolveProgressAnchor(canonical, false, {
+      anchorProvisional, referenceLat: -8, referenceLon: 104,
+    }), { latitude: -6, longitude: 106, provisional: true });
+  }
+  for (const anchorProvisional of [false, 'false']) {
+    assert.deepEqual(resolveProgressAnchor(canonical, false, {
+      anchorProvisional, referenceLat: -8, referenceLon: 104,
+    }), { latitude: -8, longitude: 104, provisional: false });
+  }
+  for (const role of ['TEKNISI_LAPANGAN', null]) {
+    assert.deepEqual(resolveProgressAnchor({ ...canonical, project_created_by: 'test-creator', project_creator_role: role }, false),
+      { latitude: -6, longitude: 106, provisional: true });
+  }
   assert.throws(() => resolveProgressAnchor({ ...report, check_in_latitude: null }, true));
 });
 

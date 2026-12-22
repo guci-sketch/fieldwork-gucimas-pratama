@@ -407,11 +407,11 @@ export interface DocumentationPhoto {
   id: string;
   photoType: PhotoType;
   photoTag?: PhotoTag;
-  latitude: number;
-  longitude: number;
-  accuracy: number;
-  distanceToProject: number;
-  isWithinRadius: boolean;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy: number | null;
+  distanceToProject: number | null;
+  isWithinRadius: boolean | null;
   capturedAt: string;
   metadata: {
     projectName?: string;
@@ -419,6 +419,7 @@ export interface DocumentationPhoto {
     caption?: string | null;
     source?: 'GALLERY';
     anchorProvisional?: boolean | 'true' | 'false';
+    provisional?: boolean | 'true' | 'false';
     referenceLat?: number;
     referenceLon?: number;
     referenceRadius?: number;
@@ -456,6 +457,8 @@ export interface WorkReport {
   projectLatitude: number;
   projectLongitude: number;
   projectRadius: number;
+  /** Client preview provenance; server attendance decision remains authoritative. */
+  projectAnchorVerification?: 'CANONICAL' | 'PROVISIONAL' | 'UNKNOWN';
   scheduledStartTime: string;
   serviceType: ServiceType;
   focusTarget?: string | null;

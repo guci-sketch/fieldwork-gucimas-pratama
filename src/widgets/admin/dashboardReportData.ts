@@ -3,6 +3,32 @@ import type { WorkReportListItem } from '@/entities/types';
 import type { supabase } from '@/shared/lib/supabase';
 import { FINISHED_REPORT_STATUSES } from '@/shared/api/adminReportFilters';
 
+const PRIORITY_LIMIT = 4;
+const ACTIONABLE_STATUSES = ['READY', 'WORKING', 'COMPLETED', 'FLAGGED'];
+
+/** Priority is determined by actionable risk, not newest normal activity. */
+export function dashboardPriorityKind(report: Pick<WorkReportListItem, 'status' | 'riskLevel' | 'riskScore'>) {
+  if (!ACTIONABLE_STATUSES.includes(report.status)) return null;
+  if (report.riskLevel === 'CRITICAL') return { rank: 5, label: 'Risiko kritis' };
+  if (report.riskLevel === 'HIGH_RISK') return { rank: 4, label: 'Risiko tinggi' };
+  if (report.status === 'FLAGGED') return { rank: 3, label: 'Perlu ditinjau' };
+  if (report.riskLevel === 'REVIEW' || report.riskScore >= 40) return { rank: 2, label: 'Risiko perlu diperiksa' };
+  if (report.status === 'WORKING') return { rank: 1, label: 'Sedang berlangsung' };
+  return null;
+}
+
+function rankDashboardPriority(rows: WorkReportListItem[]): WorkReportListItem[] {
+  return Array.from(new Map(rows.map(row => [row.id, row])).values())
+    .filter(row => dashboardPriorityKind(row) !== null)
+    .sort((a, b) =>
+      dashboardPriorityKind(b)!.rank - dashboardPriorityKind(a)!.rank ||
+      b.riskScore - a.riskScore ||
+      Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+      a.id.localeCompare(b.id)
+    )
+    .slice(0, PRIORITY_LIMIT);
+}
+
 export interface DashboardReportData {
   ready: number;
   working: number;
@@ -63,16 +89,28 @@ export async function fetchDashboardReportData(
   const selectReports = () => client.from('work_reports')
     .select(DASHBOARD_REPORT_FIELDS)
     .eq('company_id', companyId);
-  const [ready, working, completed, flagged, recent, priority] = await Promise.all([
+  // Bound each severity tier independently; overlapping hits are deduplicated
+  // after fetching, so newer normal work cannot crowd out older high-risk reports.
+  const priorityTier = () => selectReports()
+    .in('status', ACTIONABLE_STATUSES)
+    .order('risk_score', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: true })
+    .order('id', { ascending: true })
+    .limit(PRIORITY_LIMIT);
+  const [ready, working, completed, flagged, recent, ...priorityResults] = await Promise.all([
     countStatus(['READY']),
     countStatus(['WORKING']),
-    countStatus([...FINISHED_REPORT_STATUSES]),
+    countStatus([...FINISHED_REPORT_STATUSES]).not('check_out_at', 'is', null),
     countStatus(['FLAGGED']),
-    selectReports().order('created_at', { ascending: false }).limit(7),
-    selectReports().or('status.eq.FLAGGED,status.eq.WORKING,risk_score.gte.40,risk_level.eq.HIGH_RISK,risk_level.eq.CRITICAL')
-      .order('created_at', { ascending: false }).limit(4),
+    selectReports().order('created_at', { ascending: false }).order('id', { ascending: true }).limit(7),
+    priorityTier().eq('risk_level', 'CRITICAL'),
+    priorityTier().eq('risk_level', 'HIGH_RISK'),
+    priorityTier().eq('status', 'FLAGGED'),
+    priorityTier().eq('risk_level', 'REVIEW'),
+    priorityTier().gte('risk_score', 40),
+    priorityTier().eq('status', 'WORKING'),
   ]);
-  for (const result of [ready, working, completed, flagged, recent, priority]) {
+  for (const result of [ready, working, completed, flagged, recent, ...priorityResults]) {
     if (result.error) throw new Error('Data dashboard belum dapat dimuat. Periksa koneksi dan akses perusahaan.');
   }
   if ([ready, working, completed, flagged].some(result => result.count == null)) {
@@ -84,6 +122,6 @@ export async function fetchDashboardReportData(
     completed: completed.count!,
     flagged: flagged.count!,
     recent: (recent.data ?? []).map(toDashboardReport),
-    priority: (priority.data ?? []).map(toDashboardReport),
+    priority: rankDashboardPriority(priorityResults.flatMap(result => (result.data ?? []).map(toDashboardReport))),
   };
 }

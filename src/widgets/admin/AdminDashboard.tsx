@@ -1,3 +1,4 @@
+import { hasActualCheckout } from '@/shared/utils/pdfReportHelpers';
 import { formatReportDateWib, formatReportClockWib, formatReportDateTimeWib, formatRecordedDuration, formatRecordedMeters, attendanceValidationLabel } from '@/shared/utils/reportPresentation';
 import { publicAppOrigin } from '@/shared/lib/publicAppOrigin';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -58,7 +59,7 @@ import { ApiError } from '@/shared/api/client';
 import { allPeriodReportFilters, FINISHED_STATUS_FILTER, isReviewableStatus, reportDatePreset } from '@/shared/api/adminReportFilters';
 import { createReportSelection, isCurrentReportSelection, type ReportSelectionTicket } from './reportSelectionGuard';
 import { RiskBadge } from '../common/RiskBadge';
-import { hasProvisionalReportAnchor, isUsableLocation } from '@/shared/utils/locationEvidence';
+import { hasProvisionalReportAnchor, isReportAnchorUnverified, isUsableLocation } from '@/shared/utils/locationEvidence';
 import { MAX_REVIEW_NOTES, normalizedReviewNotes } from '@/shared/api/adminReviewReceipt';
 import { RiskConfigPanel } from './RiskConfigPanel';
 import { LocationMap } from '../maps/LocationMap';
@@ -268,7 +269,25 @@ export const AdminDashboard: React.FC = () => {
   const projectError = projectListError?.key === projectListKey ? projectListError.message : null;
   const projectBusy = projectsLoading || (!matchedProjects && !projectError);
 
-  const [executors, setExecutors] = useState<ExecutorStats[]>([]);
+  const [executorResult, setExecutorResult] = useState<{ scope: string; rows: ExecutorStats[]; error: string | null } | null>(null);
+  const [executorRetry, setExecutorRetry] = useState(0);
+  const currentExecutorResult = executorResult?.scope === dashboardScope ? executorResult : null;
+  const executors = currentExecutorResult?.rows ?? [];
+  const executorError = currentExecutorResult?.error;
+  const executorLoading = !currentExecutorResult;
+  useEffect(() => {
+    if (!isAdmin || (isSuper && !activeCompanyId)) return;
+    let cancelled = false;
+    setExecutorResult(null);
+    void fetchExecutors().then(rows => {
+      if (!cancelled && dashboardScopeRef.current === dashboardScope) setExecutorResult({ scope: dashboardScope, rows, error: null });
+    }).catch(error => {
+      if (!cancelled && dashboardScopeRef.current === dashboardScope) setExecutorResult({
+        scope: dashboardScope, rows: [], error: reportFailure('EXECUTORS_LOAD', error, 'Daftar teknisi belum dapat dimuat. Silakan coba lagi.').message,
+      });
+    });
+    return () => { cancelled = true; };
+  }, [isAdmin, isSuper, activeCompanyId, dashboardScope, executorRetry]);
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [riskResult, setRiskResult] = useState<{ scope: string; config: RiskConfig | null; error: string | null } | null>(null);
   const [riskRetry, setRiskRetry] = useState(0);
@@ -543,17 +562,15 @@ export const AdminDashboard: React.FC = () => {
     setStaleRefreshError(null);
     try {
       const targetCompany = (isSuper ? activeCompanyId : user?.companyId) ?? '';
-      const [summary, projectRes, executorList, quos] = await Promise.all([
+      const [summary, projectRes, quos] = await Promise.all([
         fetchAdminSummary(),
         fetchAdminProjects({ limit: 24, page: 1 }),
-        fetchExecutors(),
         targetCompany ? getQuotations({ companyId: targetCompany }).catch(() => []) : Promise.resolve([]),
       ]);
       if (!current()) return;
       setSummaryData(summary);
       setProjects(projectRes.projects);
       setOverviewProjectCount(projectRes.totalCount);
-      setExecutors(executorList);
       setQuotationsList(quos);
       await loadDashboardReports();
     } catch (err) {
@@ -593,7 +610,6 @@ export const AdminDashboard: React.FC = () => {
     setProjectListResult(null);
     setProjectListError(null);
     setProjectsLoading(false);
-    setExecutors([]);
     ++trackingRequestRef.current;
     setTrackingResult(null);
     setTrackingError(null);
@@ -936,7 +952,7 @@ export const AdminDashboard: React.FC = () => {
         return;
       }
       if (format === 'PDF') {
-        const cols = ['Tanggal', 'Proyek', 'Klien', 'Teknisi', 'Layanan', 'Status', 'Skor Risiko', 'Level Risiko'];
+        const cols = ['Tanggal Pembuatan', 'Proyek', 'Klien', 'Teknisi', 'Layanan', 'Status', 'Check-in', 'Check-out', 'Skor Risiko', 'Level Risiko'];
         exportTableToPDF(rows, cols, 'Laporan Lapangan', 'Laporan_FieldWork');
       } else if (format === 'EXCEL') exportTableToExcel(rows, 'Laporan_FieldWork');
       else {
@@ -1426,7 +1442,7 @@ export const AdminDashboard: React.FC = () => {
                         {dashboardDataScopeRef.current === dashboardScope ? dashboardData?.completed ?? '—' : '—'}
                       </strong>
                       <small className="group-hover:text-[var(--text-secondary)] transition-colors duration-150">
-                        Tugas tuntas dan ditinjau · semua periode
+                        Sudah check-out · termasuk perlu ditinjau
                       </small>
                     </button>
 
@@ -1776,17 +1792,23 @@ export const AdminDashboard: React.FC = () => {
                             Pelaksana
                           </label>
                           <select
+                            aria-label="Pelaksana"
+                            disabled={executorLoading || Boolean(executorError)}
                             value={filters.executorId}
                             onChange={e => setFilters(prev => ({ ...prev, executorId: e.target.value }))}
                             className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]"
                           >
-                            <option value="ALL">Semua Pelaksana</option>
+                            <option value="ALL">{executorLoading ? 'Memuat pelaksana...' : executorError ? 'Daftar pelaksana gagal dimuat' : 'Semua Pelaksana'}</option>
                             {executors.map(u => (
                               <option key={u.id} value={u.id}>
                                 {u.name}
                               </option>
                             ))}
                           </select>
+                          {executorError && <div role="alert" className="mt-1 text-xs text-[var(--status-flagged-text)]">
+                            <p>{executorError}</p>
+                            <button type="button" onClick={() => setExecutorRetry(v => v + 1)} className="underline font-semibold">Coba lagi</button>
+                          </div>}
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
@@ -1830,7 +1852,7 @@ export const AdminDashboard: React.FC = () => {
                             onChange={e => setFilters(prev => ({ ...prev, status: e.target.value }))}
                             className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]"
                           >
-                            <option value={FINISHED_STATUS_FILTER}>Selesai (termasuk ditinjau)</option>
+                            <option value={FINISHED_STATUS_FILTER}>Sudah check-out (termasuk perlu ditinjau)</option>
                             {STATUS_OPTIONS.map(o => (
                               <option key={o.value} value={o.value}>
                                 {o.label}
@@ -1928,6 +1950,7 @@ export const AdminDashboard: React.FC = () => {
 
                               const svcMeta = getServiceTypeMeta(report.project.serviceType);
                               const statusMeta = getWorkReportStatusMeta(report.status as WorkReportStatus);
+                              const checkoutMissing = ['COMPLETED', 'REVIEWED'].includes(report.status) && !hasActualCheckout(report);
                               return (
                                 <tr
                                   key={report.id}
@@ -2003,6 +2026,7 @@ export const AdminDashboard: React.FC = () => {
                                     >
                                       <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} aria-hidden="true" />
                                       <span>{statusMeta.label}</span>
+                                      {checkoutMissing && <span className="text-[var(--status-flagged-text)]"> · Check-out belum tercatat</span>}
                                     </span>
                                   </td>
                                   <td className="px-4 py-3 text-center whitespace-nowrap">
@@ -2046,6 +2070,7 @@ export const AdminDashboard: React.FC = () => {
 
                         const svcMeta = getServiceTypeMeta(report.project.serviceType);
                         const statusMeta = getWorkReportStatusMeta(report.status as WorkReportStatus);
+                              const checkoutMissing = ['COMPLETED', 'REVIEWED'].includes(report.status) && !hasActualCheckout(report);
                         return (
                           <div
                             key={report.id}
@@ -2062,6 +2087,7 @@ export const AdminDashboard: React.FC = () => {
                                 >
                                   {statusMeta.label}
                                 </span>
+                                {checkoutMissing && <span className="text-xs text-[var(--status-flagged-text)]">Check-out belum tercatat</span>}
                                 <RiskBadge level={report.riskLevel} score={report.riskScore} status={report.status} size="sm" />
                               </div>
                               <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
@@ -3406,10 +3432,10 @@ export const AdminDashboard: React.FC = () => {
                   type="button"
                   onClick={handleDownloadVisitReport}
                   disabled={pdfBusy}
-                  title="Unduh Laporan Kunjungan (PDF)"
+                  title={hasActualCheckout(selectedReport) ? 'Unduh Laporan Kunjungan (PDF)' : 'Unduh draf internal; pekerjaan belum memiliki bukti check-out'}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-card)] disabled:opacity-50 transition-colors cursor-pointer"
                 >
-                  <Download size={14} aria-hidden="true" /> {pdfBusy ? 'Membuat PDF...' : selectedReport.serviceType === 'TERMITE_CONTROL' ? 'PDF Anti Rayap' : 'PDF Pest Control'}
+                  <Download size={14} aria-hidden="true" /> {pdfBusy ? 'Membuat PDF...' : !hasActualCheckout(selectedReport) ? 'PDF Draf Internal' : selectedReport.serviceType === 'TERMITE_CONTROL' ? 'PDF Anti Rayap' : 'PDF Pest Control'}
                 </button>
               </div>
             )}
@@ -3444,6 +3470,7 @@ export const AdminDashboard: React.FC = () => {
             {!detailLoading && selectedReport && (
               <>
                 <div className="min-h-0 p-4 sm:p-5 space-y-4 overflow-y-auto">
+                  {!hasActualCheckout(selectedReport) && <p role="status" className="p-3 rounded-xl border border-[var(--status-draft-border)] bg-[var(--status-draft-bg)] text-xs text-[var(--status-draft-text)]">Draf internal — belum ada bukti penyelesaian check-out. Jangan gunakan sebagai laporan kunjungan final.</p>}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[var(--bg-tertiary)] p-4 rounded-xl border border-[var(--border-subtle)] text-xs">
                     <div>
                       <span className="text-[var(--text-muted)] block text-[11px]">KLIEN</span>
@@ -3491,7 +3518,7 @@ export const AdminDashboard: React.FC = () => {
                     <div>
                       <span className="text-[var(--text-muted)] block text-[11px]">JADWAL</span>
                       <span className="font-bold text-[var(--text-primary)]">
-                        {selectedReport.scheduledStartTime} WIB
+                        {selectedReport.scheduledStartTime ? selectedReport.scheduledStartTime + ' WIB' : 'Jadwal belum tercatat'}
                       </span>
                     </div>
                     {isAdmin && activeCompanyId && <AdminTaskAssignment key={`${selectedReport.id}:${selectedReport.updatedAt}`} report={selectedReport} companyId={activeCompanyId}
@@ -3526,7 +3553,7 @@ export const AdminDashboard: React.FC = () => {
                     <h4 className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-2">
                       Validasi Geografis
                     </h4>
-                    {hasProvisionalReportAnchor(selectedReport) ? (
+                    {isReportAnchorUnverified(selectedReport) ? (
                       <div className="p-4 rounded-xl border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]" role="status">
                         Pin proyek belum terverifikasi atau laporan menggunakan pin sementara. Gunakan catatan jarak dan presensi yang tersimpan untuk tinjauan; peta radius tetap tidak ditampilkan sebagai bukti validasi.
                       </div>
@@ -3554,7 +3581,7 @@ export const AdminDashboard: React.FC = () => {
                       <div className="relative">
                         <div className="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full bg-slate-400 border-2 border-[var(--bg-card)]" />
                         <span className="font-bold text-[var(--text-secondary)] font-mono">
-                          {selectedReport.scheduledStartTime} WIB
+                          {selectedReport.scheduledStartTime ? selectedReport.scheduledStartTime + ' WIB' : 'Jadwal belum tercatat'}
                         </span>
                         <p className="text-[var(--text-muted)]">Jadwal target dimulainya pekerjaan</p>
                       </div>
@@ -3569,7 +3596,7 @@ export const AdminDashboard: React.FC = () => {
                             {formatReportClockWib(selectedReport.checkInAt, true)} — CHECK-IN
                           </span>
                           <p className="text-[var(--text-secondary)] mt-0.5">
-                            {attendanceValidationLabel(selectedReport.checkInValid, hasProvisionalReportAnchor(selectedReport) ? 'provisional' : 'canonical')} · Jarak: {formatRecordedMeters(selectedReport.checkInDistance)}, Akurasi: {formatRecordedMeters(selectedReport.checkInAccuracy)}
+                            {attendanceValidationLabel(selectedReport.checkInValid, hasProvisionalReportAnchor(selectedReport) ? 'provisional' : isReportAnchorUnverified(selectedReport) ? 'unknown' : 'canonical')} · Jarak: {formatRecordedMeters(selectedReport.checkInDistance)}, Akurasi: {formatRecordedMeters(selectedReport.checkInAccuracy)}
                           </p>
                         </div>
                       )}

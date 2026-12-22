@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { buildCheckoutEvidence, matchesPendingCheckout, prepareCheckout, isCheckoutPrepared, CHECKOUT_STAGE, type PendingCheckout } from './checkoutFlow';
+import { buildCheckoutEvidence, matchesPendingCheckout, prepareCheckout, isCheckoutPrepared, sameCheckoutContent, CHECKOUT_STAGE, type PendingCheckout } from './checkoutFlow';
 const signature = 'data:image/png;base64,' + 'A'.repeat(44);
 const feedback = '[STRICT_BLIND_PIC_REVIEW] [Rating: 3/5]';
 const pending: PendingCheckout = {
@@ -61,4 +61,18 @@ test('mandatory PIC phone is checked and bound to signed checkout',()=>{
   const prepared=prepareCheckout({...pending,review:{...pending.review,customerPhone:'081234567890'}});
   assert.equal(prepared.review.customerPhone,'+6281234567890');
   assert.equal(buildCheckoutEvidence(prepared,pending.identity,pending.reportId,evidence).customerPhone,'+6281234567890');
+});
+
+test('advisory stale-sign guard rejects changed treatment, notes, teammate or evidence before checkout', () => {
+  const report = {
+    id:'task-1', status:'WORKING', projectId:'project-1', updatedAt:'2026-12-22T01:00:00Z',
+    notes:'QA', treatmentRecord:{chemicalName:'Test', dosage:'10'}, teamMembers:[{id:'one',name:'QA'}],
+    photos:[{id:'photo-1',photoType:'PROGRESS',url:'a',metadata:{caption:'QA'}}],
+  } as unknown as import('@/entities/types').WorkReport;
+  assert.equal(sameCheckoutContent(report,{...report, photos:[{...report.photos[0],url:'b'}]}),true);
+  assert.equal(sameCheckoutContent(report,{...report, notes:'changed'}),false);
+  assert.equal(sameCheckoutContent(report,{...report,treatmentRecord:{...report.treatmentRecord!,dosage:'20'}}),false);
+  assert.equal(sameCheckoutContent(report,{...report,teamMembers:[{id:'two',name:'QA2'}]}),false);
+  assert.equal(sameCheckoutContent(report,{...report,photos:[]}),false);
+  assert.equal(sameCheckoutContent(report,{...report,status:'FLAGGED'}),false);
 });

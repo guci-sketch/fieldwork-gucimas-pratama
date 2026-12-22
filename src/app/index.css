@@ -974,6 +974,11 @@ input, select, textarea {
   font-family: inherit;
 }
 
+.tech-lite-shell :is(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--tl-secondary);
+  outline-offset: 2px;
+}
+
 .tech-lite-shell .font-mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -986,8 +991,8 @@ html.dark .tech-lite-shell {
   --tl-high: #304036;
   --tl-highest: #384a3f;
   --tl-border: #2c3b32;
-  --tl-border-strong: #3d5145;
-  --tl-primary: #4B9B70;
+  --tl-border-strong: #647C6B;
+  --tl-primary: #31774F;
   --tl-primary-container: #2B5E44;
   --tl-on-primary: #ffffff;
   --tl-on-primary-container: #A5D0B9;

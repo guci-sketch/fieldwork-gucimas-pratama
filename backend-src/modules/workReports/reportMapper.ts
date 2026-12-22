@@ -1,3 +1,4 @@
+import { nullableRecordedNumber, nullableRecordedBoolean, recordedScheduleTime, creatorAnchorVerification } from '../../../src/shared/utils/reportEvidenceMapping.js';
 import { query } from '../../db/pool.js';
 import { HttpError } from '../../utils/asyncHandler.js';
 import { ADMIN_ROLES } from '../../types.js';
@@ -7,11 +8,12 @@ export async function getReportOrThrow(id: string, companyId: string) {
   const rows = await query(
     `select wr.*, p.project_name, p.client_name, p.address as project_address, p.latitude as project_latitude,
       p.longitude as project_longitude, p.radius as project_radius, p.scheduled_start_time, p.work_date, p.notes as project_notes,
-      p.service_type, p.focus_target, p.target_focus, p.building_area_sqm, p.contract_type, p.warranty_months, p.next_service_date,
+      p.created_by as project_created_by, creator.role as project_creator_role, p.service_type, p.focus_target, p.target_focus, p.building_area_sqm, p.contract_type, p.warranty_months, p.next_service_date,
       u.name as executor_name, u.email as executor_email, u.role as executor_role, u.is_active as executor_is_active
      from work_reports wr
      join projects p on p.id = wr.project_id and p.company_id = wr.company_id
      left join users u on u.id = wr.executor_id and u.company_id = wr.company_id
+     left join users creator on creator.id = p.created_by and creator.company_id = wr.company_id
      where wr.id = $1 and wr.company_id = $2`,
     [id, companyId]
   );
@@ -59,7 +61,8 @@ function buildReportDto(report: any, photos: any[], events: any[], treatmentRow:
     projectLatitude: Number(report.project_latitude),
     projectLongitude: Number(report.project_longitude),
     projectRadius: report.project_radius,
-    scheduledStartTime: report.scheduled_start_time,
+    scheduledStartTime: recordedScheduleTime(report.scheduled_start_time),
+    projectAnchorVerification: creatorAnchorVerification(report.project_created_by, report.project_creator_role),
     serviceType: report.service_type,
     focusTarget: report.focus_target,
     targetFocus: typeof report.target_focus === 'string' ? JSON.parse(report.target_focus) : (report.target_focus || []),
@@ -110,11 +113,11 @@ function buildReportDto(report: any, photos: any[], events: any[], treatmentRow:
       id: p.id,
       photoType: p.photo_type,
       photoTag: p.photo_tag,
-      latitude: Number(p.latitude),
-      longitude: Number(p.longitude),
-      accuracy: p.accuracy,
-      distanceToProject: p.distance_to_project,
-      isWithinRadius: p.is_within_radius,
+      latitude: nullableRecordedNumber(p.latitude),
+      longitude: nullableRecordedNumber(p.longitude),
+      accuracy: nullableRecordedNumber(p.accuracy),
+      distanceToProject: nullableRecordedNumber(p.distance_to_project),
+      isWithinRadius: nullableRecordedBoolean(p.is_within_radius),
       capturedAt: p.captured_at,
       metadata: p.metadata,
       purgedAt: p.purged_at,

@@ -1,3 +1,5 @@
+import { hasActualCheckout } from '@/shared/utils/pdfReportHelpers';
+import { formatReportDateWib, formatReportClockWib } from '@/shared/utils/reportPresentation';
 import { FINISHED_STATUS_FILTER } from '@/shared/api/adminReportFilters';
 import React, { useMemo } from 'react';
 import {
@@ -20,7 +22,7 @@ import {
 } from '@/shared/utils/operationalSummary';
 import { getWorkReportStatusMeta } from '@/shared/utils/riskMeta';
 import { getServiceTypeMeta } from '@/shared/utils/serviceMeta';
-import type { DashboardReportData } from './dashboardReportData';
+import { dashboardPriorityKind, type DashboardReportData } from './dashboardReportData';
 
 export interface ExecutiveQuotationSummary {
   totalQuotations: number;
@@ -62,12 +64,6 @@ const fullDateFmt = new Intl.DateTimeFormat('id-ID', {
   weekday: 'long',
   day: 'numeric',
   month: 'long',
-  year: 'numeric',
-});
-
-const shortDateFmt = new Intl.DateTimeFormat('id-ID', {
-  day: 'numeric',
-  month: 'short',
   year: 'numeric',
 });
 
@@ -131,7 +127,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
       code: 'COMPLETED',
       label: 'Selesai',
       count: completedCount,
-      sub: 'Laporan selesai tercatat',
+      sub: 'Sudah check-out, termasuk yang perlu ditinjau',
       onClick: () => {
         onSelectStatusFilter(FINISHED_STATUS_FILTER);
       },
@@ -247,7 +243,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                   <tr className="bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
                     <th className="py-3 px-4">Proyek &amp; Pelanggan</th>
                     <th className="py-3 px-4">Teknisi</th>
-                    <th className="py-3 px-4">Tanggal</th>
+                    <th className="py-3 px-4">Tanggal dibuat / Check-in</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4 text-right">Aksi</th>
                   </tr>
@@ -256,15 +252,9 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                   {recentReports.map(rep => {
                     const statusMeta = getWorkReportStatusMeta(rep.status as WorkReportStatus);
                     const serviceMeta = getServiceTypeMeta(rep.project.serviceType);
-                    const dateStr = rep.createdAt
-                      ? shortDateFmt.format(new Date(rep.createdAt))
-                      : '-';
-                    const timeStr = rep.checkInAt
-                      ? new Date(rep.checkInAt).toLocaleTimeString('id-ID', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : null;
+                    const dateStr = formatReportDateWib(rep.createdAt, true);
+                    const timeStr = rep.checkInAt ? formatReportClockWib(rep.checkInAt) : null;
+                    const checkoutMissing = ['COMPLETED', 'REVIEWED'].includes(rep.status) && !hasActualCheckout(rep);
 
                     return (
                       <tr
@@ -293,6 +283,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                           <span className="font-semibold text-[var(--text-primary)]">
                             {statusMeta.label}
                           </span>
+                          {checkoutMissing && <span className="block text-[11px] text-[var(--status-flagged-text)]">Check-out belum tercatat</span>}
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <button
@@ -326,7 +317,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                 Perlu Tindakan
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Maksimal 4 laporan yang perlu ditangani.
+                Maksimal 4 laporan, risiko tertinggi dahulu.
               </p>
             </div>
             {flaggedCount > 0 && (
@@ -335,7 +326,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                 onClick={() => onSelectStatusFilter('FLAGGED')}
                 className="text-xs font-semibold text-[#943838] hover:underline cursor-pointer"
               >
-                {flaggedCount} Perlu Cek
+                {flaggedCount} Perlu Ditinjau
               </button>
             )}
           </div>
@@ -347,7 +338,9 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
           ) : (
             <div className="divide-y divide-[var(--border-subtle)]">
               {priorityReports.map(rep => {
-                const isFlagged = rep.status === 'FLAGGED' || rep.riskScore >= 40;
+                const priority = dashboardPriorityKind(rep);
+                if (!priority) return null;
+                const needsAttention = priority.rank > 1;
                 return (
                   <button
                     key={rep.id}
@@ -360,15 +353,15 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                         {rep.project.name}
                       </div>
                       <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">
-                        {rep.executor.name} · {isFlagged ? 'Perlu Ditinjau' : 'Sedang Berlangsung'}
+                        {rep.executor.name} · {priority.label}
                       </div>
                     </div>
                     <span
                       className={`text-[11px] font-semibold shrink-0 ${
-                        isFlagged ? 'text-[#943838]' : 'text-[#1A5C38]'
+                        needsAttention ? 'text-[#943838]' : 'text-[#1A5C38]'
                       }`}
                     >
-                      Tinjau ›
+                      Buka detail ›
                     </span>
                   </button>
                 );

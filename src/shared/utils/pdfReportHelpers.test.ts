@@ -6,13 +6,17 @@ import {
   formatFileSizeKb,
   needsRasterizationForPdf,
   sanitizePdfSegment,
+  reportPhotoEntries,
+  reportPhotoLocationLabel,
+  hasActualCheckout,
 } from './pdfReportHelpers';
 import { visitReportFromWorkReport } from '@/shared/lib/visitReportPdf';
-import type { WorkReport } from '@/entities/types';
+import type { WorkReport, DocumentationPhoto } from '@/entities/types';
 
 test('buildReportPdfFilename distinguishes Anti Rayap and Pest Control cleanly', () => {
   const arName = buildReportPdfFilename({
     id: 'wr-contoh-lengkap-00',
+    status: 'COMPLETED',
     serviceType: 'TERMITE_CONTROL',
     clientName: 'PT Graha Nusantara Mandiri',
     projectName: 'Gedung Graha Nusantara',
@@ -24,6 +28,7 @@ test('buildReportPdfFilename distinguishes Anti Rayap and Pest Control cleanly',
 
   const pcoName = buildReportPdfFilename({
     id: 'wr-pln-01',
+    status: 'WORKING',
     serviceType: 'GENERAL_PEST_CONTROL',
     clientName: 'PT PLN (Persero) UP3 Bulungan',
     projectName: 'PLN Bulungan',
@@ -31,7 +36,7 @@ test('buildReportPdfFilename distinguishes Anti Rayap and Pest Control cleanly',
     checkInAt: '2026-11-20T02:00:00.000Z',
     createdAt: '2026-11-20T01:00:00.000Z',
   });
-  assert.match(pcoName, /^Laporan_Pest_Control_PT_PLN_Persero_UP3_Bulungan_WO-\d{4}_2026-11-20\.pdf$/);
+  assert.match(pcoName, /^Draf_Internal_Laporan_Pest_Control_PT_PLN_Persero_UP3_Bulungan_WO-\d{4}_2026-11-20\.pdf$/);
 });
 
 test('sanitizePdfSegment strips unsafe characters gracefully', () => {
@@ -123,4 +128,39 @@ test('visitReportFromWorkReport maps team, signatures, and termite details for o
   assert.equal(data.customerSignature, 'data:image/png;base64,CLIENTSIG');
   assert.match(data.warrantyStatusLabel || '', /36 Bulan/);
   assert.equal(data.saran, 'Jaga ventilasi gudang arsip.');
+});
+
+test('RUN-AD numbering, provenance and strict timestamps are shared across UI/PDF', () => {
+  const base: DocumentationPhoto = {
+    id: 'base', photoType: 'PROGRESS', latitude: 1, longitude: 1, accuracy: 1,
+    distanceToProject: 1, isWithinRadius: true, capturedAt: '2026-12-22T02:00:00Z', metadata: {}, url: '',
+  };
+  const entries = reportPhotoEntries([
+    { ...base, id: 'out', photoType: 'CHECK_OUT', capturedAt: '2026-12-22T05:00:00Z' },
+    { ...base, id: 'before', photoTag: 'BEFORE', capturedAt: '2026-12-22T01:55:00Z' },
+    { ...base, id: 'in', photoType: 'CHECK_IN', capturedAt: '2026-12-22T01:50:00Z' },
+    { ...base, id: 'second', capturedAt: '2026-12-22T04:00:00Z' },
+    { ...base, id: 'first', metadata: { source: 'GALLERY' as const }, capturedAt: '2026-12-22T03:00:00Z' },
+    { ...base, id: 'after', photoTag: 'AFTER', capturedAt: '2026-12-22T04:30:00Z' },
+  ]);
+  assert.deepEqual(entries.map(e => [e.photo.id, e.processOrdinal]), [
+    ['in', undefined], ['before', undefined], ['first', 1], ['second', 2], ['after', undefined], ['out', undefined],
+  ]);
+  const p = entries[2];
+  assert.equal(p.label, 'Proses Pekerjaan 1');
+  assert.equal(p.isGallery, true);
+  assert.match(buildPdfPhotoCaption(p.photo, p.index, p.processOrdinal), /^Foto 3 - Proses Pekerjaan 1 · Galeri, waktu unggah \(10\.00 WIB\)$/);
+  assert.equal(reportPhotoLocationLabel(p.photo), 'Lokasi unggah dalam radius');
+  assert.equal(reportPhotoLocationLabel({ ...p.photo, isWithinRadius: false, metadata: { source: 'GALLERY', provisional: true } }), 'Lokasi unggah sementara');
+  assert.equal(reportPhotoLocationLabel({ ...base, isWithinRadius: null }), 'Lokasi belum terverifikasi');
+  assert.equal(reportPhotoLocationLabel({ ...base, longitude: null }), 'Lokasi belum terverifikasi');
+  assert.doesNotMatch(buildPdfPhotoCaption({ ...base, capturedAt: '2026-12-22T01:00:00' }, 0, 1), /WIB/);
+});
+test('RUN-AD actual checkout excludes field issue without evidence and zoneless or invalid time', () => {
+  assert.equal(hasActualCheckout({ status: 'FLAGGED', checkOutAt: null }), false);
+  assert.equal(hasActualCheckout({ status: 'FLAGGED', checkOutAt: '2026-12-22T04:00:00Z' }), true);
+  assert.equal(hasActualCheckout({ status: 'REVIEWED', checkOutAt: null }), false);
+  assert.equal(hasActualCheckout({ status: 'REVIEWED', checkOutAt: '2026-12-22T04:00:00Z' }), true);
+  assert.equal(hasActualCheckout({ status: 'COMPLETED', checkOutAt: '2026-12-22T04:00:00' }), false);
+  assert.equal(hasActualCheckout({ status: 'COMPLETED', checkOutAt: '2026-02-31T04:00:00Z' }), false);
 });

@@ -62,6 +62,8 @@ import type { SyncConnectivityState } from './offlineSyncUtils';
 import { resolveAttendanceAnchor } from './fieldAttendanceUi';
 import { validateActualWorksheet, buildActualWorksheetSubmission, type FindingsMode, type OperationMode } from './worksheetDataIntegrity';
 import { resolveWorksheetProgressPhotos } from './worksheetProgressPhotos';
+import { worksheetValidationTarget } from './worksheetValidationTarget';
+import { initializeSignatureCanvas, signaturePointFromRect, type SignatureGeometry } from './signatureCanvas';
 
 export interface WorksheetClientPrefill {
   customerName: string;
@@ -86,10 +88,11 @@ interface TechnicianWorksheetProps {
   onCapturePhoto: (tag: PhotoTag) => void;
   onViewPhoto: (photo: DocumentationPhoto) => void;
   onSaveTreatment: (input: TreatmentInput) => Promise<void>;
-  onProceedToClientSign: (prefill: WorksheetClientPrefill) => void;
+  onProceedToClientSign: (prefill: WorksheetClientPrefill) => void | Promise<void>;
   checkoutPrepared?: boolean;
   onOpenCheckout: () => void;
   onInvalidateCheckout: () => void;
+  onReportIssue?: () => void;
 }
 
 export interface TermiteSpeciesEntry {
@@ -358,6 +361,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
   checkoutPrepared = false,
   onOpenCheckout,
   onInvalidateCheckout,
+  onReportIssue,
 }) => {
   const effectiveSyncState: SyncConnectivityState =
     syncState ?? (!isOnline ? 'offline' : isSyncing ? 'syncing' : pendingCount > 0 ? 'unstable' : 'online');
@@ -401,10 +405,18 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
     return mounted.current && !state.loading && sameTechnicianScope(scope, technicianScope(state.user));
   };
   const { confirmRequest, confirmAction, closeConfirm } = useConfirmAction();
+  const validationSummaryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (validationMsg && !confirmRequest) {
+      const frame = requestAnimationFrame(() => validationSummaryRef.current?.focus({ preventScroll: true }));
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [validationMsg, confirmRequest]);
 
   // Live signature canvas (Tahap 1 — Teknisi Utama)
   const techCanvasRef = useRef<HTMLCanvasElement>(null);
-  const techDrawingRef = useRef(false);
+  const techDrawingRef = useRef<number | null>(null);
+  const techGeometry = useRef<SignatureGeometry | null>(null);
   const techStrokeRef = useRef(0);
   const techPreviousPoint = useRef<{ x: number; y: number } | null>(null);
 
@@ -425,26 +437,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
   useEffect(() => {
     const canvas = techCanvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, rect.width) * dpr;
-    canvas.height = Math.max(1, rect.height) * dpr;
-    ctx.scale(dpr, dpr);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 2.4;
-    ctx.strokeStyle = '#012d1d';
-
-    if (draft.technicianSignature) {
-      const img = new Image();
-      img.onload = () => {
-        ctx.drawImage(img, 0, 0, rect.width, rect.height);
-      };
-      img.src = draft.technicianSignature;
-    }
+    if (!techGeometry.current) techGeometry.current = initializeSignatureCanvas(canvas, 2.4);
   }, []);
 
   const isTermite = lockedServiceMode === 'AR';
@@ -465,60 +458,61 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
   const toggleStringItem = (list: string[], item: string): string[] =>
     list.includes(item) ? list.filter(x => x !== item) : [...list, item];
 
-  // Canvas pointer handlers
+  // Pointer coordinates remain tied to the original drawing surface when the device rotates.
   const getCanvasPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = techCanvasRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const canvas = techCanvasRef.current;
+    if (!canvas || !techGeometry.current) return null;
+    return signaturePointFromRect(canvas.getBoundingClientRect(), techGeometry.current, e.clientX, e.clientY);
   };
 
   const startTechSign = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const ctx = techCanvasRef.current?.getContext('2d');
-    if (!ctx) return;
-    techDrawingRef.current = true;
-    const { x, y } = getCanvasPos(e);
-    techPreviousPoint.current = { x, y };
+    const canvas = techCanvasRef.current;
+    if (!canvas || techDrawingRef.current !== null || e.button !== 0) return;
+    if (!techGeometry.current) techGeometry.current = initializeSignatureCanvas(canvas, 2.4);
+    const ctx = canvas.getContext('2d');
+    const point = getCanvasPos(e);
+    if (!ctx || !point) return;
+    techDrawingRef.current = e.pointerId;
+    techPreviousPoint.current = point;
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x, y);
+    ctx.moveTo(point.x, point.y);
+    ctx.lineTo(point.x, point.y);
     ctx.stroke();
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    canvas.setPointerCapture(e.pointerId);
   };
 
   const drawTechSign = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!techDrawingRef.current) return;
+    if (techDrawingRef.current !== e.pointerId) return;
     const ctx = techCanvasRef.current?.getContext('2d');
-    if (!ctx) return;
-    const { x, y } = getCanvasPos(e);
+    const point = getCanvasPos(e);
+    if (!ctx || !point) return;
     const previous = techPreviousPoint.current;
-    if (previous) techStrokeRef.current += Math.hypot(x - previous.x, y - previous.y);
-    techPreviousPoint.current = { x, y };
-    ctx.lineTo(x, y);
+    if (previous) techStrokeRef.current += Math.hypot(point.x - previous.x, point.y - previous.y);
+    techPreviousPoint.current = point;
+    ctx.lineTo(point.x, point.y);
     ctx.stroke();
   };
 
   const endTechSign = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!techDrawingRef.current) return;
-    techDrawingRef.current = false;
+    if (techDrawingRef.current !== e.pointerId) return;
+    techDrawingRef.current = null;
     techPreviousPoint.current = null;
-    try {
-      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
-    const sigUrl = techCanvasRef.current?.toDataURL('image/png') || '';
+    const canvas = techCanvasRef.current;
+    if (canvas?.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    const sigUrl = canvas?.toDataURL('image/png') || '';
     updateDraft('technicianSignature', techStrokeRef.current >= MIN_SIGNED_STROKE_PX ? sigUrl : '');
   };
 
   const clearTechSign = () => {
     const canvas = techCanvasRef.current;
     const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    const dpr = window.devicePixelRatio || 1;
-    ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+    const geometry = techGeometry.current;
+    if (canvas && ctx && geometry) ctx.clearRect(0, 0, geometry.width, geometry.height);
     techStrokeRef.current = 0;
     techPreviousPoint.current = null;
-    techDrawingRef.current = false;
+    const activePointer = techDrawingRef.current;
+    techDrawingRef.current = null;
+    if (activePointer !== null && canvas?.hasPointerCapture(activePointer)) canvas.releasePointerCapture(activePointer);
     updateDraft('technicianSignature', '');
   };
 
@@ -584,7 +578,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
       const submission = buildActualWorksheetSubmission(draft, TREATMENT_METHODS, Boolean(report.treatmentRecord));
       if (submission.treatment) await onSaveTreatment(submission.treatment);
       if (!sessionCurrent()) return;
-      onProceedToClientSign({
+      await onProceedToClientSign({
         customerName: draft.clientName.trim(),
         customerRole: draft.clientRole.trim(),
         customerPhone: requirePicPhone(draft.clientPhone),
@@ -643,9 +637,9 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
       return;
     }
 
-    if (!validPicRole(draft.clientRole)) { setValidationMsg(PIC_ROLE_ERROR); document.getElementById('worksheet-pic-role-custom')?.focus(); return; }
+    if (!validPicRole(draft.clientRole)) { setValidationMsg(PIC_ROLE_ERROR); return; }
     const phone = normalizePicPhone(draft.clientPhone);
-    if (!phone) { setValidationMsg(PIC_PHONE_ERROR); document.getElementById('worksheet-pic-phone')?.focus(); return; }
+    if (!phone) { setValidationMsg(PIC_PHONE_ERROR); return; }
 
     confirmAction({
       tone: 'primary',
@@ -679,6 +673,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
     <div className="flex flex-col min-h-full bg-[var(--tl-surface)]">
       {/* Frosted Sticky Header */}
       <header
+        inert={!!confirmRequest}
         className="sticky top-0 z-30 px-3 sm:px-4 py-1.5 min-h-14 grid grid-cols-1 min-[400px]:grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 backdrop-blur-md shrink-0"
         style={{
           background: 'color-mix(in srgb, var(--tl-surface) 92%, transparent)',
@@ -808,23 +803,14 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
           <button type="button" className="font-semibold shrink-0" onClick={() => setDraftRecoveryNotice(false)}>Mengerti</button>
         </div>
       )}
-      <main inert={checkoutPrepared} className="flex-1 px-4 pt-3.5 pb-64 sm:pb-12 space-y-3.5">
-        {validationMsg && (
-          <div
-            role="alert"
-            className="px-3.5 py-2.5 rounded-xl bg-[var(--tl-error-container)] text-[var(--tl-on-error-container)] text-[12px] font-semibold"
-          >
-            {validationMsg}
-          </div>
-        )}
-
+      <main inert={checkoutPrepared || !!confirmRequest} className="flex-1 px-4 pt-3.5 pb-64 sm:pb-12 space-y-3.5">
         {/* ================================================================ */}
         {/* TOP WORK ORDER CONTEXT CARD + LOCKED SERVICE BANNER              */}
         {/* ================================================================ */}
         <section className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-3.5 space-y-3 shadow-[var(--tl-shadow-card)]">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--tl-border)] text-[11.5px] text-[var(--tl-text-variant)]">
             <span className="font-mono font-bold text-[var(--tl-text)]">
-              {woCode} · {(report.scheduledStartTime || '09.00').replace(':', '.')} WIB
+              {woCode} · {report.scheduledStartTime ? report.scheduledStartTime.replace(':', '.') + ' WIB' : 'Jadwal belum tercatat'}
             </span>
             <span className="font-bold text-[var(--tl-secondary)]">
               {isTermite ? 'Anti Rayap' : 'Pest Control'}
@@ -950,7 +936,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                 1
               </span>
               <div>
-                <h2 className="text-[13px] font-bold text-[var(--tl-text)]">Temuan Hama</h2>
+                <h2 id="worksheet-findings-title" tabIndex={-1} className="text-[13px] font-bold text-[var(--tl-text)]">Temuan Hama</h2>
                 <p className="text-[10.5px] text-[var(--tl-text-variant)]">
                   {isTermite
                     ? 'Centang spesies rayap & tandai estimasi keparahan'
@@ -1404,7 +1390,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                 2
               </span>
               <div>
-                <h2 className="text-[13px] font-bold text-[var(--tl-text)]">Metode Penanganan</h2>
+                <h2 id="worksheet-treatment-title" tabIndex={-1} className="text-[13px] font-bold text-[var(--tl-text)]">Metode Penanganan</h2>
                 <p className="text-[10.5px] text-[var(--tl-text-variant)]">
                   Pilih metode penanganan yang diterapkan di lokasi
                 </p>
@@ -1523,6 +1509,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                     Nama Bahan / Termitisida
                   </label>
                   <input
+                    id="worksheet-chemical-name" aria-label="Bahan atau obat aktual"
                     type="text"
                     value={draft.chemicalName}
                     onChange={e => updateDraft('chemicalName', e.target.value)}
@@ -1546,6 +1533,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                       Estimasi Luas (m²)
                     </label>
                     <input
+                      id="worksheet-treatment-area" aria-label="Luas treatment aktual dalam meter persegi"
                       type="number"
                       min="0.01"
                       step="any"
@@ -1571,7 +1559,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                 3
               </span>
               <div>
-                <h2 className="text-[13px] font-bold text-[var(--tl-text)]">Area Penanganan</h2>
+                <h2 id="worksheet-area-title" tabIndex={-1} className="text-[13px] font-bold text-[var(--tl-text)]">Area Penanganan</h2>
                 <p className="text-[10.5px] text-[var(--tl-text-variant)]">
                   Tandai area pengerjaan &amp; titik prioritas tinggi
                 </p>
@@ -1865,7 +1853,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] text-[var(--tl-text-variant)]">
+                <span id="worksheet-tech-signature" tabIndex={-1} className="text-[11px] text-[var(--tl-text-variant)]">
                   Tanda tangan teknisi:
                 </span>
                 {draft.technicianSignature && (
@@ -1892,6 +1880,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                   onPointerMove={drawTechSign}
                   onPointerUp={endTechSign}
                   onPointerCancel={endTechSign}
+                  onLostPointerCapture={endTechSign}
                   aria-label="Bidang tanda tangan teknisi"
                   className="w-full h-full cursor-crosshair relative z-10"
                   style={{ touchAction: 'none' }}
@@ -1921,6 +1910,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                 </label>
                 <input
                   id="worksheet-pic-name"
+                  aria-invalid={validationMsg === 'Isi nama perwakilan pelanggan (PIC).'}
                   type="text"
                   aria-required="true"
                   value={draft.clientName}
@@ -1955,7 +1945,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                     Jabatan Lainnya
                   </button>
                 </div>
-                {customPicRole && <input id="worksheet-pic-role-custom" aria-label="Jabatan lainnya" aria-required="true"
+                {customPicRole && <input id="worksheet-pic-role-custom" aria-label="Jabatan lainnya" aria-required="true" aria-invalid={validationMsg === PIC_ROLE_ERROR}
                   type="text" maxLength={150} value={draft.clientRole} onChange={e => updateDraft('clientRole', e.target.value)}
                   placeholder="Tulis jabatan PIC"
                   className="w-full min-w-0 h-11 px-3 rounded-xl bg-[var(--tl-card)] text-base sm:text-sm text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]" />}
@@ -1967,10 +1957,11 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                 </label>
                 <input
                   id="worksheet-pic-phone"
+                  aria-invalid={validationMsg === PIC_PHONE_ERROR}
                   type="tel" inputMode="tel" autoComplete="tel" aria-required="true" maxLength={40}
                   value={draft.clientPhone}
                   onChange={e => updateDraft('clientPhone', e.target.value)}
-                  placeholder="cth: 081234567890" aria-describedby="worksheet-pic-phone-hint"
+                  placeholder="cth: 081234567890" aria-describedby={validationMsg === PIC_PHONE_ERROR ? "worksheet-pic-phone-hint worksheet-validation-summary" : "worksheet-pic-phone-hint"}
                   className="w-full min-w-0 h-11 px-3 rounded-xl bg-[var(--tl-card)] text-base sm:text-sm font-mono text-[var(--tl-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tl-primary)]"
                 />
               </div>
@@ -1982,10 +1973,27 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
             </div>
           </div>
         </section>
+        {onReportIssue && report.status === 'WORKING' && !checkoutPrepared && <button type="button"
+          disabled={isSaving || dictationActive} onClick={onReportIssue}
+          className="w-full min-h-11 rounded-xl border border-[var(--tl-border-strong)] text-[var(--tl-text)] text-xs font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">
+          <AlertTriangle size={16} aria-hidden="true" /> Laporkan Kendala
+        </button>}
       </main>
 
       {/* Sticky Bottom Action Tray */}
-      <div className="tech-sticky-tray space-y-2">
+      <div inert={!!confirmRequest} className="tech-sticky-tray space-y-2">
+        {validationMsg && <div id="worksheet-validation-summary" ref={validationSummaryRef} role="alert" tabIndex={-1}
+          className="px-3.5 py-2.5 rounded-xl bg-[var(--tl-error-container)] text-[var(--tl-on-error-container)] text-xs font-semibold max-h-[25dvh] overflow-y-auto">
+          <p>{validationMsg}</p>
+          {worksheetValidationTarget(validationMsg) && <button type="button"
+            className="min-h-11 underline text-left"
+            onClick={() => {
+              const targetId = worksheetValidationTarget(validationMsg);
+              const target = targetId ? document.getElementById(targetId) : null;
+              target?.focus({ preventScroll: true });
+              target?.scrollIntoView({ block: 'center' });
+            }}>Periksa isian</button>}
+        </div>}
         <WorksheetCheckoutActions prepared={checkoutPrepared} isOnline={isOnline} busy={isSaving || dictationActive}
           onSign={handleProceed} onCheckout={onOpenCheckout} onEdit={() => confirmAction({
             tone: 'warning', title: 'Ubah laporan?',

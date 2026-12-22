@@ -1,7 +1,14 @@
 # Fieldwork Guci Emas Pratama — Skripsi (2-role)
 Aplikasi validasi geolocation Haversine dan laporan pekerjaan digital untuk `ADMIN` dan `TEKNISI_LAPANGAN`. ERP dan portal DIPMS bukan bagian dari release ini.
 
-## Menjalankan kandidat RUN-AB-20261221 (clone QA only)
+## RUN-AD-20261222 — kandidat staging UAT (bukan Go Live)
+- Marker frontend/API: RUN-AD-20261222. Lihat `FIELDWORK_RUN_AD_IMPLEMENTATION_QA_20261222.md` untuk matrix 19 defect, bukti regresi, dan checklist deployment.
+- Source-only update. Tidak ada SQL mutatif RUN-AD. Pada staging yang masih menunjuk DB bersama, **jangan menjalankan SQL migration, seed, setup, atau RUN-AB APPLY**. Pengujian shared hanya data dummy baru yang disetujui pemilik; jangan mengubah existing records. Fitur yang bergantung pada RUN-AB RPC tetap harus diuji di clone.
+- `release/RUN-AD-CLONE-ONLY/` berisi dua SQL read-only berkonfirmasi default NO dan runbook. Hanya digunakan pada clone terisolasi. AD-02 dan AD-04 masih OPEN P1; mitigasi client bukan enforcement DB.
+- Jangan mengaktifkan demo production atau VTT. Pertahankan environment/role separation dan RLS.
+- Regression final: 581 PASS, 7 inherited SKIP, 0 FAIL per Asia/Jakarta dan UTC; lint/build PASS. Real browser/mobile/DB role runtime belum dijalankan untuk RUN-AD. NO-GO data riil.
+
+## Historis: kandidat RUN-AB-20261221 (clone QA only)
 
 **NO-GO data riil sampai UAT dan security runtime lulus.** Jangan deploy kandidat ke alias staging yang masih menunjuk database bersama. RUN-AB mengharuskan Supabase terisolasi dengan baseline Stage G/K/M/R/T/X yang terverifikasi; ikuti `release/RUN-AB/FIELDWORK_RUN_AB_DEPLOYMENT_RUNBOOK_20261221.md`. Jalankan SQL PREVIEW/VERIFY utuh dan APPLY/REVERT hanya setelah konfirmasi clone dan restore. Setup/migration/seed historis tidak menjadi langkah install RUN-AB.
 

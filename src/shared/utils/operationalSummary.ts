@@ -13,6 +13,8 @@ import {
   WorkStatusBreakdownItem,
 } from '@/entities/types';
 
+import { hasActualCheckout, parseRecordedInstant } from './pdfReportHelpers';
+
 export const OPERATIONAL_TIMEZONE = 'Asia/Jakarta';
 export const DEFAULT_SUMMARY_WINDOW_DAYS = 30;
 
@@ -31,6 +33,7 @@ export interface RawOperationalReportRow {
   risk_score?: number | string | null;
   risk_level?: string | null;
   duration_seconds?: number | string | null;
+  check_out_at?: string | null;
   check_in_valid?: boolean | null;
   check_in_distance?: number | string | null;
   created_at: string;
@@ -114,21 +117,15 @@ export function buildDateWindowKeys(
 }
 
 function getPriorityUrgencyRank(status: WorkReportStatus, riskLevel: RiskLevel): number {
-  let rank = 0;
-  if (riskLevel === 'CRITICAL') rank += 40;
-  else if (riskLevel === 'HIGH_RISK') rank += 30;
-  else if (riskLevel === 'REVIEW') rank += 15;
-  if (status === 'FLAGGED') rank += 25;
-  return rank;
+  if (riskLevel === 'CRITICAL') return 5;
+  if (riskLevel === 'HIGH_RISK') return 4;
+  if (status === 'FLAGGED') return 3;
+  return 0;
 }
 
-/**
- * Apakah sebuah laporan masuk dalam antrean Prioritas Verifikasi:
- * status `FLAGGED` ATAU level risiko `HIGH_RISK` / `CRITICAL`.
- * Satu laporan yang memenuhi keduanya tetap dihitung satu kali (deduplicated).
- */
+/** Reviewed or draft reports cannot re-enter the verification queue based on historical risk. */
 export function isPriorityReport(status: WorkReportStatus, riskLevel: RiskLevel): boolean {
-  return status === 'FLAGGED' || riskLevel === 'HIGH_RISK' || riskLevel === 'CRITICAL';
+  return status !== 'REVIEWED' && status !== 'DRAFT' && getPriorityUrgencyRank(status, riskLevel) > 0;
 }
 
 /**
@@ -187,7 +184,7 @@ export function aggregateOperationalSummaryFromRows(
 
     statusCounts[status] = (statusCounts[status] ?? 0) + 1;
 
-    if (status === 'COMPLETED' || status === 'REVIEWED') {
+    if (hasActualCheckout({status, checkOutAt: row.check_out_at ?? null})) {
       completedJobs++;
     }
     if (status === 'WORKING') {
@@ -210,7 +207,7 @@ export function aggregateOperationalSummaryFromRows(
     if (dateSet.has(dayKey)) {
       const pt = trendMap.get(dayKey)!;
       pt.total += 1;
-      if (status === 'COMPLETED' || status === 'REVIEWED') {
+      if (hasActualCheckout({status, checkOutAt: row.check_out_at ?? null})) {
         pt.completed += 1;
       }
       if (status === 'FLAGGED') {
@@ -252,7 +249,7 @@ export function aggregateOperationalSummaryFromRows(
     const rankDiff = getPriorityUrgencyRank(b.status, b.riskLevel) - getPriorityUrgencyRank(a.status, a.riskLevel);
     if (rankDiff !== 0) return rankDiff;
     if (b.riskScore !== a.riskScore) return b.riskScore - a.riskScore;
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    return Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id);
   });
 
   return {
@@ -456,7 +453,7 @@ export function computeJarivisDashboardMetrics(params: {
 
   const dayTotal = Math.max(dayReports.length, selectedDayTrend?.total ?? 0);
   const dayCompleted = Math.max(
-    dayReports.filter(r => r.status === 'COMPLETED' || r.status === 'REVIEWED').length,
+    dayReports.filter(hasActualCheckout).length,
     selectedDayTrend?.completed ?? 0
   );
   const dayFlagged = Math.max(
@@ -467,7 +464,7 @@ export function computeJarivisDashboardMetrics(params: {
 
   const prevTotal = Math.max(yesterdayReports.length, yesterdayTrend?.total ?? 0);
   const prevCompleted = Math.max(
-    yesterdayReports.filter(r => r.status === 'COMPLETED' || r.status === 'REVIEWED').length,
+    yesterdayReports.filter(hasActualCheckout).length,
     yesterdayTrend?.completed ?? 0
   );
   const prevFlagged = Math.max(
@@ -479,16 +476,16 @@ export function computeJarivisDashboardMetrics(params: {
   const prevAssignedPct = prevTotal > 0 ? Math.round((prevCompleted / prevTotal) * 100) : 0;
 
   const clockedInSet = new Set(
-    dayReports.filter(r => r.checkInAt || r.status !== 'DRAFT').map(r => r.executor?.id).filter(Boolean)
+    dayReports.filter(r => parseRecordedInstant(r.checkInAt)).map(r => r.executor?.id).filter(Boolean)
   );
   const prevClockedInSet = new Set(
-    yesterdayReports.filter(r => r.checkInAt || r.status !== 'DRAFT').map(r => r.executor?.id).filter(Boolean)
+    yesterdayReports.filter(r => parseRecordedInstant(r.checkInAt)).map(r => r.executor?.id).filter(Boolean)
   );
   const clockedInCount = clockedInSet.size;
   const workforcePct = totalStaff > 0 ? Math.round((clockedInCount / totalStaff) * 100) : 0;
   const prevWorkforcePct = totalStaff > 0 ? Math.round((prevClockedInSet.size / totalStaff) * 100) : 0;
 
-  const visitedProjectIds = new Set(dayReports.map(r => r.project?.id).filter(Boolean));
+  const visitedProjectIds = new Set(dayReports.filter(r => parseRecordedInstant(r.checkInAt)).map(r => r.project?.id).filter(Boolean));
   const plannedProjectsCount = Math.max(projects.length, dayTotal);
   const visitPct = plannedProjectsCount > 0 ? Math.round((visitedProjectIds.size / plannedProjectsCount) * 100) : 0;
 
@@ -496,7 +493,7 @@ export function computeJarivisDashboardMetrics(params: {
   const prevFlaggedPct = prevTotal > 0 ? Math.round((prevFlagged / prevTotal) * 100) : 0;
 
   // Efficiency metrics
-  const avgStartTime = computeAverageClockTime(dayReports.map(r => r.checkInAt || r.createdAt));
+  const avgStartTime = computeAverageClockTime(dayReports.map(r => r.checkInAt));
   const avgEndTime = computeAverageClockTime(dayReports.map(r => r.checkOutAt));
   const avgDuration = formatMinutesLabel(summary?.avgDurationMinutes ?? 0);
 
@@ -536,18 +533,19 @@ export function computeJarivisDashboardMetrics(params: {
   ).length;
 
   // Live Map Categorization
-  const projectReportStatusMap = new Map<string, WorkReportStatus>();
+  const projectReportStatusMap = new Map<string, WorkReportListItem>();
   for (const r of reports) {
     if (r.project?.id && !projectReportStatusMap.has(r.project.id)) {
-      projectReportStatusMap.set(r.project.id, r.status);
+      projectReportStatusMap.set(r.project.id, r);
     }
   }
 
   const customerLocations: JarivisMapCustomerItem[] = projects.map(p => {
-    const st = projectReportStatusMap.get(p.id);
+    const currentReport = projectReportStatusMap.get(p.id);
+    const st = currentReport?.status;
     let bucket: 'pending' | 'delayed' | 'completed' = 'pending';
     let statusLabel = 'Belum Dikerjakan';
-    if (st === 'COMPLETED' || st === 'REVIEWED') {
+    if (currentReport && hasActualCheckout(currentReport)) {
       bucket = 'completed';
       statusLabel = 'Selesai';
     } else if (st === 'FLAGGED' || st === 'DRAFT') {
@@ -618,9 +616,7 @@ export function computeJarivisDashboardMetrics(params: {
   }
 
   // Service category mix (from app.jarivis.com Beranda)
-  const completedReportsList = reports.filter(
-    r => r.status === 'COMPLETED' || r.status === 'REVIEWED'
-  );
+  const completedReportsList = reports.filter(hasActualCheckout);
   const countByService = (types: ServiceType[]) =>
     completedReportsList.filter(r => types.includes(r.project?.serviceType)).length;
 

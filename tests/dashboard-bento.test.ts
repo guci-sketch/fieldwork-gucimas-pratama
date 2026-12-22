@@ -37,6 +37,7 @@ test('BENTO-02 [KPI & Deduplication]: aggregateOperationalSummaryFromRows comput
     {
       id: 'rep-1',
       status: 'COMPLETED',
+      check_out_at: '2026-10-26T04:00:00Z',
       risk_score: 0,
       risk_level: 'NORMAL',
       duration_seconds: 3600,
@@ -49,6 +50,7 @@ test('BENTO-02 [KPI & Deduplication]: aggregateOperationalSummaryFromRows comput
     {
       id: 'rep-2',
       status: 'REVIEWED',
+      check_out_at: '2026-10-25T05:00:00Z',
       risk_score: 20,
       risk_level: 'LOW_RISK',
       duration_seconds: 5400,
@@ -85,6 +87,7 @@ test('BENTO-02 [KPI & Deduplication]: aggregateOperationalSummaryFromRows comput
     {
       id: 'rep-5',
       status: 'COMPLETED',
+      check_out_at: '2026-10-24T07:00:00Z',
       risk_score: 65,
       risk_level: 'HIGH_RISK',
       duration_seconds: 1800,
@@ -271,4 +274,17 @@ test('BENTO-07 [Jarivis 4-Tab Aggregation Engine]: Computes Operation Center, Li
   assert.equal(computed.business.activeCustomersCount, 1);
   assert.equal(computed.business.funnel.contactedOrApprovedCount, 1);
   assert.equal(computed.business.funnel.totalEstimatedRevenueIdr, 22200000);
+});
+
+test('AD-16 actual completion and actionable risk summary: flagged checkout counts; reviewed risk not queued', () => {
+  const created_at = '2026-12-10T01:00:00Z';
+  const result = aggregateOperationalSummaryFromRows([
+    {id:'legacy-reviewed', status:'REVIEWED', risk_level:'CRITICAL', risk_score: 100, created_at},
+    {id:'flagged-complete', status:'FLAGGED', risk_level:'NORMAL', risk_score: 0, created_at, check_out_at:'2026-12-10T02:00:00Z'},
+    {id:'flagged-no-checkout', status:'FLAGGED', risk_level:'CRITICAL', risk_score: 10, created_at},
+    {id:'legacy-completed', status:'COMPLETED', risk_level:'NORMAL', created_at},
+  ], new Date('2026-12-13T00:00:00Z'), 30);
+  assert.equal(result.completedJobs, 1);
+  assert.equal(result.dailyTrend.reduce((sum,row) => sum + row.completed,0), 1);
+  assert.deepEqual(result.priorityReports.map(row => row.id), ['flagged-no-checkout','flagged-complete']);
 });

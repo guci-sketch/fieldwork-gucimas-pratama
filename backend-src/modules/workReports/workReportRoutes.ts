@@ -1,3 +1,4 @@
+import { creatorAnchorVerification } from '../../../src/shared/utils/reportEvidenceMapping.js';
 import { normalizePicPhone, PIC_PHONE_ERROR } from '../../../src/shared/utils/picContact.js';
 import type { Request } from 'express';
 import { getCallerClient, readPicFeedbackForCaller } from '../../lib/callerSupabase.js';
@@ -8,7 +9,6 @@ import { query } from '../../db/pool.js';
 import { asyncHandler, HttpError } from '../../utils/asyncHandler.js';
 import { requireAuth, requireRole, withTenant } from '../../middleware/auth.js';
 import { ADMIN_ROLES, FIELD_ROLES } from '../../types.js';
-import { logAction } from '../../utils/audit.js';
 import { isWithinRadius, isValidCoordinate } from '../../utils/geo.js';
 
 import { getReportOrThrow, assertOwnerOrAdmin, mapReportFull, mapReportsBatch } from './reportMapper.js';
@@ -63,7 +63,9 @@ export function requireProjectPin(latitude: unknown, longitude: unknown): { lati
 
 /** Progress may use a provisional check-in anchor but never claims verified location. */
 export function resolveProgressAnchor(report: any, hasProvisionalEvent: boolean, reference?: any) {
-  if (!hasProvisionalEvent && reference?.anchorProvisional !== true) {
+  if (!hasProvisionalEvent && report.project_creator_role !== 'TEKNISI_LAPANGAN' &&
+      !(report.project_created_by && creatorAnchorVerification(report.project_created_by, report.project_creator_role) === 'UNKNOWN') &&
+      reference?.anchorProvisional !== true && reference?.anchorProvisional !== 'true') {
     if (isValidCoordinate(reference?.referenceLat, reference?.referenceLon)) {
       return { latitude: reference.referenceLat as number, longitude: reference.referenceLon as number, provisional: false };
     }
@@ -175,7 +177,7 @@ async function commitAttendanceForCaller(req: Request, action: 'CHECK_IN' | 'CHE
 const REPORT_JOIN_SELECT = `
   wr.*, p.project_name, p.client_name, p.address as project_address, p.latitude as project_latitude,
   p.longitude as project_longitude, p.radius as project_radius, p.scheduled_start_time, p.work_date, p.notes as project_notes,
-  p.service_type, p.focus_target, p.target_focus, p.building_area_sqm, p.contract_type, p.warranty_months, p.next_service_date,
+  p.created_by as project_created_by, creator.role as project_creator_role, p.service_type, p.focus_target, p.target_focus, p.building_area_sqm, p.contract_type, p.warranty_months, p.next_service_date,
   u.name as executor_name, u.email as executor_email, u.role as executor_role, u.is_active as executor_is_active, u.company_id as executor_company_id
 `;
 
@@ -191,6 +193,7 @@ workReportRouter.get(
        from work_reports wr
        join projects p on p.id = wr.project_id and p.company_id = wr.company_id
        left join users u on u.id = wr.executor_id and u.company_id = wr.company_id
+       left join users creator on creator.id = p.created_by and creator.company_id = wr.company_id
        where wr.company_id = $2 and u.role::text = 'TEKNISI_LAPANGAN' and u.is_active and (
          wr.executor_id = $1 or (exists (
            select 1 from jsonb_array_elements(case when jsonb_typeof(wr.team_members) = 'array' then wr.team_members else '[]'::jsonb end) member
@@ -342,32 +345,14 @@ workReportRouter.post(
   }),
 );
 
-// Admin review of a flagged report (PRD Section 27).
+// Retire the privileged legacy HTTP mutation. Review is exclusively through
+// the caller-scoped process_status_approval RPC in the shipped Fieldwork UI.
+// Its hardened RUN-AB implementation must be verified separately on a clone.
 workReportRouter.post(
   '/:id/review',
   requireRole(...ADMIN_ROLES),
-  asyncHandler(async (req, res) => {
-    const notes = z.string().min(1, 'Catatan tinjauan wajib diisi.').safeParse(req.body?.notes);
-    if (!notes.success) throw new HttpError(400, notes.error.errors[0]?.message ?? 'Catatan tidak valid.');
-
-    const report = await getReportOrThrow(req.params.id, req.user!.companyId!);
-    // Hanya laporan yang sudah selesai dikerjakan yang boleh ditinjau. Sebelumnya tombol review
-    // bisa melompati status READY/WORKING langsung ke REVIEWED, dan menimpa tinjauan sebelumnya.
-    if (report.status !== 'COMPLETED' && report.status !== 'FLAGGED') {
-      throw new HttpError(409, report.status === 'REVIEWED'
-        ? 'Laporan ini sudah ditinjau.'
-        : `Laporan berstatus ${report.status} — hanya laporan COMPLETED atau FLAGGED yang dapat ditinjau.`);
-    }
-    const updatedRows = await query(
-      `update work_reports set status = 'REVIEWED', reviewed_by = $1, reviewed_at = now(), review_notes = $2
-       where id = $3 and company_id = $4 and status in ('COMPLETED','FLAGGED') returning id`,
-      [req.user!.id, notes.data, report.id, req.user!.companyId]
-    );
-    if (updatedRows.length === 0) throw new HttpError(409, 'Status laporan berubah saat diproses. Muat ulang lalu coba lagi.');
-    await logAction(req.user!, 'REVIEW_REPORT', 'work_report', report.id, `Admin meninjau laporan: "${notes.data}"`);
-
-    const updated = await getReportOrThrow(report.id, req.user!.companyId!);
-    assertOwnerOrAdmin(req.user!, updated);
-    res.json({ workReport: await mapReportFull(updated, req.user!.role) });
-  })
+  (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.status(410).json({ error: 'Gunakan menu Verifikasi Laporan di Fieldwork.' });
+  }
 );

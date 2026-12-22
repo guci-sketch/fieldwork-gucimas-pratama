@@ -1,3 +1,4 @@
+import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { useGpsRequest } from '@/shared/hooks/useGpsRequest';
 import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -340,7 +341,7 @@ function EditCustomerProfileModal({
             onSaved();
             onClose();
         } catch (e) {
-            setSaveError(e instanceof Error ? e.message : "Gagal menyimpan perubahan profil klien.");
+            setSaveError(reportFailure("CUSTOMER_PROFILE", e, "Gagal menyimpan perubahan profil klien.").message);
         } finally {
             setSaving(false);
         }
@@ -1582,7 +1583,7 @@ function ManualCustomerModal({
             onSaved();
             onClose();
         } catch (ex) {
-            setErr(ex instanceof Error ? ex.message : "Gagal menyimpan pelanggan baru.");
+            setErr(reportFailure("CUSTOMER_CREATE", ex, "Gagal menyimpan pelanggan baru.").message);
         } finally {
             setSaving(false);
         }
@@ -1731,6 +1732,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
     }, [initialSubTab]);
     const [quotations, setQuotations] = useState<Quotation[]>([]);
     const [fieldProjects, setFieldProjects] = useState<any[]>([]);
+    const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
     const [checklists, setChecklists] = useState<(ControlChecklist & { customerId: string })[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQ, setSearchQ] = useState("");
@@ -1858,7 +1860,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 }
                 setImportPreviewRows(rows);
             } catch (err) {
-                alert(`Gagal membaca file: ${err instanceof Error ? err.message : String(err)}`);
+                alert(reportFailure("CUSTOMER_IMPORT_FILE", err, "Gagal membaca file. Periksa format dan coba lagi.").message);
             }
         };
         reader.readAsArrayBuffer(file);
@@ -1871,6 +1873,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
         const nowIso = new Date().toISOString();
         let importedCustomers = 0;
         let importedChecklists = 0;
+        let checklistWarning: string | null = null;
 
         try {
             // 1. Insert ke public.quotations per batch 100 baris (status = "deal" agar garansi & riwayat tampil)
@@ -1958,7 +1961,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
 
                 const { error: clErr } = await supabase.from("customer_checklists").insert(clPayload);
                 if (clErr) {
-                    console.warn("[BulkImport] Sebagian riwayat kontrol dilewati:", clErr.message);
+                    checklistWarning = reportFailure("CUSTOMER_IMPORT_CONTROL", clErr, "Sebagian riwayat kontrol belum tersimpan. Periksa sebelum mengulang impor.").message;
                     break;
                 }
                 importedChecklists += chunk.length;
@@ -1968,13 +1971,14 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             setImportProgress(null);
             alert(
                 `Berhasil mengimpor ${importedCustomers.toLocaleString("id-ID")} data pelanggan` +
-                (importedChecklists > 0 ? ` beserta ${importedChecklists.toLocaleString("id-ID")} catatan riwayat kerja/kontrol.` : ".")
+                (importedChecklists > 0 ? ` beserta ${importedChecklists.toLocaleString("id-ID")} catatan riwayat kerja/kontrol.` : ".") +
+                (checklistWarning ? `\n${checklistWarning}` : "")
             );
             load();
         } catch (err) {
             alert(
                 `Impor terhenti setelah ${importedCustomers.toLocaleString("id-ID")} pelanggan: ` +
-                `${err instanceof Error ? err.message : String(err)}`
+                reportFailure("CUSTOMER_IMPORT", err, "Impor belum selesai. Periksa data yang telah tersimpan sebelum mengulang.").message
             );
         } finally {
             setIsImporting(false);
@@ -1995,6 +1999,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
         };
         setLoading(true);
         setScheduleDataScope(null);
+        setProjectLoadError(null);
         try {
             // Load field projects & work reports + manual customer records
             const [quotesData, projRes, mergedProjects] = await Promise.all([
@@ -2013,6 +2018,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             if (!isCurrentLoad()) return;
             setQuotations(quotesData);
 
+            if (projRes.error) throw projRes.error;
             const dbRows = projRes.data || [];
             const fallbackRows = mergedProjects.map(mp => ({
                 id: mp.id,
@@ -2034,7 +2040,12 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             setFieldProjects(combinedProjects);
             setScheduleDataScope(scope);
         } catch (err) {
-            console.error("[CustomersPage] load projects error:", err);
+            const failure = reportFailure("CUSTOMER_LOAD_PROJECTS", err, "Daftar proyek gagal dimuat. Muat ulang sebelum melanjutkan.");
+            if (isCurrentLoad()) {
+                setProjectLoadError(failure.message);
+                setQuotations([]);
+                setFieldProjects([]);
+            }
         }
 
         // Load checklists separately with pagination (>1000 rows) — don't block quotations if this fails
@@ -2702,6 +2713,11 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             {loading ? (
                 <div className="flex items-center justify-center py-16 text-slate-400">
                     <Loader2 size={24} className="animate-spin mr-2" /> Memuat data pelanggan...
+                </div>
+            ) : projectLoadError ? (
+                <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                    <p>{projectLoadError}</p>
+                    <button type="button" onClick={load} className="shrink-0 rounded-lg border border-amber-300 px-3 py-2 font-semibold">Muat Ulang</button>
                 </div>
             ) : customers.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 text-slate-400 text-center">

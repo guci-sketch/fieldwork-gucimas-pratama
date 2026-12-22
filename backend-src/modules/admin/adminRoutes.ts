@@ -1,3 +1,7 @@
+import { checkOpenAccountResponsibilities } from '../../../src/shared/utils/accountWorkPreflight.js';
+import { reportExportRows, reportRowsToCsv } from '../../../src/shared/utils/reportExportRows.js';
+import { reportExecutorLabel } from '../../../src/shared/utils/reportPresentation.js';
+import type { WorkReportListItem } from '../../../src/entities/types.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../../db/pool.js';
@@ -33,7 +37,13 @@ adminRouter.get('/users', asyncHandler(async (req, res) => {
 for(const [path,active] of [['suspend',false],['activate',true]] as const){
   adminRouter.post(`/users/:id/${path}`,asyncHandler(async(req,res)=>{
     res.set('Cache-Control','no-store');
-    const {error}=await getCallerClient(req).rpc('admin_set_user_active',{p_user_id:req.params.id,p_active:active});
+    const caller=getCallerClient(req);
+    if(!active) {
+      const preflight=await checkOpenAccountResponsibilities(caller,req.user!.companyId!,req.params.id);
+      if(preflight === 'UNKNOWN') throw new HttpError(409,'Status pekerjaan aktif belum dapat dipastikan.');
+      if(preflight === 'OPEN') throw new HttpError(409,'Teknisi masih memiliki tanggung jawab pada tugas terbuka.');
+    }
+    const {error}=await caller.rpc('admin_set_user_active',{p_user_id:req.params.id,p_active:active});
     if(error?.code==='42501') throw new HttpError(403,'Akses untuk mengubah status akun ditolak.');
     if(error) throw new HttpError(503,'Status akun belum dapat diperbarui. Muat ulang daftar pengguna.');
     res.json({success:true});
@@ -133,7 +143,9 @@ function buildReportFilter(q: z.infer<typeof filterSchema>, companyId: string) {
     clauses.push(`wr.risk_level = $${i++}`);
     params.push(q.riskLevel);
   }
-  if (q.status && q.status !== 'ALL') {
+  if (q.status === 'FINISHED') {
+    clauses.push("wr.status in ('COMPLETED','REVIEWED','FLAGGED') and wr.check_out_at is not null");
+  } else if (q.status && q.status !== 'ALL') {
     clauses.push(`wr.status = $${i++}`);
     params.push(q.status);
   }
@@ -155,20 +167,26 @@ const REPORT_LIST_SQL = `
          wr.risk_score, wr.risk_level, wr.check_in_distance, wr.check_out_distance,
          wr.check_in_valid, wr.check_out_valid, wr.created_at,
          p.id as project_id, p.project_name, p.client_name, p.address, p.service_type, p.focus_target, p.target_focus,
-         u.id as executor_id, coalesce(u.name, '(pengguna dihapus)') as executor_name,
+         u.id as executor_id, wr.executor_id as assigned_executor_id, u.name as executor_name,
          tr.application_method, tr.chemical_name, tr.dosage
   from work_reports wr
-  join projects p on p.id = wr.project_id
-  left join users u on u.id = wr.executor_id
+  join projects p on p.id = wr.project_id and p.company_id = wr.company_id
+  left join users u on u.id = wr.executor_id and u.company_id = wr.company_id
   left join treatment_records tr on tr.work_report_id = wr.id
 `;
 
-function mapListRow(r: any) {
+/** pg may return Date objects; never reinterpret zoneless or invalid strings. */
+function recordedValue(value: unknown): string | null {
+  if (value instanceof Date) return Number.isFinite(value.valueOf()) ? value.toISOString() : null;
+  return typeof value === 'string' ? value : null;
+}
+
+export function mapListRow(r: any): WorkReportListItem {
   return {
     id: r.id,
     status: r.status,
-    checkInAt: r.check_in_at,
-    checkOutAt: r.check_out_at,
+    checkInAt: recordedValue(r.check_in_at),
+    checkOutAt: recordedValue(r.check_out_at),
     durationSeconds: r.duration_seconds,
     riskScore: r.risk_score,
     riskLevel: r.risk_level,
@@ -176,9 +194,9 @@ function mapListRow(r: any) {
     checkOutValid: r.check_out_valid,
     checkInDistance: r.check_in_distance,
     checkOutDistance: r.check_out_distance,
-    createdAt: r.created_at,
+    createdAt: recordedValue(r.created_at) ?? '',
     project: { id: r.project_id, name: r.project_name, clientName: r.client_name, address: r.address, serviceType: r.service_type, focusTarget: r.focus_target, targetFocus: typeof r.target_focus === 'string' ? JSON.parse(r.target_focus) : (r.target_focus || []) },
-    executor: { id: r.executor_id, name: r.executor_name },
+    executor: { id: r.executor_id ?? '', name: reportExecutorLabel(r.assigned_executor_id, r.executor_name) },
     treatmentSummary: r.chemical_name ? { applicationMethod: r.application_method, chemicalName: r.chemical_name, dosage: r.dosage } : null,
   };
 }
@@ -191,7 +209,7 @@ adminRouter.get(
     const { where, params } = buildReportFilter(parsed.data, req.user!.companyId!);
     
     // Total count for pagination
-    const countResult = await query(`select count(*) as total from work_reports wr join projects p on p.id = wr.project_id left join users u on u.id = wr.executor_id ${where}`, params);
+    const countResult = await query(`select count(*) as total from work_reports wr join projects p on p.id = wr.project_id and p.company_id = wr.company_id left join users u on u.id = wr.executor_id and u.company_id = wr.company_id ${where}`, params);
     const totalCount = parseInt(countResult[0].total, 10);
     
     // Pagination parameters
@@ -204,21 +222,10 @@ adminRouter.get(
     const limitParamIdx = params.length + 1;
     const offsetParamIdx = params.length + 2;
 
-    const rows = await query(`${REPORT_LIST_SQL} ${where} order by wr.created_at desc limit $${limitParamIdx} offset $${offsetParamIdx}`, queryParams);
+    const rows = await query(`${REPORT_LIST_SQL} ${where} order by wr.created_at desc, wr.id desc limit $${limitParamIdx} offset $${offsetParamIdx}`, queryParams);
     res.json({ reports: rows.map(mapListRow), count: rows.length, totalCount, page, totalPages: Math.ceil(totalCount / limit) });
   })
 );
-
-function csvCell(v: unknown): string {
-  let str = v === null || v === undefined ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(str)) str = `'${str}`;
-  return `"${str.replace(/"/g, '""')}"`;
-}
-
-function fmtLocalDateTime(d: unknown): string {
-  if (!d) return '';
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: APP_TIMEZONE, dateStyle: 'short', timeStyle: 'medium' }).format(new Date(d as string));
-}
 
 // PENTING: rute statis ini HARUS didaftarkan sebelum '/reports/:id'.
 adminRouter.get(
@@ -227,34 +234,17 @@ adminRouter.get(
     const parsed = filterSchema.safeParse(req.query);
     if (!parsed.success) throw new HttpError(400, 'Filter tidak valid.');
     const { where, params } = buildReportFilter(parsed.data, req.user!.companyId!);
-    const rows = await query(`${REPORT_LIST_SQL} ${where} order by wr.created_at desc limit 5000`, params);
-
-    const header = ['Tanggal', 'Pelaksana', 'Proyek', 'Jenis Layanan', 'Status', 'Check-in', 'Check-out', 'Durasi (menit)', 'Risk Score', 'Risk Level', 'Jarak Check-in (m)', 'Jarak Check-out (m)', 'Metode Aplikasi', 'Bahan/Produk', 'Dosis'];
-    const lines = [header.map(csvCell).join(',')];
-    for (const r of rows) {
-      lines.push([
-        r.created_at ? fmtLocalDateTime(r.created_at).slice(0, 10) : '',
-        r.executor_name,
-        r.project_name,
-        r.service_type,
-        r.status,
-        fmtLocalDateTime(r.check_in_at),
-        fmtLocalDateTime(r.check_out_at),
-        r.duration_seconds ? Math.round(r.duration_seconds / 60) : '',
-        r.risk_score,
-        r.risk_level,
-        r.check_in_distance ?? '',
-        r.check_out_distance ?? '',
-        r.application_method ?? '',
-        r.chemical_name ?? '',
-        r.dosage ?? '',
-      ].map(csvCell).join(','));
-    }
+    // Match the browser's sanitized export columns, strict WIB formatting and
+    // formula-escaping. Fail closed instead of silently exporting a partial set.
+    const rows = await query(`${REPORT_LIST_SQL} ${where} order by wr.created_at desc, wr.id desc limit 5001`, params);
+    if (!rows.length) throw new HttpError(404, 'Tidak ada laporan untuk diekspor.');
+    if (rows.length > 5000) throw new HttpError(409, 'Hasil ekspor terlalu banyak. Persempit filter laporan.');
+    const csv = reportRowsToCsv(reportExportRows(rows.map(mapListRow)));
 
     await logAction(req.user!, 'EXPORT_REPORTS', 'system', null, `Mengekspor ${rows.length} laporan ke CSV.`);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="fieldwork-reports-${new Date().toISOString().slice(0, 10)}.csv"`);
-    res.send('\uFEFF' + lines.join('\r\n'));
+    res.send('\uFEFF' + csv);
   })
 );
 
@@ -301,7 +291,7 @@ adminRouter.get(
         )
         select
           count(*) as total,
-          count(*) filter (where wr.status in ('COMPLETED','REVIEWED')) as completed,
+          count(*) filter (where wr.status in ('COMPLETED','REVIEWED','FLAGGED') and wr.check_out_at is not null) as completed,
           count(*) filter (where wr.status = 'WORKING') as working,
           count(*) filter (where wr.status = 'FLAGGED') as flagged,
           count(*) filter (where wr.risk_level in ('HIGH_RISK','CRITICAL')) as high_risk,
@@ -332,7 +322,7 @@ adminRouter.get(
         select
           days.d::text as day,
           count(wr.id) as total,
-          count(wr.id) filter (where wr.status in ('COMPLETED','REVIEWED')) as completed,
+          count(wr.id) filter (where wr.status in ('COMPLETED','REVIEWED','FLAGGED') and wr.check_out_at is not null) as completed,
           count(wr.id) filter (where wr.status = 'FLAGGED') as flagged
         from days
         left join work_reports wr
@@ -362,7 +352,8 @@ adminRouter.get(
         project_name: string;
         client_name: string;
         service_type: string;
-        executor_name: string;
+        executor_name: string | null;
+        assigned_executor_id: string | null;
         status: string;
         risk_score: number;
         risk_level: string;
@@ -382,7 +373,7 @@ adminRouter.get(
           p.project_name,
           p.client_name,
           p.service_type,
-          coalesce(u.name, 'Teknisi Lapangan') as executor_name,
+          u.name as executor_name, wr.executor_id as assigned_executor_id,
           wr.status,
           wr.risk_score,
           wr.risk_level,
@@ -391,8 +382,8 @@ adminRouter.get(
           wr.duration_seconds,
           wr.created_at
         from work_reports wr
-        join projects p on p.id = wr.project_id
-        left join users u on u.id = wr.executor_id
+        join projects p on p.id = wr.project_id and p.company_id = wr.company_id
+        left join users u on u.id = wr.executor_id and u.company_id = wr.company_id
         cross join bounds b
         where wr.company_id = $1
           and (wr.created_at at time zone $2)::date between b.start_date and b.end_date
@@ -453,14 +444,14 @@ adminRouter.get(
         projectName: r.project_name,
         clientName: r.client_name,
         serviceType: r.service_type,
-        executorName: r.executor_name,
+        executorName: reportExecutorLabel(r.assigned_executor_id, r.executor_name),
         status: r.status,
         riskScore: Number(r.risk_score ?? 0),
         riskLevel: r.risk_level,
         checkInValid: r.check_in_valid,
         checkInDistance: r.check_in_distance != null ? Number(r.check_in_distance) : null,
         durationSeconds: r.duration_seconds != null ? Number(r.duration_seconds) : null,
-        createdAt: r.created_at,
+        createdAt: recordedValue(r.created_at) ?? '',
       })),
     });
   })
@@ -472,11 +463,11 @@ adminRouter.get(
     const rows = await query(`
       select u.id, u.name, u.email, u.nip, u.phone, u.is_active,
         count(wr.id) as total_jobs,
-        count(wr.id) filter (where wr.status in ('COMPLETED','REVIEWED')) as completed_jobs,
+        count(wr.id) filter (where wr.status in ('COMPLETED','REVIEWED','FLAGGED') and wr.check_out_at is not null) as completed_jobs,
         count(wr.id) filter (where wr.risk_level in ('HIGH_RISK','CRITICAL')) as high_risk_jobs,
         avg(wr.duration_seconds) filter (where wr.duration_seconds is not null) as avg_duration
       from users u
-      left join work_reports wr on wr.executor_id = u.id
+      left join work_reports wr on wr.executor_id = u.id and wr.company_id = u.company_id
       where u.role = 'TEKNISI_LAPANGAN' and u.company_id = $1
       group by u.id
       order by u.name asc
@@ -527,7 +518,7 @@ adminRouter.get(
       where += " and p.locked_at is null";
     }
     
-    const countResult = await query("select count(*) as total from projects p left join users u on u.id = p.created_by " + where, params);
+    const countResult = await query("select count(*) as total from projects p left join users u on u.id = p.created_by and u.company_id = p.company_id " + where, params);
     const totalCount = parseInt(countResult[0].total, 10);
     
     const page = q.page || 1;
@@ -538,7 +529,7 @@ adminRouter.get(
     const limitIdx = params.length + 1;
     const offsetIdx = params.length + 2;
 
-    const rows = await query("select p.*, u.name as created_by_name from projects p left join users u on u.id = p.created_by " + where + " order by p.created_at desc limit $" + limitIdx + " offset $" + offsetIdx, queryParams);
+    const rows = await query("select p.*, u.name as created_by_name from projects p left join users u on u.id = p.created_by and u.company_id = p.company_id " + where + " order by p.created_at desc limit $" + limitIdx + " offset $" + offsetIdx, queryParams);
     
     res.json({
       totalCount,

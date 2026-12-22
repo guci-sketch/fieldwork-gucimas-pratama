@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, ShieldAlert, X } from 'lucide-react';
 import { MODAL_BACKDROP_VARIANTS, MODAL_PANEL_VARIANTS } from '@/shared/lib/motion';
 
@@ -30,33 +30,82 @@ interface ConfirmActionModalProps {
 
 export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request, onClose }) => {
   const [isPending, setIsPending] = useState(false);
+  const pendingLock = useRef(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const open = !!request;
 
   useEffect(() => {
-    if (!request) {
+    if (!open) {
+      pendingLock.current = false;
       setIsPending(false);
       return;
     }
+    lastFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    cancelRef.current?.focus({ preventScroll: true });
+    return () => {
+      const target = lastFocus.current;
+      requestAnimationFrame(() => {
+        if (target?.isConnected && !target.closest('[inert], [aria-hidden="true"], [hidden]') &&
+            !target.matches(':disabled') && (document.activeElement === document.body || panelRef.current?.contains(document.activeElement))) {
+          target.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const enabledControls = () => Array.from(panelRef.current?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], textarea:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]'
+    ) || []).filter(el => el.getClientRects().length);
+    const focusInside = () => (enabledControls()[0] ?? panelRef.current)?.focus({ preventScroll: true });
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isPending) {
-        onClose();
+      const panel = panelRef.current;
+      if (!panel || panel.closest('[inert]')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!pendingLock.current) onClose();
+      }
+      if (e.key === 'Tab') {
+        const controls = enabledControls(), first = controls[0], last = controls[controls.length - 1];
+        const active = document.activeElement;
+        if (!first || !panel.contains(active)) { e.preventDefault(); focusInside(); }
+        else if (e.shiftKey && (active === first || active === panel)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (active === last || active === panel)) { e.preventDefault(); first.focus(); }
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [request, isPending, onClose]);
+    const handleFocus = (event: FocusEvent) => {
+      if (panelRef.current && !panelRef.current.closest('[inert]') &&
+          !panelRef.current.contains(event.target as Node)) focusInside();
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('focusin', handleFocus);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('focusin', handleFocus);
+    };
+  }, [open, onClose]);
+
+  useEffect(() => { if (isPending) panelRef.current?.focus({ preventScroll: true }); }, [isPending]);
 
   const handleConfirmClick = async () => {
-    if (!request || isPending) return;
+    if (!request || pendingLock.current) return;
     if (!request.onConfirm) {
       onClose();
       return;
     }
+    pendingLock.current = true;
     setIsPending(true);
     try {
       await request.onConfirm();
       onClose();
     } catch {
       // Errors are surfaced by upstream handlers; unlock modal cleanly
+      pendingLock.current = false;
       setIsPending(false);
     }
   };
@@ -72,16 +121,16 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
 
   const confirmBtnClass =
     tone === 'danger'
-      ? 'bg-red-600 hover:bg-red-700 text-white'
+      ? 'bg-red-700 hover:bg-red-800 text-white'
       : tone === 'warning'
-      ? 'bg-amber-600 hover:bg-amber-700 text-white'
+      ? 'bg-amber-800 hover:bg-amber-900 text-white'
       : 'bg-[var(--tl-primary)] hover:bg-[var(--tl-primary-container)] text-[var(--tl-on-primary)]';
 
   const IconComp =
     tone === 'danger' ? ShieldAlert : tone === 'warning' ? AlertTriangle : CheckCircle2;
 
   return (
-    <AnimatePresence>
+    <>
       {request && (
         <motion.div
           variants={MODAL_BACKDROP_VARIANTS}
@@ -90,14 +139,17 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
           exit="exit"
           className="fixed inset-0 z-[140] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#0d1c2e]/65 backdrop-blur-xs"
           onClick={() => {
-            if (!isPending) onClose();
+            if (!pendingLock.current) onClose();
           }}
         >
           <motion.div
+            ref={panelRef}
+            tabIndex={-1}
+            aria-busy={isPending}
             role="dialog"
             aria-modal="true"
-            aria-labelledby="confirm-action-title"
-            aria-describedby="confirm-action-desc"
+            aria-labelledby={titleId}
+            aria-describedby={descriptionId}
             variants={MODAL_PANEL_VARIANTS}
             initial="initial"
             animate="animate"
@@ -115,13 +167,13 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
                 </div>
                 <div className="min-w-0 pt-0.5">
                   <h2
-                    id="confirm-action-title"
+                    id={titleId}
                     className="text-[15.5px] font-extrabold text-[var(--tl-text)] leading-snug"
                   >
                     {request.title}
                   </h2>
                   <p
-                    id="confirm-action-desc"
+                    id={descriptionId}
                     className="text-xs text-[var(--tl-text-variant)] leading-relaxed mt-1"
                   >
                     {request.description}
@@ -164,6 +216,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
             {/* Footer Action Buttons (Thumb-friendly min-h-[46px]) */}
             <div className="px-5 pt-2 pb-6 sm:pb-5 flex items-center gap-2.5">
               <button
+                ref={cancelRef}
                 type="button"
                 disabled={isPending}
                 onClick={onClose}
@@ -203,7 +256,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({ request,
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </>
   );
 };
 

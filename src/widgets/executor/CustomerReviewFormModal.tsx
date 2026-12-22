@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { PIC_TAGS, MIN_SIGNED_STROKE_PX, canOpenPicEvaluation, buildPicFeedback } from './picReviewIntegrity';
 import { debugStep, reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { ConfirmActionModal, useConfirmAction } from './ConfirmActionModal';
+import { initializeSignatureCanvas, signaturePointFromRect, type SignatureGeometry } from './signatureCanvas';
 
 interface CustomerReviewFormModalProps {
   initialName?: string;
@@ -53,7 +54,8 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
   const dialogRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const drawingRef = useRef(false);
+  const drawingRef = useRef<number | null>(null);
+  const geometryRef = useRef<SignatureGeometry | null>(null);
   const strokeRef = useRef(0);
   const previousPointRef = useRef<{x:number;y:number} | null>(null);
   const submitLock = useRef(false);
@@ -63,6 +65,17 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
   const { confirmRequest, confirmAction, closeConfirm } = useConfirmAction();
 
   useEffect(() => { headingRef.current?.focus(); }, [step]);
+  // Only the top confirmation may receive focus. The worksheet remains inert underneath.
+  useEffect(() => {
+    if (confirmRequest) return;
+    const guard = (event: FocusEvent) => {
+      if (dialogRef.current && !dialogRef.current.closest('[inert]') && !dialogRef.current.contains(event.target as Node)) {
+        headingRef.current?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener('focusin', guard);
+    return () => document.removeEventListener('focusin', guard);
+  }, [confirmRequest]);
 
   const trapFocus = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Tab' || confirmRequest) return;
@@ -83,78 +96,58 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
     if (step !== 'SIGN_STAGE') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
-
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 2.6;
-    ctx.strokeStyle = '#012d1d';
+    if (!geometryRef.current) geometryRef.current = initializeSignatureCanvas(canvas, 2.6);
   }, [step]);
 
   const getCoordinates = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    };
+    if (!canvas || !geometryRef.current) return null;
+    return signaturePointFromRect(canvas.getBoundingClientRect(), geometryRef.current, e.clientX, e.clientY);
   };
 
   const startDrawing = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const ctx = canvasRef.current?.getContext('2d');
-    if (!ctx) return;
-
-    drawingRef.current = true;
-
-    const { x, y } = getCoordinates(e);
-    previousPointRef.current = {x,y};
+    const canvas = canvasRef.current;
+    if (!canvas || drawingRef.current !== null || e.button !== 0) return;
+    if (!geometryRef.current) geometryRef.current = initializeSignatureCanvas(canvas, 2.6);
+    const ctx = canvas.getContext('2d');
+    const point = getCoordinates(e);
+    if (!ctx || !point) return;
+    drawingRef.current = e.pointerId;
+    previousPointRef.current = point;
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x, y);
+    ctx.moveTo(point.x, point.y);
+    ctx.lineTo(point.x, point.y);
     ctx.stroke();
-
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    canvas.setPointerCapture(e.pointerId);
   };
 
   const draw = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
+    if (drawingRef.current !== e.pointerId) return;
     const ctx = canvasRef.current?.getContext('2d');
-    if (!ctx) return;
-
-    const { x, y } = getCoordinates(e);
+    const point = getCoordinates(e);
+    if (!ctx || !point) return;
     const previous = previousPointRef.current;
-    if (previous) strokeRef.current += Math.hypot(x - previous.x, y - previous.y);
-    previousPointRef.current = { x, y };
+    if (previous) strokeRef.current += Math.hypot(point.x - previous.x, point.y - previous.y);
+    previousPointRef.current = point;
     if (strokeRef.current >= MIN_SIGNED_STROKE_PX) setHasSignature(true);
-    ctx.lineTo(x, y);
+    ctx.lineTo(point.x, point.y);
     ctx.stroke();
   };
 
   const stopDrawing = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    drawingRef.current = false; previousPointRef.current = null;
-    try {
-      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
+    if (drawingRef.current !== e.pointerId) return;
+    drawingRef.current = null; previousPointRef.current = null;
+    if (canvasRef.current?.hasPointerCapture(e.pointerId)) canvasRef.current.releasePointerCapture(e.pointerId);
   };
 
   const clearSignature = () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
-    strokeRef.current = 0; previousPointRef.current = null; drawingRef.current = false;
+    const ctx = canvas?.getContext('2d');
+    const geometry = geometryRef.current;
+    if (ctx && geometry) ctx.clearRect(0, 0, geometry.width, geometry.height);
+    const activePointer = drawingRef.current;
+    strokeRef.current = 0; previousPointRef.current = null; drawingRef.current = null;
+    if (activePointer !== null && canvas?.hasPointerCapture(activePointer)) canvas.releasePointerCapture(activePointer);
     setHasSignature(false);
   };
 
@@ -182,31 +175,48 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
     setStep('STRICT_BLIND_EVAL_STAGE');
   };
 
+  const discardAndClose = () => {
+    if (submitLock.current) return;
+    // Discard private handoff data on cancellation; it is never written to draft storage.
+    clearSignature();
+    setLockedSignatureBase64('');
+    setRating(0); setSelectedTags([]); setFeedback('');
+    setError('');
+    onClose();
+    requestAnimationFrame(() => {
+      const launcher = document.querySelector<HTMLButtonElement>('[data-testid="worksheet-sign-action"]');
+      if (launcher && !launcher.disabled && !launcher.closest('[inert]')) launcher.focus({ preventScroll: true });
+    });
+  };
+
   const handleRequestClose = () => {
-    if (hasSignature) {
+    if (submitLock.current) return;
+    const signed = step === 'STRICT_BLIND_EVAL_STAGE' || hasSignature || strokeRef.current > 0;
+    if (signed) {
       confirmAction({
         tone: 'danger',
-        title: 'Batalkan Tanda Tangan?',
-        description: 'Tanda tangan akan dihapus. Anda akan kembali ke lembar kerja.',
+        title: 'Batalkan pengesahan?',
+        description: 'Tanda tangan dan isian sementara akan dihapus. Anda akan kembali ke lembar kerja.',
         confirmLabel: 'Ya, Batalkan',
-        cancelLabel: 'Tetap di Sini',
-        onConfirm: () => onClose(),
+        cancelLabel: 'Kembali',
+        onConfirm: discardAndClose,
       });
       return;
     }
-    onClose();
+    discardAndClose();
   };
 
   useEffect(() => {
-    if (step !== 'SIGN_STAGE') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !confirmRequest) {
+      if (e.key === 'Escape' && !confirmRequest && !dialogRef.current?.closest('[inert]')) {
+        e.preventDefault();
+        e.stopPropagation();
         handleRequestClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [step, hasSignature, confirmRequest]);
+  }, [step, hasSignature, confirmRequest, submitting]);
 
   const handleRequestClearSignature = () => {
     confirmAction({
@@ -266,7 +276,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20 }}
         transition={{ duration: 0.18, ease: 'easeOut' }}
-        ref={dialogRef} onKeyDown={trapFocus} role="dialog" aria-modal="true" aria-labelledby="pic-sign-review-title"
+        ref={dialogRef} inert={!!confirmRequest} onKeyDown={trapFocus} role="dialog" aria-modal="true" aria-labelledby="pic-sign-review-title"
         className="tech-lite-shell bg-[var(--tl-card)] rounded-t-2xl sm:rounded-2xl w-full max-w-[430px] overflow-hidden flex flex-col max-h-[92dvh] shadow-2xl"
       >
         {/* Reference-matched Bottom-Sheet Header */}
@@ -379,7 +389,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                     onPointerDown={startDrawing}
                     onPointerMove={draw}
                     onPointerUp={stopDrawing}
-                    onPointerOut={stopDrawing}
+                    onLostPointerCapture={stopDrawing}
                     onPointerCancel={stopDrawing}
                     aria-label="Bidang tanda tangan pelanggan"
                     className="w-full h-full cursor-crosshair relative z-10"
@@ -454,7 +464,7 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                           className={
                             filled
                               ? 'fill-[var(--tl-secondary)] text-[var(--tl-secondary)]'
-                              : 'text-[var(--tl-outline-variant)]'
+                              : 'text-[var(--tl-outline)]'
                           }
                         />
                       </button>
@@ -509,6 +519,10 @@ export const CustomerReviewFormModal: React.FC<CustomerReviewFormModalProps> = (
                 <span>{submitting ? "Memproses…" : "Konfirmasi dan Selesaikan"}</span>
               </button>
 
+              <button type="button" disabled={submitting} onClick={handleRequestClose}
+                className="w-full min-h-11 rounded-xl bg-[var(--tl-container)] text-[var(--tl-text)] text-xs font-semibold disabled:opacity-60">
+                Batalkan pengesahan
+              </button>
               <p className="text-center text-[11px] text-[var(--tl-text-variant)]">
                 Setelah konfirmasi, serahkan kembali perangkat kepada teknisi.
               </p>

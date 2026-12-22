@@ -15,8 +15,8 @@ export const sample = {
 test('summary export flattens nested values, preserves zero and displays WIB', () => {
  const [row] = reportExportRows([sample]);
  assert.equal(row.Proyek,'Proyek Uji'); assert.equal(row.Klien,'Klien Uji'); assert.equal(row.Teknisi,'Teknisi Uji');
- assert.equal(row['Skor Risiko'],0); assert.equal(row.Tanggal,'2026-12-01 00:00:00 WIB');
- const pdf=buildTablePdf([row],['Tanggal','Proyek','Klien','Teknisi','Layanan','Status','Skor Risiko','Level Risiko'],'QA Synthetic').output();
+ assert.equal(row['Skor Risiko'],0); assert.equal(row["Tanggal Pembuatan"],'2026-12-01 00:00:00 WIB');
+ const pdf=buildTablePdf([row],['Tanggal Pembuatan','Proyek','Klien','Teknisi','Layanan','Status','Skor Risiko','Level Risiko'],'QA Synthetic').output();
  assert.ok(pdf.startsWith('%PDF')); assert.ok(pdf.includes('Proyek Uji')); assert.ok(pdf.includes('Klien Uji'));
  const bytes=XLSX.write(buildTableWorkbook([row]),{type:'buffer',bookType:'xlsx'});
  const workbook=XLSX.read(bytes,{type:'buffer'});
@@ -28,4 +28,14 @@ test('CSV escapes formulas, quotes and preserves fields; all formats reject empt
  assert.equal(csvCell('A,"B"'),'"A,""B"""'); assert.equal(csvCell(0),'"0"');
  assert.match(reportRowsToCsv(reportExportRows([sample])),/"Proyek Uji","Klien Uji","Teknisi Uji"/);
  assert.throws(()=>reportRowsToCsv([])); assert.throws(()=>buildTableWorkbook([])); assert.throws(()=>buildTablePdf([],['ID'],'QA'));
+});
+
+test('RUN-AD strict WIB timestamp, invalid or absent values, zero duration and formula-safe CSV', () => {
+  const [row] = reportExportRows([{...sample, createdAt:'2026-12-01T09:00:00', checkInAt:'2026-02-31T09:00:00Z', checkOutAt:'2026-12-01T09:00:00+07:00', durationSeconds:0}]);
+  assert.equal(row['Tanggal Pembuatan'], '');
+  assert.equal(row['Check-in'], '');
+  assert.equal(row['Check-out'], '2026-12-01 09:00:00 WIB');
+  assert.equal(row['Durasi (detik)'], 0);
+  assert.equal(reportExportRows([{...sample, durationSeconds:null}])[0]['Durasi (detik)'], '');
+  for (const v of ['\uFEFF=FORMULA()', '  -FORMULA()', '\rTEXT', '\tTEXT', '\nTEXT']) assert.equal(csvCell(v), '"' + "'" + v + '"');
 });

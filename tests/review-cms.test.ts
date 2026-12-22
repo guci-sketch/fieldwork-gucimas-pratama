@@ -18,8 +18,8 @@ test('Completion requires two signatures; missing or invalid signature is reject
 test('Operational dashboard: actual report status counts, no claim of perfect zero-fraud', () => {
   const created_at = '2026-12-13T02:00:00Z'
   const rows: RawOperationalReportRow[] = [
-    {id:'complete',status:'COMPLETED',risk_level:'NORMAL',risk_score:0,created_at},
-    {id:'reviewed',status:'REVIEWED',risk_level:'REVIEW',risk_score:40,created_at},
+    {id:'complete',status:'COMPLETED',risk_level:'NORMAL',risk_score:0,created_at,check_out_at:'2026-12-13T03:00:00Z'},
+    {id:'reviewed',status:'REVIEWED',risk_level:'REVIEW',risk_score:40,created_at,check_out_at:'2026-12-13T03:00:00Z'},
     {id:'working',status:'WORKING',risk_level:'NORMAL',risk_score:0,created_at},
     {id:'ready',status:'READY',risk_level:'NORMAL',risk_score:0,created_at},
     {id:'flagged',status:'FLAGGED',risk_level:'HIGH_RISK',risk_score:60,created_at},

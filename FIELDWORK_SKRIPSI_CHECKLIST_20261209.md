@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (22 Desember 2026, RUN-AC v61):** kandidat RUN-AC lokal: 560 total / 553 PASS / 7 SKIP / 0 FAIL, 23 focused PASS, lint & build PASS. 7 defect diperbaiki di source; staging masih RUN-AB terakhir diverifikasi; GPS perangkat nyata, self-claim hingga checkout, ekspor aktual, SQL AB clone, runtime keamanan dan restore masih pending. Database staging terakhir diketahui bersama ERP; hanya fixture dummy baru diizinkan. **GO LIVE HOLD / NO-GO data riil.**
+**Status keseluruhan (22 Desember 2026, RUN-AD v63):** kandidat lokal RUN-AD-20261222; 17/19 kelompok defect mempunyai perbaikan source lokal; AD-02 dan AD-04 P1 mitigasi saja, OPEN (clone dan transaksi atomik). Regresi final Asia/Jakarta dan UTC masing-masing 588 total / 581 PASS / 7 SKIP / 0 FAIL; typecheck dan build PASS. Staging AC marker pernah terverifikasi; staging AD belum dideploy/diuji. Tidak ada mutasi DB atau source ERP/DIPMS. **READY FOR STAGING UAT; GO LIVE HOLD / NO-GO data riil.**
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -994,3 +994,53 @@ Baseline ZIP RUN-AB; marker AC-20261221. Tidak mengubah DB/deployment/ERP/DIPMS.
 - [ ] AC-U11 — clone, backup/restore, AB SQL dan runtime RLS/storage/concurrency, compatibility ERP, credentials, owner approval. Jangan APPLY di DB bersama.
 
 Report: FIELDWORK_RUN_AC_MAINFLOW_QA_20261222.md. Keputusan GO LIVE HOLD; kandidat dapat dideploy untuk UAT.
+
+
+### RUN-AC — multidisciplinary staging audit (22 Desember 2026, v62)
+- [x] AC-ST01–02 / AC-DEP subset — browser HTML marker RUN-AC-20261221 dan API health ok:true/release sama, commit 33cb93720dc15e6d70cf9bd7cad02acec653811b. Bukan full source hash atau DB verification.
+- [x] AC-ST03 — existing Teknisi session GPS gate "Akses lokasi terputus" tampil, mencegah akses sebelum GPS. UI PASS.
+- [x] AC-ST04 — klik Sambungkan Kembali; tetap GPS gate. BLOCKED pemulihan cloud, bukan bukti bug HP.
+- [x] AC-REG rerun — TZ Asia/Jakarta test:all 560 total / 553 PASS / 7 SKIP / 0 FAIL exit 0; Kei independen 82 PASS, Izumi 28 + 17 PASS (overlapping suite; tidak dijumlahkan), lint/build historis kandidat.
+- [x] Review actual internal specialist — Izumi (content/export), Nia (UX), Diara (architecture), Akari (operational), Kei (QA/security), Ayling (live browser, integration). Findings merged into AD-01–19. Local source not modified.
+- [ ] AD-01 — Admin read path auto reconciliation inserts, no-write read contract, atomic explicit import decision. P1 OPEN; live Admin safety BLOCKED.
+- [ ] AD-02 — signed content integrity/version and concurrent team changes. P1 conditional; clone required.
+- [ ] AD-03 — false completion metrics/issue CTA/status; local synthetic repro. P1 OPEN.
+- [ ] AD-04 — active owner suspension/handover risk. P1 conditional; clone required.
+- [ ] AD-05–06 — alternate direct review and wrong-tenant join hardening. P1 conditional/static; no observed live leak.
+- [ ] AD-07 — GPS provisional/null/photo integrity across UI/backend. P2 local repro + static.
+- [ ] AD-08–09 — planned vs observed/treatment and roster vs attendance. P1 OPEN.
+- [ ] AD-10–12 — safe feedback recovery/issue UI, validation and modal focus/contrast, signature resize. P2 OPEN.
+- [ ] AD-13–15 — gallery provenance/process index, CSV timezone/formula/zero, missing schedule/photo error. P2 OPEN.
+- [ ] AD-16–17 — actionable priority dashboard and sanitized errors. P2 OPEN.
+- [ ] AD-18–19 — truthful export wording/draft labels and portal focus. P3 pending; optional requirement PIC title on final report must clarify separately.
+- [ ] AC-ST05 / AC-U01–02 Admin live — do not browse unsafe read paths until fixed or verified isolated environment.
+- [ ] AC-ST06–08 / AC-U03–11 — verified DB identity, actual GPS phone, fixture claim/treatment/PIC/checkout, export, role/security, clone restore/SQL AB; remain blocked/not run. No SQL or existing-data mutations this audit.
+
+Report: FIELDWORK_RUN_AC_STAGING_MULTI_AGENT_AUDIT_20261222.md. Next recommended batch RUN-AD; blueprint/WBS in report. GO LIVE HOLD.
+
+
+### RUN-AD — implementation & local regression (22 Desember 2026, v63)
+Baseline audit v62, marker kandidat RUN-AD-20261222. Status x hanya menandakan perubahan/tes lokal yang dilakukan; bukan runtime staging.
+- [x] AD-01 — hapus rekonsiliasi SPK otomatis dari read path; explicit atomic import ditunda, live no-write navigation pending.
+- [ ] AD-02 — P1 OPEN/MITIGATED: stale content checks di aplikasi sebelum PIC, setelah PIC dan checkout; server revision atomik dan uji concurrent membutuhkan clone.
+- [x] AD-03 — actual checkout requirement, issue status/KPI/history/share, regression lokal.
+- [ ] AD-04 — P1 OPEN/MITIGATED: preflight scoped open task lead/team dan fail closed saat uncertain; belum atomic, direct RPC/race masih harus ditutup clone.
+- [x] AD-05–06 — endpoint review alternatif 410, caller RPC utama dipertahankan, tenant-matched JOIN; test local, clone runtime pending.
+- [x] AD-07 — scoped creator role, provenance canonical/provisional/unknown, null evidence, backend progress marker; real GPS/RLS pending.
+- [x] AD-08–09 — observed vs planned/monitoring, roster bukan kehadiran, test PDF/report.
+- [x] AD-10–12 — recovery private feedback, issue UI + receipt, error/focus/contrast, signature canvas mapping; HP/keyboard pending.
+- [x] AD-13–15 — gallery metadata, ordinals, strict WIB/formula-safe CSV/zero, missing schedule and download error.
+- [x] AD-16–17 — severity-tier dashboard, actual checkout KPI, redacted diagnostics.
+- [x] AD-18–19 — draft export, truthful download, executor load/retry, portal close on GPS lock.
+- [x] AD-REG — integrated test:all Asia/Jakarta and UTC each 588 total / 581 PASS / 7 non-thesis SKIP / 0 FAIL; lint & build exit 0.
+- [x] AD-CLONE-PREFLIGHT — SQL read-only with default-deny acknowledgement and 14 test scenarios prepared, static validation only; no APPLY/revert provided.
+- [x] AD-PKG — source candidate and clone-only diagnostic ZIP, QA report; historical SQL unchanged.
+- [ ] AD-DEP — user deploy to Fieldwork Skripsi staging, verify marker/API and DB identity. No shared DB migration.
+- [ ] AD-U01–02 — Admin no mutation navigation, KPI/filter, create authorized dummy task/team, review/issue.
+- [ ] AD-U03–04 — real phone GPS permissions, claim/notifications/provisional, camera/gallery, actual PCO and AR monitoring, errors.
+- [ ] AD-U05–06 — signature rotation/recovery, PIC phone/custom role, hidden rating, checkout and receipt, actual PDF/CSV/XLSX/ZIP and WhatsApp draft no-send.
+- [ ] AD-U07 — role negative tests and legacy account endpoint ACL on isolated clone; no real customer or existing record edits.
+- [ ] AD-U08 — AD02/04 atomic revision/suspend/multi-client testing, backup/restore, AB SQL clone verification; 14 dedicated race/privilege scenarios.
+- [ ] AD-U09 — Go Live owner signoff, P1 closure, production readiness; HOLD.
+
+Report: FIELDWORK_RUN_AD_IMPLEMENTATION_QA_20261222.md. No deployment or live blackbox RUN-AD in this turn. ERP and DIPMS excluded, no database changes.

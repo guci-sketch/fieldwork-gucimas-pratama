@@ -1,6 +1,7 @@
 import { WorkReport } from '@/entities/types';
 import { matchesTaskReference, isTermiteService, wibDateKey, taskDateKey } from './techLiteUtils';
 import { parseRecordedInstant } from '@/shared/utils/pdfReportHelpers';
+import { hasActualCheckout } from './taskPerformance';
 
 export type HistoryCategoryFilter = 'ALL' | 'AR' | 'PCO';
 export type HistoryDatePreset = 'ALL' | 'TODAY' | 'WEEK' | 'MONTH';
@@ -125,6 +126,7 @@ export function filterHistoryReports<T extends WorkReport>(
     if (options.category === 'AR' && !isTermiteService(rep.serviceType)) return false;
     if (options.category === 'PCO' && isTermiteService(rep.serviceType)) return false;
     if (options.status && options.status !== 'ALL' && rep.status !== options.status) return false;
+    if (options.status === 'COMPLETED' && !hasActualCheckout(rep)) return false;
 
     if (q) {
       const haystack = [
@@ -222,14 +224,14 @@ export function buildHistorySummaryStats(
 }
 
 export function countHistoryByStatus(
-  reports: ReadonlyArray<Pick<WorkReport, 'status'>>
+  reports: ReadonlyArray<Pick<WorkReport, 'status' | 'checkOutAt'>>
 ): HistoryStatusCounts {
   let completed = 0;
   let reviewed = 0;
   let flagged = 0;
 
   for (const rep of reports) {
-    if (rep.status === 'COMPLETED') completed += 1;
+    if (rep.status === 'COMPLETED' && hasActualCheckout(rep)) completed += 1;
     else if (rep.status === 'REVIEWED') reviewed += 1;
     else if (rep.status === 'FLAGGED') flagged += 1;
   }
@@ -242,7 +244,8 @@ export function countHistoryByStatus(
   };
 }
 
-export function getHistoryStatusMeta(status?: string | null): HistoryStatusMeta {
+export function getHistoryStatusMeta(status?: string | null, checkOutAt?: string | null): HistoryStatusMeta {
+  if (status === 'COMPLETED' && checkOutAt !== undefined && !parseRecordedInstant(checkOutAt)) return {label: 'Checkout belum tercatat', tone: 'flagged'};
   switch (status) {
     case 'REVIEWED':
       return { label: 'Ditinjau', tone: 'reviewed' };

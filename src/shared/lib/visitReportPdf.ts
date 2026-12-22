@@ -16,7 +16,7 @@ import type { Letterhead } from './quotationLetterPdf';
 import { GUCI_LETTERHEAD } from './quotationLetterPdf';
 import { DOC_TIMEZONE } from './quotationConfig';
 import type { WorkReport } from '@/entities/types';
-import { buildPdfWorkTimes, formatWibCalendarDate, needsRasterizationForPdf } from '@/shared/utils/pdfReportHelpers';
+import { buildPdfWorkTimes, formatWibCalendarDate, hasActualCheckout, needsRasterizationForPdf } from '@/shared/utils/pdfReportHelpers';
 import { signatureImageSource } from '@/shared/utils/storedSignatureImage';
 import {
     resolveReportCategoryMode,
@@ -45,6 +45,10 @@ export interface VisitReportData {
     waktuKerja?: string;
     durasi?: string;
     petugas: string;
+    /** The roster is not an assertion of attendance or signatory identity. */
+    petugasSignatureName?: string;
+    plannedTargets?: string[];
+    isInternalDraft?: boolean;
     jenisPekerjaan: string;
     chemicalSummary?: string;
     /** Khusus Laporan Anti Rayap: informasi titik bor, luas area m2, & masa garansi */
@@ -121,7 +125,7 @@ class VisitRenderer {
             : defaultTitle;
 
         doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
-        const titleLines = doc.splitTextToSize(`${effectiveTitle.toUpperCase()} - ${d.customerName.toUpperCase()}`, TW - 6) as string[];
+        const titleLines = doc.splitTextToSize(`${d.isInternalDraft ? "DRAF INTERNAL - PEKERJAAN BELUM SELESAI: " : ""}${effectiveTitle.toUpperCase()} - ${d.customerName.toUpperCase()}`, TW - 6) as string[];
         for (const line of titleLines) {
             this.ensure(6);
             doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
@@ -160,7 +164,7 @@ class VisitRenderer {
             this.y += 1;
         };
         row('ID Customer', d.idCustomer ?? '-', 'Tanggal mulai', d.tanggal ? formatWibCalendarDate(d.tanggal) : 'Belum tercatat');
-        row('Customer', d.customerName, 'Petugas', d.petugas);
+        row('Customer', d.customerName, 'Tim tercatat', d.petugas);
         row(
             'Kategori',
             d.kategori || (this.isTermite ? 'Anti Rayap (Termite Control)' : 'Pest & Rodent Control'),
@@ -169,6 +173,9 @@ class VisitRenderer {
         );
         if (d.jadwal !== undefined || d.durasi !== undefined) {
             row('Tanggal jadwal', d.jadwal ?? 'Belum tercatat', 'Durasi', d.durasi ?? 'Belum tercatat');
+        }
+        if (d.plannedTargets?.length) {
+            row('Target rencana', d.plannedTargets.join(', '));
         }
         if (this.isTermite && d.warrantyStatusLabel) {
             row('Status Garansi', d.warrantyStatusLabel, 'Metode Utama', d.jenisPekerjaan);
@@ -265,7 +272,7 @@ class VisitRenderer {
         const bw = 50, bh = 24, gap = 3, x2 = PW - MR - bw, x1 = x2 - bw - gap;
         const nameFontSize = 8.8, lineHeight = 4.2, inset = 3, titleH = 6;
         doc.setFont('helvetica', 'normal'); doc.setFontSize(nameFontSize);
-        const names = [d.petugas, d.customerNama].map(name =>
+        const names = [d.petugasSignatureName ?? d.petugas, d.customerNama].map(name =>
             doc.splitTextToSize(name?.trim() || 'Nama belum tercatat', bw - 2 * inset) as string[]
         );
         const sigs = [d.petugasSignature, d.customerSignature];
@@ -461,7 +468,7 @@ type VisitEvidence = ParsedVisitNotes & {
     area?: string;
 };
 
-function recordedVisitEvidence(report: WorkReport): VisitEvidence {
+export function recordedVisitEvidence(report: WorkReport): VisitEvidence {
     const hasTreatment = Boolean(report.treatmentRecord);
     const parsed = parseVisitNotes(report.treatmentRecord?.technicianNotes || report.notes);
     const { cleanNotes, findings, tagState } = parsed;
@@ -508,10 +515,40 @@ function recordedVisitEvidence(report: WorkReport): VisitEvidence {
     return result(tagState === 'VALID' ? 'FOUND' : 'LEGACY');
 }
 
-function actualWorkLabel(operation: VisitEvidence['operation'], isTermite: boolean): string {
+export function actualWorkLabel(operation: VisitEvidence['operation'], isTermite: boolean): string {
     if (operation === 'MONITORING') return 'Monitoring saja (tanpa treatment)';
     if (operation === 'TREATMENT') return isTermite ? 'Treatment Anti Rayap' : 'Treatment Pest Control';
     return 'Jenis pekerjaan belum tercatat';
+}
+
+/** Planned focus is separate from actual observations, even when the observed result is NONE. */
+export function reportPlannedTargets(report: Pick<WorkReport, 'targetFocus' | 'focusTarget'>): string[] {
+    const targets = report.targetFocus?.length ? report.targetFocus : [report.focusTarget];
+    return Array.from(new Set(targets.map(t => t?.trim()).filter((t): t is string => Boolean(t))));
+}
+
+/** One presentation model for the screen and exported inspection findings. */
+export function reportObservedPestLabels(evidence: VisitEvidence): string[] {
+    switch (evidence.result) {
+        case 'FOUND': return evidence.findings.map(f => `${f.pestName} (${f.quantity})`);
+        case 'NONE': return ['Tidak ditemukan hama'];
+        case 'AMBIGUOUS': return ['Temuan belum terverifikasi'];
+        case 'LEGACY': return ['Temuan belum tercatat'];
+    }
+}
+
+/** Names in a report only establish recorded team membership; no individual attendance data. */
+export function reportRoster(report: Pick<WorkReport, 'teamMembers' | 'executorName'>) {
+    const people: Array<{ name: string; role: string; label: string }> = [];
+    const executor = report.executorName?.trim();
+    if (executor) people.push({ name: executor, role: 'Penanggung jawab', label: 'Tercatat dalam tim' });
+    for (const member of Array.isArray(report.teamMembers) ? report.teamMembers : []) {
+        const name = member.name?.trim();
+        if (name && !people.some(p => p.name === name)) {
+            people.push({ name, role: member.role?.trim() || 'Anggota tim', label: 'Tercatat dalam tim' });
+        }
+    }
+    return people;
 }
 
 export function findingsFromReport(report: WorkReport): VisitFinding[] {
@@ -520,7 +557,6 @@ export function findingsFromReport(report: WorkReport): VisitFinding[] {
 
 function visitFindings(report: WorkReport, evidence: VisitEvidence): VisitFinding[] {
     const t = report.treatmentRecord;
-    const isTermite = resolveReportCategoryMode(report.serviceType) === 'AR';
     const parsed = evidence;
     if (evidence.result === 'FOUND') {
         return parsed.findings.map(f => ({
@@ -544,24 +580,12 @@ function visitFindings(report: WorkReport, evidence: VisitEvidence): VisitFindin
         return [{ hama: 'Tidak ditemukan hama', quantity: 0, penanganan, lokasi: evidence.area || '-', notes: parsed.cleanNotes }];
     }
 
-    if (isTermite) {
-        const pts = t?.drillingPointsCount && t.drillingPointsCount > 0 ? t.drillingPointsCount : '-';
-        const loc = t?.areaPlafon || 'Lokasi perlakuan belum tercatat';
-        return [
-            {
-                hama: report.targetFocus?.length ? report.targetFocus.join(', ') : report.focusTarget || 'Target belum tercatat',
-                quantity: pts,
-                penanganan,
-                lokasi: loc,
-                notes: parsed.cleanNotes || report.notes || 'Belum ada catatan hasil.',
-            },
-        ];
-    }
-
-    const targets = report.targetFocus?.length ? report.targetFocus : report.focusTarget ? [report.focusTarget] : [humanize(report.serviceType)];
-    const notes = parsed.cleanNotes || report.notes || '-';
-    const lokasi = report.targetFocus?.length && report.focusTarget ? report.focusTarget : '-';
-    return targets.map(h => ({ hama: h, quantity: '-', penanganan, lokasi, notes }));
+    // Planned targets and number of drilled points describe the scope, not observations.
+    // Neither can stand in for missing actual pest findings.
+    return [{
+        hama: 'Temuan belum tercatat', quantity: '-', penanganan,
+        lokasi: '-', notes: parsed.cleanNotes || 'Belum ada catatan hasil.',
+    }];
 }
 
 export function visitReportFromWorkReport(
@@ -601,15 +625,14 @@ export function visitReportFromWorkReport(
             : 'Perlakuan Anti Rayap Terjadwal'
         : undefined;
 
-    const teamNames = Array.isArray(report.teamMembers) && report.teamMembers.length > 0
-        ? Array.from(new Set(report.teamMembers.map(m => m.name?.trim()).filter(Boolean)))
-        : [];
-    const petugasLabel = [...new Set([report.executorName, ...teamNames].filter(Boolean))].join(', ');
+    const petugasLabel = reportRoster(report).map(p => p.name).join(', ') || 'Nama belum tercatat';
 
     return {
         letterhead: o.letterhead,
         reportMode,
         judul: o.judul,
+        isInternalDraft: !hasActualCheckout(report),
+        plannedTargets: reportPlannedTargets(report),
         tampilkanFooter: o.tampilkanFooter,
         idCustomer: o.idCustomer ?? '-',
         customerName: report.clientName || report.projectName,
@@ -617,12 +640,13 @@ export function visitReportFromWorkReport(
         alamat: report.projectAddress,
         ...workTimes,
         petugas: petugasLabel,
+        petugasSignatureName: report.executorName?.trim() || 'Nama belum tercatat',
         // The template default applies to previews, not authoritative performed work.
         jenisPekerjaan: actualWorkLabel(parsed.operation, isTermite),
         chemicalSummary,
         termiteTechnicalSummary,
         warrantyStatusLabel,
-        findings: parsed.result === 'AMBIGUOUS' ? visitFindings(report, parsed) : o.findings ?? visitFindings(report, parsed),
+        findings: visitFindings(report, parsed),
         catatan: [parsed.cleanNotes, t?.safetyNotes && `Catatan keselamatan: ${t.safetyNotes}`].filter(Boolean).join('\n'),
         saran: o.saran,
         petugasSignature: o.petugasSignature ?? report.technicianSignature ?? undefined,

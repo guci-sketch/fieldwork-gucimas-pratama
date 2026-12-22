@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { WorkReport } from '@/entities/types';
 import { buildActualWorksheetSubmission, type ActualWorksheetInput, type WorksheetMethod } from '@/widgets/executor/worksheetDataIntegrity';
 import { buildPdfWorkTimes, buildReportPdfFilename } from '@/shared/utils/pdfReportHelpers';
-import { generateVisitReportPDF, visitReportFromWorkReport } from './visitReportPdf';
+import { generateVisitReportPDF, visitReportFromWorkReport, recordedVisitEvidence, reportObservedPestLabels, reportPlannedTargets, reportRoster } from './visitReportPdf';
 
 const TECH_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAAAwCAIAAAAZy+Y5AAACS0lEQVR4nO2bzW3DMAxGk6I7ZJtMk7E8jbfxFOlBgCDYskzxR/7E8qGHHgKb9BNpKVKe3+/3Efjl5+4AAltCsHNCsHNCsHNCsHNCsHNCsHN+7w7glNf7k/7Z1uXeSKYGtIKz3UAIqOBEqt2QLQFRcBhVpE/w6/1Jf0bRlKTyjRewEGYF2zmuXhm5plNssBF2CE45mJbUdDPn0i6mY/472C6fnV3YqdZxOAIGSRVclq9RPoBPh4LpM5HDrGC7FjpXcy7BdEwS3Hj7aiXTvg5alz6bKwCOTv47WHHAzjW3okSLMxavBTfKV7cpte0aue9d1l/avbFRV+8o3WzY1kWYSe/zZZse1mnyM5FEy4iqyoVg+tpXmIz6g6imfTaN6Aqe8skBjssEG7dQ2C6UJNNVVelGx7vQXUrobQBGjoleMy3B9PLlNWr23KqxRDGCF6qi416vGeUNf0Ym1p+nXLDdpSWTfKFjttfMqeDeb557M+FNecavo+RLOEZ7k3vNaFYwI5MpFr4PpTgvh76i18yz+tsk9sYRcbwDfrNRTVkxzsalLLxmlE90UJb5gHar6MZ5fDLl6YltXdKf/EY7Ki1auO9LbNT/ym6+1G7neMBDMDyTNdfZjHI/w05A3ls0qtcje8EqxzYuGzVy+VqX1+DcrSq46hi2fI8gD8Eu9oIVW4fdjNQI2MAkjDgXbboMUAR/CDKwFYx5iuUMlyex61906OKyMmYB8acrgSIjBLtsfbMwokUHNxIt2jkh2Dkh2Dkh2Dkh2Dkh2Dkh2Dl/BBGHK99UbEIAAAAASUVORK5CYII=';
 const PIC_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAAAwCAIAAAAZy+Y5AAACTElEQVR4nO2cTY7DMAiF3VHv0Nv0ND1WT9Pb9BSdhaUosvMDhGcw4lt10XEwjwdJrM7t9/uVJC5/1gEkWFLg4KTAwUmBg5MCBycFDs7dOoBSSnk8X/XD9/O2jSQe9g5e1E0QGAvceDfFVseyRUfqzG73Yt+il4zMa2LPMW8I/Hi+BkTsOSksnE8ZGwe7bWhc/G9kQ2B0JR4kxacJ9ug34jD+0Q72X/JEZtnItsCgSqQkxaEJeiZqQgYzGFTyNafozK7vQJ17t7IrsHol0pcSJG6t7pi7hynULcMcLKh6uk794giN6Vtw1aWPBNYKFNrTmsWh/R+3Pg64g2WpodTWMg6bhokbLvQt+DExVmBc4VNWVsnvvN6tnAisUomy1Bxc+jTpWsP4irpOTAx08NI/Ecuernxd40m92+z3/Ljw+3nXacfaJ6hyWUmvkde/4oqkou4SgAyVHELOg7Vqv6kt2c2OIE263hWUl2IMpBbNGieIzrZ3w0yBOws9dGbFGJRnsHp2+ucfMRSNQfGzuohuDFSBiQ+m6y+roDULm9U2LxTMuxX9u2jd7Gi9nzrWGPqSmW5iRIWpCYx74FPv9k2oHoyLC4Mh8JU3D07owxsT+amJcWEoOHgWdSvrXDuJHBoGT+C+Ep3kSICTyNFhXHKwkxxxUXz04l50/PhnC9wHOpe6FejhMZEx9pA72Pyc5CLj1TUZ/xKBTVpcJEaONonAk45eD4z3htzBqa6A8d645T9CG4zs9FBMChwc+98HJ1BS4OCkwMFJgYOTAgfnH/hhq/oTSycgAAAAAElFTkSuQmCC';
@@ -294,4 +294,39 @@ test('RUN-AB ambiguous authoritative evidence cannot be masked by a supplied PDF
   assert.match(pdf, /Jenis pekerjaan belum tercatat/);
   assert.ok(pdf.includes('(Temuan belum) Tj') && pdf.includes('(terverifikasi) Tj'), 'Unknown result wraps in the PDF findings cell');
   assert.doesNotMatch(pdf, /TEMUAN_HAMA_JSON/);
+});
+
+test('RUN-AD shared UI/PDF evidence preserves known monitoring zero, found, legacy unknown and separate planned targets for AR and PCO', () => {
+  for (const serviceMode of ['PCO', 'AR'] as const) {
+    const base = { ...report, serviceType: serviceMode === 'AR' ? 'TERMITE_CONTROL' as const : 'GENERAL_PEST_CONTROL' as const, targetFocus: ['Target Rencana QA'] };
+    const zeroNotes = buildActualWorksheetSubmission({...monitoring, serviceMode, findingsMode: 'NONE'}, methods).monitoringNotes;
+    const zero = {...base, notes: zeroNotes};
+    assert.equal(recordedVisitEvidence(zero).operation, 'MONITORING');
+    assert.deepEqual(reportObservedPestLabels(recordedVisitEvidence(zero)), ['Tidak ditemukan hama']);
+    assert.equal(visitReportFromWorkReport(zero, options).findings[0].hama, 'Tidak ditemukan hama');
+    assert.deepEqual(reportPlannedTargets(zero), ['Target Rencana QA']);
+    const legacy = {...base, notes: 'Catatan lama.'};
+    assert.deepEqual(reportObservedPestLabels(recordedVisitEvidence(legacy)), ['Temuan belum tercatat']);
+    assert.equal(visitReportFromWorkReport(legacy, options).findings[0].hama, 'Temuan belum tercatat');
+    assert.deepEqual(visitReportFromWorkReport(legacy, options).plannedTargets, ['Target Rencana QA']);
+    const found = {...base, notes: buildActualWorksheetSubmission({...monitoring, serviceMode, termiteEntries: [{name:'Rayap',selected:true,quantity:3,locationNote:'Pondasi'}]}, methods).monitoringNotes};
+    const expected = serviceMode === 'AR' ? 'Rayap (3)' : 'Tikus (2)';
+    assert.deepEqual(reportObservedPestLabels(recordedVisitEvidence(found)), [expected]);
+    const invalid = {...base, notes: 'Monitoring saja (tanpa treatment). Area: Gudang. Hasil inspeksi: tidak ditemukan hama. [TEMUAN_HAMA_JSON:[]]'};
+    assert.deepEqual(reportObservedPestLabels(recordedVisitEvidence(invalid)), ['Temuan belum terverifikasi']);
+  }
+});
+test('RUN-AD roster names are not attendance and signature name is executor only', async () => {
+  const base = {...report, teamMembers: [{name:'Manual QA', isManual:true}, {name:'Rekan QA', role:'Anggota'}]};
+  assert.deepEqual(reportRoster(base).map(p => [p.name,p.label]), [
+    [base.executorName,'Tercatat dalam tim'], ['Manual QA','Tercatat dalam tim'], ['Rekan QA','Tercatat dalam tim'],
+  ]);
+  const data = visitReportFromWorkReport(base, options);
+  assert.equal(data.petugasSignatureName, base.executorName);
+  assert.match(data.petugas, /Manual QA/);
+  const draft = visitReportFromWorkReport({...base, status:'FLAGGED', checkOutAt:null}, options);
+  assert.equal(draft.isInternalDraft, true);
+  const docText = Buffer.from(await generateVisitReportPDF(draft).arrayBuffer()).toString('latin1');
+  assert.match(docText, /DRAF INTERNAL/);
+  assert.match(docText, /Tim tercatat/);
 });

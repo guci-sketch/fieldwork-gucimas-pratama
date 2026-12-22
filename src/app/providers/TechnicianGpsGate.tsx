@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react';
 import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
 import { gpsFailureKind, gpsHelp, queryLocationPermission, readFreshDeviceLocation, type GpsFailureKind } from '@/shared/utils/deviceGps';
+import { TechnicianGpsGateBlockedContext } from "./technicianGpsGateContext";
 import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 
 type GateState = 'checking' | 'prompt' | 'ready' | GpsFailureKind;
@@ -74,10 +75,22 @@ export function TechnicianGpsGate({ children, onLogout }: { children: ReactNode;
     };
   }, [update, verify]);
 
-  useEffect(() => { if (state !== 'ready') (dialog.current?.querySelector<HTMLButtonElement>('[data-testid="gps-recovery-action"]:not(:disabled)') || logoutButton.current)?.focus(); }, [state]);
   const blocked = state !== 'ready';
+  useEffect(() => {
+    if (!blocked) return;
+    const focusGate = () => (dialog.current?.querySelector<HTMLButtonElement>('[data-testid="gps-recovery-action"]:not(:disabled)') || logoutButton.current)?.focus({ preventScroll: true });
+    focusGate();
+    // A portalled dialog may restore focus during its close cleanup. Keep focus in
+    // this recovery screen while blocked, including programmatic focus.
+    const guard = (event: FocusEvent) => {
+      if (dialog.current && !dialog.current.contains(event.target as Node)) focusGate();
+    };
+    document.addEventListener('focusin', guard);
+    const frame = requestAnimationFrame(focusGate);
+    return () => { document.removeEventListener('focusin', guard); cancelAnimationFrame(frame); };
+  }, [blocked, state]);
   return <>
-    {admitted && <div inert={blocked}>{children}</div>}
+    {admitted && <TechnicianGpsGateBlockedContext.Provider value={blocked}><div inert={blocked}>{children}</div></TechnicianGpsGateBlockedContext.Provider>}
     {blocked && <section ref={dialog} onKeyDown={event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); }
       if (event.key !== 'Tab') return;

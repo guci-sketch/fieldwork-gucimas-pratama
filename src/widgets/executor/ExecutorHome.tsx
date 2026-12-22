@@ -1,4 +1,4 @@
-import { calculateTechnicianCompletionStats, formatTaskElapsedTime } from './taskPerformance';
+import { calculateTechnicianCompletionStats, formatTaskElapsedTime, hasActualCheckout, isTerminalReport, terminalReportLabel } from './taskPerformance';
 import { gpsFailureKind, gpsHelp, readFreshDeviceLocation } from '@/shared/utils/deviceGps';
 import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { isUsableLocation, requireUsableLocation } from '@/shared/utils/locationEvidence';
@@ -33,6 +33,7 @@ import {
   TreatmentInput,
   EvidencePayload,
   AttendanceStateUnknownError,
+  reportFieldIssueToDb,
 } from '@/shared/api/workReports';
 import { createProject, CreateProjectInput } from '@/shared/api/projects';
 import { taskSyncError } from '@/shared/api/taskSync';
@@ -46,7 +47,7 @@ import { PhotoViewerModal } from '../common/PhotoViewerModal';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { CustomerReviewFormModal } from './CustomerReviewFormModal';
 import { CheckoutHandoffModal } from './CheckoutHandoffModal';
-import { buildCheckoutEvidence, matchesPendingCheckout, prepareCheckout, isCheckoutPrepared, CHECKOUT_STAGE, type CheckoutReviewData, type PendingCheckout } from './checkoutFlow';
+import { buildCheckoutEvidence, matchesPendingCheckout, prepareCheckout, isCheckoutPrepared, sameCheckoutContent, CHECKOUT_STAGE, type CheckoutReviewData, type PendingCheckout } from './checkoutFlow';
 import { ClaimableTasksPanel } from './ClaimableTasksPanel';
 import { TechnicianWorksheet, WorksheetClientPrefill } from './TechnicianWorksheet';
 import { CompletionReportScreen } from './CompletionReportScreen';
@@ -141,7 +142,7 @@ function ServiceLabel({ serviceType }: { serviceType?: string | null }) {
   );
 }
 
-function StatusPill({ status }: { status: string }) {
+function StatusPill({ status, checkOutAt }: Pick<WorkReport, 'status' | 'checkOutAt'>) {
   if (status === 'DRAFT') {
     return <span className="text-[10.5px] font-semibold text-[var(--tl-text-variant)]">Menunggu Admin</span>;
   }
@@ -152,18 +153,18 @@ function StatusPill({ status }: { status: string }) {
       </span>
     );
   }
-  if (status === 'COMPLETED' || status === 'REVIEWED') {
+  if (isTerminalReport({status}) && hasActualCheckout({status, checkOutAt}) && status !== 'FLAGGED') {
     return (
       <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[var(--tl-secondary)] whitespace-nowrap">
         <CheckCircle2 size={11} />
-        <span>Selesai</span>
+        <span>{terminalReportLabel({status, checkOutAt})}</span>
       </span>
     );
   }
-  if (status === 'FLAGGED') {
+  if (isTerminalReport({status})) {
     return (
       <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[var(--tl-error-container)] text-[var(--tl-on-error-container)] text-[10.5px] font-semibold whitespace-nowrap">
-        Ditinjau
+        {terminalReportLabel({status, checkOutAt})}
       </span>
     );
   }
@@ -235,6 +236,8 @@ const ExecutorHomeSession: React.FC = () => {
     history: [],
   });
   const page = navState.current;
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const [guideMode, setGuideMode] = useState<'idle' | 'prompt' | 'tour'>('idle');
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -305,9 +308,19 @@ const ExecutorHomeSession: React.FC = () => {
   >(null);
   const pendingCheckoutRef = useRef<PendingCheckout | null>(null);
   const checkoutCommitLock = useRef<symbol | null>(null);
+  const handoffRevision = useRef(0);
+  const savedTreatmentRef = useRef<WorkReport | null>(null);
+  const [issueDraft, setIssueDraft] = useState<{reportId: string; kind: string; note: string} | null>(null);
+  const issueCommitLock = useRef<symbol | null>(null);
+  const [issueSubmitting, setIssueSubmitting] = useState(false);
   useEffect(() => {
     try { sessionStorage.removeItem('fw_checkout'); } catch { /* storage unavailable */ }
+    ++handoffRevision.current;
     pendingCheckoutRef.current = null;
+    savedTreatmentRef.current = null;
+    issueCommitLock.current = null;
+    setIssueDraft(null);
+    setIssueSubmitting(false);
     checkoutCommitLock.current = null;
     setCheckoutHandoff(null);
     setActiveCameraAction(null);
@@ -323,6 +336,8 @@ const ExecutorHomeSession: React.FC = () => {
 
   // Selected items
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+  const selectedReportIdRef = useRef(selectedReportId);
+  selectedReportIdRef.current = selectedReportId;
   // On-demand hydration: hanya unduh payload Base64 foto & tanda tangan saat teknisi membuka 1 laporan spesifik (hemat ~85% Supabase Egress)
   useEffect(() => {
     if (!selectedReportId || !identity || page === 'completion') return;
@@ -605,18 +620,26 @@ const ExecutorHomeSession: React.FC = () => {
   useEffect(() => {
     if (!checkoutHandoff || checkoutCommitLock.current) return;
     if (page === 'worksheet' && activeTaskReport?.id === checkoutHandoff.report.id &&
-        activeTaskReport.status === 'WORKING') return;
+        activeTaskReport.status === 'WORKING' && sameCheckoutContent(checkoutHandoff.report, activeTaskReport)) return;
+    ++handoffRevision.current;
     pendingCheckoutRef.current = null;
     setCheckoutHandoff(null);
     setActiveCameraAction(null);
-    setActionError('Status tugas telah berubah. Periksa kembali daftar tugas.');
-  }, [checkoutHandoff, page, activeTaskReport?.id, activeTaskReport?.status]);
+    setActionError('Status atau isi laporan berubah. Periksa kembali daftar tugas.');
+  }, [checkoutHandoff, page, activeTaskReport]);
 
 
   if (!user) return null;
 
   const activeQueueJobs = reports.filter(r => r.status === 'WORKING' || r.status === 'READY');
-  const completedJobs = reports.filter(r => ['COMPLETED', 'FLAGGED', 'REVIEWED'].includes(r.status));
+  const completedJobs = reports.filter(hasActualCheckout);
+  const terminalJobs = reports.filter(isTerminalReport);
+  const openTerminalReport = (rep: WorkReport) => {
+    setSelectedProjectDetailId(rep.projectId);
+    setSelectedReportId(rep.id);
+    setIsViewingHistoryDetail(hasActualCheckout(rep));
+    navigateTo(hasActualCheckout(rep) ? 'completion' : 'task-detail');
+  };
 
   // Prioritise an ongoing job, then today's scheduled tasks. Archived work remains in the task list.
   const projectsById = new Map(projects.map(project => [project.id, project]));
@@ -644,7 +667,7 @@ const ExecutorHomeSession: React.FC = () => {
 
   // Recent completed reports categorized by date for Beranda quick tracking
   const recentHistoryGroups = useMemo(() => {
-    const groups = groupHistoryReportsByDate(completedJobs);
+    const groups = groupHistoryReportsByDate(terminalJobs);
     const preview: typeof groups = [];
     let count = 0;
     for (const g of groups) {
@@ -656,7 +679,7 @@ const ExecutorHomeSession: React.FC = () => {
       }
     }
     return preview;
-  }, [completedJobs]);
+  }, [terminalJobs]);
 
   // Count finished work by the recorded check-out month in WIB, not when scheduled.
   const monthlyStats = calculateTechnicianCompletionStats(reports, new Date());
@@ -683,7 +706,7 @@ const ExecutorHomeSession: React.FC = () => {
         id: `notif-task-${job.id}`,
         category: 'task',
         title: job.status === 'WORKING' ? `Lanjutkan: ${job.projectName}` : `Tugas baru: ${job.projectName}`,
-        subtitle: `${job.clientName || 'Pelanggan'} · ${formatShortDateId(homeDate(job))} · ${formatTimeWib(job.scheduledStartTime)}`,
+        subtitle: `${job.clientName || 'Pelanggan'} · ${formatShortDateId(homeDate(job))} · ${(job.scheduledStartTime ? formatTimeWib(job.scheduledStartTime) : 'Jadwal belum tercatat')}`,
         timeLabel: job.status === 'WORKING' ? 'Aktif' : 'Hari ini',
         unread: true,
         onPress: () => {
@@ -694,27 +717,78 @@ const ExecutorHomeSession: React.FC = () => {
         },
       });
     });
-    completedJobs.slice(0, 3).forEach(rep => {
+    terminalJobs.slice(0, 3).forEach(rep => {
       list.push({
         id: `notif-done-${rep.id}`,
         category: 'system',
-        title: `Terkirim: ${rep.projectName}`,
-        subtitle: `${rep.photos.length} foto bukti · Ketuk untuk lihat Detail Pekerjaan`,
+        title: `${terminalReportLabel(rep)}: ${rep.projectName}`,
+        subtitle: hasActualCheckout(rep) ? `${rep.photos.length} foto bukti · Lihat detail pekerjaan` : 'Lihat detail status tugas',
         timeLabel: formatShortDateId(rep.checkOutAt),
         unread: false,
-        onPress: () => {
-          setSelectedReportId(rep.id);
-          setIsViewingHistoryDetail(true);
-          navigateTo('completion');
-        },
+        onPress: () => openTerminalReport(rep),
       });
     });
     return list;
-  }, [pendingCount, isOnline, activeQueueJobs, completedJobs, navigateTo]);
+  }, [pendingCount, isOnline, activeQueueJobs, terminalJobs, navigateTo]);
 
   const unreadNotifCount = notificationItems.filter(n => n.unread).length;
 
   // Handlers
+  const openIssue = (report: WorkReport) => {
+    if (!['READY','WORKING'].includes(report.status) || issueCommitLock.current || checkoutHandoff || activeCameraAction) return;
+    setIssueDraft({reportId: report.id, kind: 'Akses lokasi', note: ''});
+    setActionError(null);
+  };
+  const submitIssue = async () => {
+    if (!issueDraft || !issueDraft.note.trim() || issueCommitLock.current) return;
+    const issue = issueDraft;
+    if (!navigator.onLine || attendanceNeedsRefresh.current || freshness !== 'fresh') {
+      setIssueDraft(null);
+      setActionError('Sambungkan internet dan muat ulang status tugas sebelum melaporkan kendala.');
+      return;
+    }
+    const lock = Symbol('field-issue');
+    issueCommitLock.current = lock;
+    setIssueSubmitting(true);
+    try {
+      const latest = await fetchWorkReport(issue.reportId);
+      if (identityRef.current !== identity || issueCommitLock.current !== lock) return;
+      if (!['READY','WORKING'].includes(latest.status)) {
+        setReports(prev => prev.map(r => r.id === latest.id ? latest : r));
+        setActionError('Status tugas telah berubah. Periksa kembali detail tugas.');
+        setIssueDraft(null);
+        return;
+      }
+      await reportFieldIssueToDb(issue.reportId, issue.kind, issue.note);
+      const receipt = await fetchWorkReport(issue.reportId);
+      if (identityRef.current !== identity || issueCommitLock.current !== lock) return;
+      if (receipt.status !== 'FLAGGED' || !receipt.riskEvents.some(e => e.eventType === 'FIELD_ISSUE_ESCALATION' && e.actualValue === issue.kind && e.description === issue.note.trim())) {
+        throw new Error('Receipt not confirmed');
+      }
+      setIssueDraft(null);
+      ++loadSequence.current;
+      setIsLoading(false);
+      setReports(prev => prev.map(r => r.id === receipt.id ? receipt : r));
+      openTerminalReport(receipt);
+      showToast('Kendala tercatat. Admin dapat meninjau tugas ini.');
+      await loadData();
+    } catch (error) {
+      if (identityRef.current !== identity || issueCommitLock.current !== lock) return;
+      setIssueDraft(null);
+      attendanceNeedsRefresh.current = true;
+      setFreshness('stale');
+      navigateTo('jobs', {reset: true});
+      setActionError(reportFailure('FIELD_ISSUE_RECEIPT', error,
+        'Pengiriman kendala belum terkonfirmasi. Muat ulang status tugas sebelum mencoba kembali.').message);
+      await loadData();
+    } finally {
+      if (issueCommitLock.current === lock) {
+        issueCommitLock.current = null;
+        setIssueSubmitting(false);
+      }
+    }
+  };
+
   const handleCreateProjectSubmit = async (data: CreateProjectInput) => {
     await createProject(data);
     setShowCreateProject(false);
@@ -771,6 +845,16 @@ const ExecutorHomeSession: React.FC = () => {
         const lock = Symbol('checkout');
         checkoutCommitLock.current = lock;
         try {
+          const latest = await fetchWorkReport(report.id);
+          if (identityRef.current !== identity || selectedReportIdRef.current !== report.id || pageRef.current !== 'worksheet') return;
+          if (!checkoutHandoff || !sameCheckoutContent(checkoutHandoff.report, latest)) {
+            pendingCheckoutRef.current = null;
+            setCheckoutHandoff(null);
+            setActiveCameraAction(null);
+            setReports(prev => prev.map(r => r.id === latest.id ? latest : r));
+            setActionError('Isi laporan telah berubah. Periksa ulang lembar kerja dan minta tanda tangan pelanggan kembali.');
+            return;
+          }
           const completed = await checkOut(report.id, fullEvidence);
           if (identityRef.current !== identity) return;
           pendingCheckoutRef.current = null;
@@ -818,6 +902,7 @@ const ExecutorHomeSession: React.FC = () => {
     if (!navigator.onLine) throw new Error('Internet wajib untuk mengirim laporan. Draf lembar kerja tetap lokal dan belum terkirim.');
     try {
       const updated = await submitTreatment(activeTaskReport.id, input);
+      if (identityRef.current === identity) savedTreatmentRef.current = updated;
       const refreshed = await loadData();
       if (identityRef.current !== identity) return;
       if (!refreshed) {
@@ -833,7 +918,7 @@ const ExecutorHomeSession: React.FC = () => {
     }
   };
 
-  const handleProceedToClientSign = (prefill: WorksheetClientPrefill) => {
+  const handleProceedToClientSign = async (prefill: WorksheetClientPrefill) => {
     if (identityRef.current !== identity || checkoutHandoff || activeCameraAction || checkoutCommitLock.current) return;
     if (!activeTaskReport || activeTaskReport.status !== 'WORKING') {
       setActionError('Status tugas telah berubah. Periksa kembali daftar tugas.');
@@ -850,7 +935,18 @@ const ExecutorHomeSession: React.FC = () => {
     pendingCheckoutRef.current = null;
     setActionError(null);
     setGuideMode('idle');
-    setCheckoutHandoff({ stage: 'PIC', report: activeTaskReport, prefill });
+    const saved = savedTreatmentRef.current;
+    savedTreatmentRef.current = null;
+    const basis = saved?.id === activeTaskReport.id ? saved : activeTaskReport;
+    const revision = ++handoffRevision.current;
+    const latest = await fetchWorkReport(basis.id);
+    if (identityRef.current !== identity || selectedReportIdRef.current !== basis.id || pageRef.current !== 'worksheet' || handoffRevision.current !== revision) return;
+    setReports(prev => prev.map(r => r.id === latest.id ? latest : r));
+    if (!sameCheckoutContent(basis, latest)) {
+      setActionError('Isi laporan telah berubah. Periksa lembar kerja sebelum meminta tanda tangan pelanggan.');
+      return;
+    }
+    setCheckoutHandoff({ stage: 'PIC', report: latest, prefill });
   };
 
   const handleCustomerReviewSubmit = async (review: CheckoutReviewData) => {
@@ -861,6 +957,16 @@ const ExecutorHomeSession: React.FC = () => {
     if (attendanceNeedsRefresh.current) throw new Error('Muat ulang tugas sebelum menyelesaikan laporan.');
     if (!navigator.onLine) throw new Error('Sambungkan internet untuk melanjutkan.');
     const { report, prefill } = checkoutHandoff;
+    const revision = handoffRevision.current;
+    const latest = await fetchWorkReport(report.id);
+    if (identityRef.current !== identity || selectedReportIdRef.current !== report.id || pageRef.current !== 'worksheet' || handoffRevision.current !== revision) throw new Error('Tugas telah berubah.');
+    if (!sameCheckoutContent(report, latest)) {
+      pendingCheckoutRef.current = null;
+      setCheckoutHandoff(null);
+      setReports(prev => prev.map(r => r.id === latest.id ? latest : r));
+      setActionError('Isi laporan telah berubah. Periksa ulang lembar kerja dan minta tanda tangan pelanggan kembali.');
+      throw new Error('Isi laporan telah berubah.');
+    }
     pendingCheckoutRef.current = prepareCheckout({ identity, reportId: report.id, prefill, review });
     // Unmount the PIC modal immediately. No review is displayed while the technician captures.
     setCheckoutHandoff({ stage: CHECKOUT_STAGE.afterPicConfirmed, report });
@@ -898,6 +1004,7 @@ const ExecutorHomeSession: React.FC = () => {
   };
   const handleInvalidateCheckout = () => {
     if (checkoutCommitLock.current || checkoutHandoff?.stage !== 'SIGNED') return;
+    ++handoffRevision.current;
     pendingCheckoutRef.current = null;
     setCheckoutHandoff(null);
   };
@@ -1196,7 +1303,7 @@ const ExecutorHomeSession: React.FC = () => {
       </AnimatePresence>
 
       {/* Mobile-First Phone Shell */}
-      <div inert={Boolean(checkoutHandoff && checkoutHandoff.stage !== 'SIGNED')} className={`phone-app ${isWorkflowSubpage ? 'workflow-mode' : ''}`}>
+      <div inert={Boolean(issueDraft || (checkoutHandoff && checkoutHandoff.stage !== 'SIGNED'))} className={`phone-app ${isWorkflowSubpage ? 'workflow-mode' : ''}`}>
         <AnimatePresence initial={false}>
           {actionError && (
             <motion.div
@@ -1362,11 +1469,11 @@ const ExecutorHomeSession: React.FC = () => {
                     {/* Structured 2-Cell Status & Geofence Strip */}
                     <div className="grid grid-cols-2 divide-x divide-[var(--tl-border)] rounded-xl bg-[var(--tl-low)] border border-[var(--tl-border)] text-[11.5px] overflow-hidden">
                       <div className="px-2.5 py-2 flex items-center gap-1.5 min-w-0">
-                        <StatusPill status={homePrimaryTask.status} />
+                        <StatusPill status={homePrimaryTask.status} checkOutAt={homePrimaryTask.checkOutAt} />
                         <span className="font-mono font-semibold tabular-nums text-[var(--tl-text-variant)] truncate">
                           {homePrimaryTask.status === 'WORKING'
                             ? formatTaskElapsedTime(homePrimaryTask, clockNow)
-                            : formatTimeWib(homePrimaryTask.scheduledStartTime)}
+                            : (homePrimaryTask.scheduledStartTime ? formatTimeWib(homePrimaryTask.scheduledStartTime) : 'Jadwal belum tercatat')}
                         </span>
                       </div>
                       <div className="px-2.5 py-2 flex items-center justify-end gap-1.5 text-[var(--tl-text-variant)] font-semibold">
@@ -1629,7 +1736,7 @@ const ExecutorHomeSession: React.FC = () => {
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-[11px] font-mono font-semibold text-[var(--tl-text-variant)] tabular-nums">
-                              {formatTimeWib(job.scheduledStartTime)}
+                              {(job.scheduledStartTime ? formatTimeWib(job.scheduledStartTime) : 'Jadwal belum tercatat')}
                             </span>
                             <span className="text-[10.5px] text-[var(--tl-outline)]">·</span>
                             <ServiceLabel serviceType={job.serviceType} />
@@ -1642,7 +1749,7 @@ const ExecutorHomeSession: React.FC = () => {
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <StatusPill status={job.status} />
+                          <StatusPill status={job.status} checkOutAt={job.checkOutAt} />
                           <ChevronRight size={15} className="text-[var(--tl-outline)]" />
                         </div>
                       </button>
@@ -1663,7 +1770,7 @@ const ExecutorHomeSession: React.FC = () => {
               >
                 <div className="flex items-center justify-between px-0.5">
                   <h2 className="text-[14px] font-bold text-[var(--tl-text)]">
-                    Riwayat Pekerjaan ({completedJobs.length})
+                    Riwayat Pekerjaan ({terminalJobs.length})
                   </h2>
                   <button
                     type="button"
@@ -1687,11 +1794,7 @@ const ExecutorHomeSession: React.FC = () => {
                             <button
                               key={rep.id}
                               type="button"
-                              onClick={() => {
-                                setSelectedReportId(rep.id);
-                                setIsViewingHistoryDetail(true);
-                                navigateTo('completion');
-                              }}
+                              onClick={() => openTerminalReport(rep)}
                               className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--tl-low)]/50 active:scale-[0.99] transition-all cursor-pointer"
                             >
                               <div className="min-w-0 flex-1 space-y-0.5">
@@ -1711,7 +1814,7 @@ const ExecutorHomeSession: React.FC = () => {
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <span className="text-[11px] font-mono text-[var(--tl-text-variant)] tabular-nums">
-                                  {formatRecordedTimeWib(rep.checkOutAt)}
+                                  {hasActualCheckout(rep) ? formatRecordedTimeWib(rep.checkOutAt) : terminalReportLabel(rep)}
                                 </span>
                                 <ChevronRight size={14} className="text-[var(--tl-outline)]" />
                               </div>
@@ -1868,7 +1971,7 @@ const ExecutorHomeSession: React.FC = () => {
                     >
                     {filteredDayTasks.map(({ project, report }, idx) => {
                       const status = report?.status || (project.lockedAt ? 'COMPLETED' : 'READY');
-                      const isDone = ['COMPLETED', 'REVIEWED', 'FLAGGED'].includes(status);
+                      const isDone = isTerminalReport(report);
                       const isWorking = status === 'WORKING';
                       const woCode = formatTaskDisplayCode(report?.id || project.id);
                       const isDetailsOpen = Boolean(expandedJobIds[report.id]);
@@ -1893,12 +1996,12 @@ const ExecutorHomeSession: React.FC = () => {
                               </span>
                               <span className="text-[var(--tl-outline)]">·</span>
                               <span className="font-mono font-medium text-[var(--tl-text-variant)]">
-                                {formatTimeWib(report?.scheduledStartTime || project.scheduledStartTime)}
+                                {(report.scheduledStartTime ? formatTimeWib(report.scheduledStartTime) : 'Jadwal belum tercatat')}
                               </span>
                               <span className="text-[var(--tl-outline)]">·</span>
                               <ServiceLabel serviceType={project.serviceType} />
                             </div>
-                            <StatusPill status={status} />
+                            <StatusPill status={status} checkOutAt={report.checkOutAt} />
                           </div>
 
                           {/* Title & Location */}
@@ -1976,8 +2079,7 @@ const ExecutorHomeSession: React.FC = () => {
                               }
                               setSelectedReportId(report.id);
                               if (isDone && report) {
-                                setIsViewingHistoryDetail(true);
-                                navigateTo('completion');
+                                openTerminalReport(report);
                               } else if (isWorking && report) {
                                 setIsViewingHistoryDetail(false);
                                 navigateTo('worksheet');
@@ -1994,7 +2096,7 @@ const ExecutorHomeSession: React.FC = () => {
                           >
                             <span>
                               {isDone
-                                ? 'Lihat Bukti Selesai'
+                                ? (hasActualCheckout(report) ? 'Lihat Bukti Selesai' : 'Lihat Detail Status')
                                 : isWorking
                                 ? 'Lanjutkan Kerja'
                                 : status === 'DRAFT' ? 'Lihat Detail' : 'Mulai Kerjakan'}
@@ -2055,9 +2157,7 @@ const ExecutorHomeSession: React.FC = () => {
             const serviceType = repObj?.serviceType || projObj?.serviceType || 'GENERAL_PEST_CONTROL';
             const lat = repObj?.projectLatitude ?? projObj?.latitude;
             const lng = repObj?.projectLongitude ?? projObj?.longitude;
-            const schedStr = `${formatShortDateId(fieldTaskDate(repObj, projObj))} · ${formatTimeWib(
-              repObj?.scheduledStartTime || projObj?.scheduledStartTime
-            )}`;
+            const schedStr = `${formatShortDateId(fieldTaskDate(repObj, projObj))} · ${(repObj.scheduledStartTime ? formatTimeWib(repObj.scheduledStartTime) : 'Jadwal belum tercatat')}`;
 
             return (
               <div className="flex flex-col min-h-full bg-[var(--tl-surface)]">
@@ -2148,6 +2248,19 @@ const ExecutorHomeSession: React.FC = () => {
                       </div>
                     )}
                   </div>
+                  {isTerminalReport(repObj) && !hasActualCheckout(repObj) && (
+                    <section className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-4 space-y-2 text-xs">
+                      <strong className="block text-sm text-[var(--tl-text)]">{terminalReportLabel(repObj)}</strong>
+                      <p>Checkout belum tercatat. Tugas ini bukan laporan pekerjaan selesai.</p>
+                      {repObj.riskEvents.filter(e => e.eventType === 'FIELD_ISSUE_ESCALATION').map(e => (
+                        <div className="rounded-xl bg-[var(--tl-low)] p-3 break-words" key={e.id}>
+                          <strong>{e.actualValue || 'Kendala lapangan'}</strong><p className="whitespace-pre-wrap">{e.description}</p>
+                        </div>
+                      ))}
+                      {repObj.reviewNotes && <p className="break-words whitespace-pre-wrap">Catatan Admin: {repObj.reviewNotes}</p>}
+                      <p>Hubungi Admin untuk tindak lanjut.</p>
+                    </section>
+                  )}
                 </main>
 
                 <div className="tech-sticky-tray">
@@ -2177,7 +2290,7 @@ const ExecutorHomeSession: React.FC = () => {
                       <span>Buka Form Laporan Pekerjaan</span>
                       <ArrowRight size={16} />
                     </button>
-                  ) : repObj ? (
+                  ) : hasActualCheckout(repObj) ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -2190,7 +2303,8 @@ const ExecutorHomeSession: React.FC = () => {
                       <span>Lihat Detail Pekerjaan &amp; PDF</span>
                       <ArrowRight size={15} />
                     </button>
-                  ) : null}
+                  ) : <button type="button" onClick={() => goBack('jobs')} className="w-full min-h-[46px] rounded-xl bg-[var(--tl-low)] text-xs font-semibold">Kembali</button>}
+                  {['READY','WORKING'].includes(repObj.status) && <button type="button" onClick={() => openIssue(repObj)} disabled={!isOnline || freshness !== 'fresh'} className="w-full min-h-[44px] mt-2 rounded-xl border border-[var(--tl-border)] text-xs font-semibold disabled:opacity-50">Laporkan Kendala</button>}
                 </div>
               </div>
             );
@@ -2264,7 +2378,10 @@ const ExecutorHomeSession: React.FC = () => {
         {/* ================================================================= */}
         {/* FORM INPUT LAPORAN PEKERJAAN (ANTI RAYAP & PEST CONTROL)          */}
         {/* ================================================================= */}
-        {page === 'worksheet' && activeTaskReport && (
+        {page === 'worksheet' && activeTaskReport && activeTaskReport.status !== 'WORKING' && (
+          <div className="p-4 space-y-4"><p role="alert">Status tugas telah berubah. Lembar kerja tidak dapat diubah.</p><button type="button" onClick={() => { setSelectedProjectDetailId(activeTaskReport.projectId); navigateTo('task-detail', {reset:true}); }}>Lihat detail tugas</button></div>
+        )}
+        {page === 'worksheet' && activeTaskReport && activeTaskReport.status === 'WORKING' && (
           <TechnicianWorksheet
             report={activeTaskReport}
             elapsedTime={formatTaskElapsedTime(activeTaskReport, clockNow)}
@@ -2284,6 +2401,7 @@ const ExecutorHomeSession: React.FC = () => {
             }}
             onViewPhoto={photo => setViewingPhoto(photo)}
             onSaveTreatment={handleSaveTreatmentFromWorksheet}
+            onReportIssue={() => openIssue(activeTaskReport)}
             onProceedToClientSign={handleProceedToClientSign}
             checkoutPrepared={Boolean(checkoutHandoff && activeTaskReport.id === checkoutHandoff.report.id &&
               isCheckoutPrepared(pendingCheckoutRef.current, identity, activeTaskReport.id, activeTaskReport.status,
@@ -2296,7 +2414,10 @@ const ExecutorHomeSession: React.FC = () => {
         {/* ================================================================= */}
         {/* DETAIL PEKERJAAN TERPADU & PDF / WHATSAPP                         */}
         {/* ================================================================= */}
-        {page === 'completion' && activeTaskReport && (
+        {page === 'completion' && activeTaskReport && !hasActualCheckout(activeTaskReport) && (
+          <div className="p-4 space-y-4"><p role="alert">Checkout belum tercatat. Lihat detail status tugas.</p><button type="button" onClick={() => openTerminalReport(activeTaskReport)}>Lihat detail tugas</button></div>
+        )}
+        {page === 'completion' && activeTaskReport && hasActualCheckout(activeTaskReport) && (
           <CompletionReportScreen
             key={`${identity}:${activeTaskReport.id}`}
             reportId={activeTaskReport.id}
@@ -2321,14 +2442,11 @@ const ExecutorHomeSession: React.FC = () => {
         {page === 'history' && (
           <>
             <WorkHistoryPanel
-              completedJobs={completedJobs}
+              completedJobs={terminalJobs}
               downloadingPdfId={downloadingPdfId}
-              onOpenDetail={rep => {
-                setSelectedReportId(rep.id);
-                setIsViewingHistoryDetail(true);
-                navigateTo('completion');
-              }}
+              onOpenDetail={openTerminalReport}
               onRequestDownloadPdf={rep => {
+                if (!hasActualCheckout(rep)) { setActionError('Checkout belum tercatat. PDF penyelesaian belum tersedia.'); return; }
                 if (!navigator.onLine) {
                   setActionError('Internet wajib untuk memuat foto dan pengesahan PDF lengkap. Sambungkan internet lalu coba lagi.');
                   return;
@@ -2350,6 +2468,7 @@ const ExecutorHomeSession: React.FC = () => {
                     try {
                       const latest = await fetchWorkReport(rep.id);
                       if (identityRef.current !== identity) return;
+                      if (!hasActualCheckout(latest)) throw new Error('Checkout belum tercatat.');
                       const res = await exportReportToPdf(latest, undefined, {
                         companyId: user?.companyId,
                         createdBy: latest.executorName || user?.name || 'Teknisi Lapangan',
@@ -2706,6 +2825,29 @@ const ExecutorHomeSession: React.FC = () => {
       </div>
 
       {/* Modals & Sheets */}
+      {issueDraft && (
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/40 p-3">
+          <section role="dialog" aria-modal="true" aria-labelledby="field-issue-title"
+            className="w-full max-w-md rounded-2xl bg-[var(--tl-card)] text-[var(--tl-text)] p-4 space-y-3 shadow-lg">
+            <h2 id="field-issue-title" className="font-bold text-base">Laporkan Kendala</h2>
+            <p className="text-xs leading-relaxed">Tugas akan ditandai untuk tinjauan Admin. Ini bukan penyelesaian pekerjaan atau check-out.</p>
+            <label className="block text-xs font-semibold">Jenis kendala
+              <select value={issueDraft.kind} disabled={issueSubmitting} onChange={e => setIssueDraft({...issueDraft, kind: e.target.value})} className="block w-full mt-1 p-3 rounded-xl bg-[var(--tl-low)]">
+                {['Akses lokasi','Gangguan perangkat','Kondisi lokasi','Keselamatan kerja','Lainnya'].map(k => <option key={k}>{k}</option>)}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold">Catatan kendala (wajib)
+              <textarea autoFocus value={issueDraft.note} disabled={issueSubmitting} rows={4} maxLength={1000}
+                onChange={e => setIssueDraft({...issueDraft, note: e.target.value})}
+                className="block w-full mt-1 p-3 rounded-xl bg-[var(--tl-low)] resize-y" />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={issueSubmitting} onClick={() => setIssueDraft(null)} className="min-h-[44px] rounded-xl bg-[var(--tl-low)] text-xs font-semibold">Batal</button>
+              <button type="button" disabled={issueSubmitting || !issueDraft.note.trim() || !isOnline} onClick={() => void submitIssue()} className="min-h-[44px] rounded-xl bg-[var(--tl-primary)] text-[var(--tl-on-primary)] text-xs font-semibold disabled:opacity-50">{issueSubmitting ? 'Memeriksa status…' : 'Kirim Kendala'}</button>
+            </div>
+          </section>
+        </div>
+      )}
       <AnimatePresence>
         {showNotifications && (
           <NotificationsSheet items={notificationItems} onClose={() => setShowNotifications(false)} />
@@ -2737,6 +2879,7 @@ const ExecutorHomeSession: React.FC = () => {
           initialPhone={checkoutHandoff.prefill.customerPhone || checkoutHandoff.report.customerPhone || ''}
           projectName={checkoutHandoff.report.projectName}
           onClose={() => {
+            ++handoffRevision.current;
             pendingCheckoutRef.current = null;
             setCheckoutHandoff(null);
           }}

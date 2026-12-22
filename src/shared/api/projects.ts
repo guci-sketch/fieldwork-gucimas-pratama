@@ -1,10 +1,10 @@
+import { recordedScheduleTime } from '@/shared/utils/reportEvidenceMapping';
+import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { ContractType, Project, ServiceType } from '@/entities/types';
 import { PartialProjectCreationError, requireCreatedWorkReport } from './projectCreationOutcome';
-import { createSyncCoordinator } from './syncCoordinator';
-import { resolveSpkAssignee } from '@/shared/utils/spkAssignment';
-import { isActiveTechnicianForCompany, readyReportAssignment, resolveNewReportExecutor, resolveProjectCompanyId, resolveReconciledExecutor } from '@/shared/utils/reportAssignment';
+import { isActiveTechnicianForCompany, readyReportAssignment, resolveNewReportExecutor, resolveProjectCompanyId } from '@/shared/utils/reportAssignment';
 export { PartialProjectCreationError } from './projectCreationOutcome';
 
 export interface CreateProjectInput {
@@ -75,7 +75,7 @@ export function mapDbProject(row: any): Project {
     contractType: (row.contract_type || 'ONE_TIME') as ContractType,
     warrantyMonths: Number(row.warranty_months ?? 0),
     nextServiceDate: row.next_service_date ?? null,
-    scheduledStartTime: typeof row.scheduled_start_time === 'string' ? row.scheduled_start_time.slice(0, 5) : '08:00',
+    scheduledStartTime: recordedScheduleTime(row.scheduled_start_time),
     notes: row.notes ?? null,
     contractValue: row.contract_value != null ? Number(row.contract_value) : 0,
     quotationId: row.quotation_id ?? null,
@@ -86,132 +86,8 @@ export function mapDbProject(row: any): Project {
   };
 }
 
-/**
- * Sinkronisasi data asli antar tabel di database Supabase bersama (Guci-App-main <-> Guci-App-2Role Skripsi):
- * 1. Memastikan setiap baris `public.spk` yang belum memiliki entri `public.projects` otomatis terjembatani ke `public.projects`.
- * 2. Memulihkan report yang hilang hanya jika penanggung jawab aktif diketahui.
- *    Proyek ambigu harus diperiksa Admin, bukan diam-diam dipublikasikan tanpa penugasan.
- */
-const runCompanySync = createSyncCoordinator(300000);
-export async function syncCompanyProjectsAndReports(force = false): Promise<void> {
-  const st = useAuthStore.getState();
-  const companyId = resolveActiveCompanyId();
-  if (!companyId || !st.user?.isActive) return;
-  // A restricted technician sees only part of a company; using that view to infer
-  // missing SPK/report rows could create duplicates. Admin performs reconciliation.
-  if (!['ADMIN', 'SUPERADMIN', 'MASTER_SUPER_ADMIN'].includes(st.user.role)) return;
-  const sessionStillCurrent = () => {
-    const current = useAuthStore.getState();
-    return current.user?.uid === st.user?.uid && current.user?.role === st.user?.role && current.user?.isActive === true && resolveProjectCompanyId(current.user, current.activeCompanyId) === companyId;
-  };
-
-  try {
-    await runCompanySync(`${companyId}:${st.user.uid}`, force, async () => {
-    const [projectsResult, reportsResult, spkResult, techniciansResult] = await Promise.all([
-      supabase.from('projects').select('id, project_name, client_name, work_date, quotation_id, notes, created_by').eq('company_id', companyId),
-      supabase.from('work_reports').select('id, project_id, executor_id').eq('company_id', companyId),
-      supabase.from('spk').select('*').eq('company_id', companyId),
-      supabase.from('users').select('id').eq('company_id',companyId).eq('role','TEKNISI_LAPANGAN').eq('is_active',true),
-    ]);
-
-    for (const result of [projectsResult, reportsResult, spkResult, techniciansResult]) {
-      if (result.error) throw new Error(result.error.message);
-    }
-    const projList = projectsResult.data || [];
-    const repList = reportsResult.data || [];
-    const spkList = spkResult.data || [];
-    const activeTechnicianIds = new Set<string>((techniciansResult.data || []).map((u: { id: string }) => u.id));
-
-    // 1. Jembatani baris SPK dari sistem 6-Role yang belum masuk ke public.projects
-    for (const spk of spkList) {
-      const spkNo = String(spk.spk_number || '').trim();
-      const custName = String(spk.customer_name || '').trim();
-      const execDate = typeof spk.execution_date === 'string'
-        ? spk.execution_date.slice(0, 10)
-        : new Date().toISOString().slice(0, 10);
-
-      const alreadyInProjects = projList.some((p: any) => {
-        if (spk.quotation_id && p.quotation_id === spk.quotation_id && String(p.work_date || '').slice(0, 10) === execDate) {
-          return true;
-        }
-        if (spkNo && String(p.notes || '').includes(spkNo)) {
-          return true;
-        }
-        return (
-          custName &&
-          String(p.client_name || '').toLowerCase() === custName.toLowerCase() &&
-          String(p.work_date || '').slice(0, 10) === execDate
-        );
-      });
-
-      if (!alreadyInProjects && custName) {
-        const spkAssignee = resolveSpkAssignee(spk, st.user!.uid);
-        if (!activeTechnicianIds.has(spkAssignee)) continue;
-        if (!sessionStillCurrent()) return;
-        const payload = (spk.payload && typeof spk.payload === 'object') ? spk.payload : {};
-        const lat = Number(payload.latitude ?? payload.lat ?? 0);
-        const lng = Number(payload.longitude ?? payload.lng ?? 0);
-        const workDesc = String(spk.Work_Description || spk.work_description || `Layanan ${custName}`).trim();
-
-        const { data: insertedProj, error: insertProjectError } = await supabase
-          .from('projects')
-          .insert({
-            company_id: companyId,
-            project_name: workDesc || custName,
-            client_name: custName,
-            address: String(spk.location || custName),
-            latitude: Number.isFinite(lat) ? lat : 0,
-            longitude: Number.isFinite(lng) ? lng : 0,
-            radius: 100,
-            work_date: execDate,
-            work_type: workDesc || 'Layanan Operasional',
-            service_type: normalizeDbServiceType(spk.service_type),
-            contract_type: 'ONE_TIME',
-            warranty_months: 0,
-            scheduled_start_time: '08:30',
-            notes: spkNo ? `[SPK: ${spkNo}] ${workDesc}` : workDesc,
-            quotation_id: spk.quotation_id ?? null,
-            // The current shared schema uses technician_id; retain assigned_to
-            // as a legacy fallback for older payloads.
-            created_by: spkAssignee,
-          })
-          .select('id, project_name, client_name, work_date, quotation_id, notes, created_by')
-          .single();
-        if (insertProjectError) throw new Error(insertProjectError.message);
-        if (!insertedProj) throw new Error('Proyek SPK tidak tersimpan.');
-
-        if (insertedProj) {
-          projList.push(insertedProj);
-        }
-      }
-    }
-
-    // 2. Recover only reports with a known active owner. An ambiguous orphan may
-    // be a partial failed assigned creation, NOT an explicit unassigned task.
-    const reportedProjectIds = new Set(repList.map((r: any) => r.project_id));
-    const missingReportProjects = projList.filter((p: any) => p.id && !reportedProjectIds.has(p.id));
-
-    for (const p of missingReportProjects) {
-      const executorId = resolveReconciledExecutor(p.created_by, activeTechnicianIds);
-      if (!executorId) continue;
-      if (!sessionStillCurrent()) return;
-      const { error: insertReportError } = await supabase
-        .from('work_reports')
-        .insert({
-          company_id: companyId,
-          project_id: p.id,
-          ...readyReportAssignment(executorId),
-          customer_name: p.client_name || p.project_name || 'Pelanggan Operasional',
-          notes: p.notes ?? null,
-        });
-      if (insertReportError) throw new Error(insertReportError.message);
-    }
-    });
-  } catch (err) {
-    console.warn('[syncCompanyProjectsAndReports] sinkronisasi otomatis dilewati:', err);
-  }
-}
-
+// No automatic ERP reconciliation: these read APIs must never create projects
+// or reports. Any future import is an explicit, separately authorized workflow.
 export async function createProject(input: CreateProjectInput): Promise<{ project: Project; workReportId: string }> {
   const st = useAuthStore.getState();
   const companyId = resolveActiveCompanyId();
@@ -271,7 +147,7 @@ export async function createProject(input: CreateProjectInput): Promise<{ projec
     .single();
 
   if (projErr || !projRow) {
-    throw new Error(projErr?.message || 'Gagal membuat proyek lapangan.');
+    throw new Error(reportFailure('PROJECT_CREATE', projErr, 'Gagal membuat proyek lapangan.').message);
   }
   if (!sessionStillCurrent()) throw new PartialProjectCreationError(projRow.id);
 
@@ -295,7 +171,6 @@ export async function createProject(input: CreateProjectInput): Promise<{ projec
 }
 
 export async function fetchMyProjects(projectIds?: string[]): Promise<Project[]> {
-  await syncCompanyProjectsAndReports();
   if (projectIds && projectIds.length === 0) return [];
   const companyId = resolveActiveCompanyId();
   let q = supabase
@@ -307,12 +182,12 @@ export async function fetchMyProjects(projectIds?: string[]): Promise<Project[]>
   if (companyId) q = q.eq('company_id', companyId);
   if (projectIds) q = q.in('id', [...new Set(projectIds)]);
   const { data, error } = await q;
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(reportFailure('PROJECT_LIST', error, 'Daftar proyek gagal dimuat.').message);
   return (data || []).map(mapDbProject);
 }
 
 export async function fetchProject(id: string): Promise<Project> {
   const { data, error } = await supabase.from('projects').select('*').eq('id', id).single();
-  if (error || !data) throw new Error(error?.message || 'Proyek tidak ditemukan.');
+  if (error || !data) throw new Error(reportFailure('PROJECT_DETAIL', error, 'Proyek tidak ditemukan atau gagal dimuat.').message);
   return mapDbProject(data);
 }

@@ -12,6 +12,7 @@ import { guciTemplates } from '@/shared/lib/documentPresets';
 import {
   buildPdfPhotoCaption,
   buildReportPdfFilename,
+  reportPhotoEntries,
   needsRasterizationForPdf,
 } from '@/shared/utils/pdfReportHelpers';
 
@@ -54,7 +55,7 @@ async function resolveConfigOfflineSafe(companyId?: string | null) {
 }
 
 /**
- * Unduh PDF Laporan Kunjungan secara langsung ke perangkat (bekerja penuh secara offline).
+ * Mulai unduhan PDF Laporan Kunjungan. Bukti yang belum tersedia lokal memerlukan koneksi server.
  * Otomatis membedakan format & nama file antara:
  * - Laporan_Anti_Rayap_<Klien>_<WO>_<Tanggal>.pdf (untuk TERMITE_CONTROL)
  * - Laporan_Pest_Control_<Klien>_<WO>_<Tanggal>.pdf (untuk layanan Pest Control / PCO)
@@ -65,13 +66,10 @@ export async function exportReportToPdf(
   opts: ExportReportOptions = {}
 ): Promise<ExportPdfResult> {
   debugStep('VISIT_PDF_PREPARE','start',report.photos?.length ?? 0);
-  const order = { CHECK_IN: 0, PROGRESS: 1, CHECK_OUT: 2 } as const;
-  const sorted = [...(report.photos ?? [])].sort(
-    (a, b) => order[a.photoType] - order[b.photoType] || +new Date(a.capturedAt) - +new Date(b.capturedAt),
-  );
+  const sorted = reportPhotoEntries(report.photos ?? []);
   const photos = await Promise.all(
-    sorted.map(async (p, index) => {
-      const caption = buildPdfPhotoCaption(p, index);
+    sorted.map(async ({ photo: p, index, processOrdinal }) => {
+      const caption = buildPdfPhotoCaption(p, index, processOrdinal);
       const snapshot = p.pdfSnapshotUrl || p.metadata?.pdfSnapshotUrl;
       if (snapshot && snapshot.startsWith('data:')) {
         const prepared = needsRasterizationForPdf(snapshot)
@@ -94,7 +92,7 @@ export async function exportReportToPdf(
     resolveConfigOfflineSafe(opts.companyId),
   ]);
 
-  if (photos.some((p,i) => !p.dataUrl && !sorted[i].purgedAt)) throw new Error('Foto bukti belum dapat dibaca lengkap.');
+  if (photos.some((p,i) => !p.dataUrl && !sorted[i].photo.purgedAt)) throw new Error('Foto bukti belum dapat dibaca lengkap.');
   const ro = reportOptionsFromTemplates(cfg.templates);
   const data = visitReportFromWorkReport(report, {
     letterhead: opts.letterhead ?? cfg.letterhead,

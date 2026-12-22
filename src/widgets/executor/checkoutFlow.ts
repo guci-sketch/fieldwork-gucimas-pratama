@@ -73,3 +73,32 @@ export const CHECKOUT_STAGE = {
   afterDocumentationRequested: 'CHECKOUT',
   afterDocumentationDismissed: 'SIGNED',
 } as const;
+
+/** Advisory client-only comparison. It does not replace atomic database version binding.
+ * Exclude image URLs, credentials, signatures and private ratings. */
+export function sameCheckoutContent(
+  before: import('@/entities/types').WorkReport,
+  after: import('@/entities/types').WorkReport,
+): boolean {
+  if (before.status !== 'WORKING' || after.status !== 'WORKING') return false;
+  const normalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value !== null && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k,v]) => [k, normalize(v)]));
+    }
+    return value;
+  };
+  const content = (r: import('@/entities/types').WorkReport) => normalize({
+    id: r.id, projectId: r.projectId, projectName: r.projectName, clientName: r.clientName,
+    projectAddress: r.projectAddress, executorId: r.executorId, team: r.teamMembers,
+    status: r.status, updatedAt: r.updatedAt, notes: r.notes, workNotes: r.workNotes,
+    treatment: r.treatmentRecord, workDate: r.workDate, serviceType: r.serviceType,
+    targetFocus: r.targetFocus, checkInAt: r.checkInAt,
+    photos: r.photos.map(p => ({
+      id: p.id, type: p.photoType, tag: p.photoTag, capturedAt: p.capturedAt,
+      caption: p.metadata?.caption, latitude: p.latitude, longitude: p.longitude,
+      accuracy: p.accuracy, source: p.metadata?.source, purgedAt: p.purgedAt,
+    })).sort((a,b) => a.id.localeCompare(b.id)),
+  });
+  return JSON.stringify(content(before)) === JSON.stringify(content(after));
+}

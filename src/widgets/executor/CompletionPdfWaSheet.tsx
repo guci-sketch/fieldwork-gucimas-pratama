@@ -25,9 +25,10 @@ import {
 } from 'lucide-react';
 import { DocumentationPhoto, WorkReport } from '@/entities/types';
 import { exportReportToPdf } from '@/shared/utils/pdfExport';
-import { buildPdfWorkTimes, formatFileSizeKb, formatWibCalendarDate } from '@/shared/utils/pdfReportHelpers';
+import { buildPdfWorkTimes, formatFileSizeKb, formatWibCalendarDate, reportPhotoEntries, reportPhotoLocationLabel, hasActualCheckout } from '@/shared/utils/pdfReportHelpers';
 import { signatureImageSource } from '@/shared/utils/storedSignatureImage';
-import { parsePestFindingsFromNotes } from '@/shared/lib/permenkesRecapEngine';
+import { recordedVisitEvidence, actualWorkLabel, reportObservedPestLabels, reportPlannedTargets, reportRoster } from '@/shared/lib/visitReportPdf';
+import { terminalReportLabel } from './taskPerformance';
 import { buildCompletionShare } from './completionShare';
 import { AuthedImage } from '../common/AuthedImage';
 import {
@@ -37,7 +38,6 @@ import {
   formatTaskDisplayCode,
   getInitials,
   getServiceLabel,
-  getTechnicianTeamList,
   isSampleCompleteReport,
   isTermiteService,
 } from './techLiteUtils';
@@ -59,14 +59,6 @@ export interface CompletionPdfWaSheetProps {
   onSyncNow: () => void;
   onViewPhoto: (photo: DocumentationPhoto) => void;
   onBack: () => void;
-}
-
-function getPhotoCaption(photo: DocumentationPhoto, index: number): string {
-  if (photo.photoType === 'CHECK_IN') return 'Kehadiran (Check-In)';
-  if (photo.photoType === 'CHECK_OUT') return 'Penyelesaian (Check-Out)';
-  if (photo.photoTag === 'BEFORE') return 'Kondisi Awal (Before)';
-  if (photo.photoTag === 'AFTER') return 'Hasil Akhir (After)';
-  return `Proses Pekerjaan ${index + 1}`;
 }
 
 const METHOD_LABELS: Record<string, string> = {
@@ -104,13 +96,17 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
 
   const woCode = formatTaskDisplayCode(report.id);
   const parsed = useMemo(
-    () => parsePestFindingsFromNotes(report.treatmentRecord?.technicianNotes || report.notes),
-    [report.treatmentRecord?.technicianNotes, report.notes]
+    () => recordedVisitEvidence(report),
+    [report]
   );
 
-  const severityLabel = extractSeverityFromFindings(parsed.findings);
-  const colonyLabel = extractColonyFromFindings(parsed.findings);
-  const teamList = useMemo(() => getTechnicianTeamList(report), [report]);
+  const findings = parsed.result === 'FOUND' ? parsed.findings : [];
+  const severityLabel = extractSeverityFromFindings(findings);
+  const colonyLabel = extractColonyFromFindings(findings);
+  const teamList = useMemo(() => reportRoster(report), [report]);
+  const photoEntries = useMemo(() => reportPhotoEntries(report.photos), [report.photos]);
+  const isCheckedOut = hasActualCheckout(report);
+  const statusLabel = terminalReportLabel(report);
   const isSoloTech = teamList.length <= 1;
 
   // A completed report must use confirmed server evidence, not unsubmitted local signatures/GPS.
@@ -131,10 +127,11 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const timeRangeLabel = workTimes.waktuKerja;
   const durationLabel = workTimes.durasi;
 
-  const displayTechName = report.executorName || technicianName || 'Teknisi Lapangan';
-  const techInitials = getInitials(displayTechName);
+  const displayTechName = report.executorName?.trim() || 'Nama belum tercatat';
+  const techInitials = getInitials(technicianName || displayTechName);
 
   const handleDownloadPdf = async () => {
+    if (!isCheckedOut) return;
     if (!navigator.onLine) {
       setPdfNotice('Hubungkan internet untuk memeriksa foto dan tanda tangan di server sebelum mengunduh.');
       return;
@@ -144,10 +141,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
     try {
       const result = await exportReportToPdf(report, undefined, {
         companyId,
-        createdBy: displayTechName,
+        createdBy: technicianName || displayTechName,
         isCurrent: () => mounted.current,
       });
-      setPdfNotice(`Salinan PDF tersimpan (${formatFileSizeKb(result.sizeBytes)}): ${result.filename}`);
+      setPdfNotice(`Unduhan PDF dimulai (${formatFileSizeKb(result.sizeBytes)}): ${result.filename}`);
       setTimeout(() => setPdfNotice(null), 5000);
     } catch (err) {
       setPdfNotice(reportFailure('TECH_VISIT_PDF',err,'Gagal membuat file PDF. Periksa koneksi dan coba kembali.').message);
@@ -157,6 +154,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   };
 
   const handleCopyWaDraft = async () => {
+    if (!isCheckedOut) return;
     try {
       await navigator.clipboard.writeText(waText);
       setPdfNotice('Ringkasan tersalin ke clipboard perangkat. Tempel di percakapan yang diinginkan.');
@@ -168,18 +166,13 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
     }
   };
 
-  const primaryMethodDisplay = report.treatmentRecord?.applicationMethod
+  const primaryMethodDisplay = parsed.operation === 'MONITORING'
+    ? actualWorkLabel(parsed.operation, isTermite)
+    : report.treatmentRecord?.applicationMethod
     ? METHOD_LABELS[report.treatmentRecord.applicationMethod] || report.treatmentRecord.applicationMethod
     : 'Metode belum tercatat';
-
-  const pestTags =
-    parsed.findings.length > 0
-      ? parsed.findings.map(f => (f.quantity > 1 ? `${f.pestName} (${f.quantity})` : f.pestName))
-      : report.targetFocus && report.targetFocus.length > 0
-      ? report.targetFocus
-      : report.focusTarget
-      ? [report.focusTarget]
-      : ['Target belum tercatat'];
+  const pestTags = reportObservedPestLabels(parsed);
+  const plannedTargets = reportPlannedTargets(report);
 
   return (
     <div className="flex flex-col min-h-full bg-[var(--tl-surface)]">
@@ -251,16 +244,16 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                   : 'bg-[var(--tl-secondary-container)] text-[var(--tl-on-secondary-container)]'
               }`}
             >
-              {hasOutboxPending ? <CloudOff size={19} /> : <CheckCircle2 size={19} />}
+              {hasOutboxPending ? <CloudOff size={19} /> : isCheckedOut ? <CheckCircle2 size={19} /> : <FileText size={19} />}
             </div>
             <div className="min-w-0">
               <h2 className="text-[13.5px] font-bold text-[var(--tl-text)]">
-                {hasOutboxPending ? 'Salinan Laporan · Offline' : report.status === 'FLAGGED' ? 'Laporan Masuk Tinjauan' : 'Laporan Selesai'}
+                {hasOutboxPending ? 'Salinan Laporan · Offline' : statusLabel}
               </h2>
               <p className="text-[12px] text-[var(--tl-text-variant)] mt-0.5 leading-snug">
                 {hasOutboxPending
                   ? 'Salinan terakhir dari server. Sambungkan internet untuk memeriksa data terbaru.'
-                  : 'Unduh laporan PDF atau bagikan ringkasannya melalui WhatsApp.'}
+                  : isCheckedOut ? 'Unduh laporan PDF atau bagikan ringkasannya melalui WhatsApp.' : 'Check-out belum tercatat. Laporan ini bukan bukti pekerjaan selesai.'}
               </p>
             </div>
           </div>
@@ -278,9 +271,9 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               {woCode} · {getServiceLabel(report.serviceType)}
               {isSampleReport ? ' · Contoh Lengkap' : ''}
             </span>
-            <span className="inline-flex items-center gap-1 font-bold text-[var(--tl-secondary)] shrink-0">
-              <CheckCircle2 size={12} />
-              <span>Selesai</span>
+            <span className="inline-flex items-center gap-1 font-bold text-[var(--tl-secondary)] text-right">
+              {isCheckedOut ? <CheckCircle2 size={12} className="shrink-0" /> : <FileText size={12} className="shrink-0" />}
+              <span>{statusLabel}</span>
             </span>
           </div>
 
@@ -347,7 +340,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               <div className="min-w-0">
                 <span className="block text-[10.5px] text-[var(--tl-text-variant)]">Perwakilan Pelanggan</span>
                 <strong className="block text-xs font-bold text-[var(--tl-text)] truncate">
-                  {report.customerName || 'Perwakilan Lokasi'}
+                  {report.customerName || 'Nama belum tercatat'}
                 </strong>
               </div>
             </div>
@@ -386,10 +379,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-[var(--tl-text-variant)] flex items-center gap-1.5">
                 <Users size={13} className="text-[var(--tl-secondary)]" />
-                <span>Teknisi Pelaksana</span>
+                <span>Tim Tercatat</span>
               </span>
               <span className="text-[10.5px] font-medium text-[var(--tl-text-variant)]">
-                {isSoloTech ? 'Teknisi Tunggal' : `Tim (${teamList.length} Orang)`}
+                {teamList.length === 0 ? 'Belum tercatat' : isSoloTech ? '1 orang' : `${teamList.length} orang`}
               </span>
             </div>
 
@@ -409,22 +402,22 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                       </strong>
                       <span className="block text-[10.5px] text-[var(--tl-text-variant)] truncate">
                         {member.role}
-                        {idx === 0 && technicianNip ? ` · NIP ${technicianNip}` : ''}
+                        {member.name === report.executorName?.trim() && member.name === technicianName?.trim() && technicianNip ? ` · NIP ${technicianNip}` : ''}
                       </span>
                     </div>
                   </div>
                   <span className="text-[10.5px] font-semibold text-[var(--tl-secondary)] whitespace-nowrap shrink-0">
-                    Hadir
+                    {member.label}
                   </span>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* 2-Column Verified Photo Grid (Up to 6 Photos) */}
+          {/* 2-column recorded evidence; Gallery metadata describes the upload device. */}
           {report.photos.length > 0 ? (
             <div className="grid grid-cols-2 gap-2.5">
-              {report.photos.slice(0, 6).map((photo, idx) => (
+              {photoEntries.slice(0, 6).map(({ photo, label, isGallery }) => (
                 <button
                   key={photo.id}
                   type="button"
@@ -434,25 +427,21 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                   <div className="relative aspect-[4/3] w-full overflow-hidden bg-[var(--tl-container)]">
                     <AuthedImage
                       path={photo.url}
-                      alt={getPhotoCaption(photo, idx)}
+                      alt={label}
                       purged={!!photo.purgedAt}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1">
                       <span className="px-1.5 py-0.5 rounded bg-black/65 text-white text-[9.5px] font-mono backdrop-blur-xs">
-                        {formatRecordedTimeWib(photo.capturedAt)}
+                        {isGallery ? "Unggah: " : ""}{formatRecordedTimeWib(photo.capturedAt)}
                       </span>
-                      {photo.isWithinRadius && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-600/90 text-white text-[9.5px] font-semibold">
-                          Geo Valid
-                        </span>
-                      )}
                     </div>
                   </div>
                   <div className="px-2.5 py-2">
-                    <strong className="block text-[11px] font-semibold text-[var(--tl-text)] truncate">
-                      {getPhotoCaption(photo, idx)}
+                    <strong className="block text-[11px] font-semibold text-[var(--tl-text)] break-words">
+                      {label}
                     </strong>
+                    <span className="block text-[10px] leading-snug text-[var(--tl-text-variant)]">{isGallery ? "Galeri · " : ""}{reportPhotoLocationLabel(photo)}</span>
                   </div>
                 </button>
               ))}
@@ -519,7 +508,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                 </div>
                 <div className="min-w-0">
                   <strong className="block text-[11px] font-bold text-[var(--tl-text)] break-words">
-                    {report.customerName || 'Perwakilan Lokasi'}
+                    {report.customerName || 'Nama belum tercatat'}
                   </strong>
                   <span className="block text-[10px] font-mono text-[var(--tl-text-variant)]">
                     {resolvedCustomerSig && resolvedCustomerSig !== failedCustomerSig && report.checkOutAt ? `Check-out: ${formatRecordedTimeWib(report.checkOutAt)}` : "—"}
@@ -560,22 +549,32 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               </strong>
             </div>
 
-            {/* Jenis Hama yang Ditangani */}
+            {/* Observed pests only; a planned target is not a finding. */}
             <div className="rounded-xl bg-[var(--tl-low)] p-3 space-y-2">
               <span className="text-[var(--tl-text-variant)] font-medium flex items-center gap-1.5">
                 <Bug size={13} className="text-[var(--tl-secondary)]" />
-                <span>Jenis Hama yang Ditangani</span>
+                <span>Temuan Hama</span>
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {pestTags.map(tag => (
+                {pestTags.map((tag, index) => (
                   <span
-                    key={tag}
+                    key={`${tag}-${index}`}
                     className="px-2.5 py-1 rounded-lg bg-[var(--tl-card)] text-[var(--tl-text)] text-[11px] font-semibold"
                   >
                     {tag}
                   </span>
                 ))}
               </div>
+            </div>
+
+            <div className="rounded-xl bg-[var(--tl-low)] p-3 space-y-1">
+              <span className="block text-[var(--tl-text-variant)] font-medium">Target Rencana</span>
+              <strong className="text-[var(--tl-text)] font-semibold">{plannedTargets.join(', ') || 'Belum tercatat'}</strong>
+            </div>
+
+            <div className="rounded-xl bg-[var(--tl-low)] p-3 space-y-1">
+              <span className="block text-[var(--tl-text-variant)] font-medium">Jenis Pekerjaan Aktual</span>
+              <strong className="text-[var(--tl-text)] font-semibold">{actualWorkLabel(parsed.operation, isTermite)}</strong>
             </div>
 
             {/* Tingkat Serangan / Infestasi (if recorded) */}
@@ -596,8 +595,8 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               </div>
             )}
 
-            {/* Metode Penanganan & Bahan Terpakai */}
-            <div className="rounded-xl bg-[var(--tl-low)] p-3 space-y-2.5">
+            {/* Monitoring-only reports have no treatment method, chemical or dosage. */}
+            {parsed.operation !== "MONITORING" && <div className="rounded-xl bg-[var(--tl-low)] p-3 space-y-2.5">
               <div className="flex items-start gap-2">
                 <Wrench size={14} className="text-[var(--tl-secondary)] shrink-0 mt-0.5" />
                 <div>
@@ -623,7 +622,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                   </strong>
                 </div>
               </div>
-            </div>
+            </div>}
 
             {/* Hasil & Rekomendasi */}
             <div className="rounded-xl bg-[var(--tl-low)] p-3 space-y-1">
@@ -668,7 +667,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
         <button
           type="button"
           data-testid="detail-download-pdf-btn"
-          disabled={downloadingPdf || isOffline}
+          disabled={downloadingPdf || isOffline || !isCheckedOut}
           onClick={() =>
             confirmAction({
               tone: 'primary',
@@ -689,6 +688,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
           <span>{downloadingPdf ? 'Menyiapkan PDF...' : 'Unduh PDF'}</span>
         </button>
 
+        {isCheckedOut ? <>
         <p className="text-[11px] leading-relaxed text-[var(--tl-text-variant)] break-words">
           {waPhone ? `Tujuan WhatsApp: ${share.recipient} · ${waPhone}` : 'Nomor WhatsApp PIC belum tercatat atau tidak valid. WhatsApp tidak dapat dibuka; hubungi Admin. Ringkasan tetap dapat disalin.'}
         </p>
@@ -728,6 +728,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
             <span>{copiedWa ? 'Tersalin' : 'Salin Ringkasan'}</span>
           </button>
         </div>
+        </> : <p className="text-[11px] text-[var(--tl-text-variant)]">Ringkasan pelanggan tersedia setelah check-out tercatat.</p>}
       </div>
 
       <ConfirmActionModal request={confirmRequest} onClose={closeConfirm} />

@@ -1,3 +1,4 @@
+import { recordedScheduleTime } from '../../../src/shared/utils/reportEvidenceMapping.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../../db/pool.js';
@@ -57,7 +58,7 @@ function mapProject(row: any) {
     contractType: row.contract_type,
     warrantyMonths: row.warranty_months,
     nextServiceDate: row.next_service_date,
-    scheduledStartTime: row.scheduled_start_time,
+    scheduledStartTime: recordedScheduleTime(row.scheduled_start_time),
     notes: row.notes,
     createdBy: row.created_by,
     createdByName: row.created_by_name,
@@ -128,7 +129,7 @@ projectRouter.get(
   asyncHandler(async (req, res) => {
     const rows = await query(
       `select p.*, u.name as created_by_name from projects p
-       left join users u on u.id = p.created_by
+       left join users u on u.id = p.created_by and u.company_id = p.company_id
        where p.created_by = $1 and p.company_id = $2
        order by p.created_at desc`,
       [req.user!.id, req.user!.companyId]
@@ -142,7 +143,7 @@ projectRouter.get(
   asyncHandler(async (req, res) => {
     const rows = await query(
       `select p.*, u.name as created_by_name from projects p
-       left join users u on u.id = p.created_by
+       left join users u on u.id = p.created_by and u.company_id = p.company_id
        where p.id = $1 and p.company_id = $2`,
       [req.params.id, req.user!.companyId]
     );

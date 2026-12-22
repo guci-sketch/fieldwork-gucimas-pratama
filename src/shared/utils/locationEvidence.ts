@@ -23,9 +23,15 @@ export function requireProjectAnchor(latitude: unknown, longitude: unknown): voi
 
 /** Respect persisted check-in evidence; adding a canonical project pin cannot
  * retroactively validate a report that started with a provisional anchor. */
-export function hasProvisionalReportAnchor(report: Pick<WorkReport, 'projectLatitude' | 'projectLongitude' | 'riskEvents'> & Partial<Pick<WorkReport, 'photos'>>): boolean {
-  return !isUsableLocation(report.projectLatitude, report.projectLongitude, 1) ||
+export function hasProvisionalReportAnchor(report: Pick<WorkReport, 'projectLatitude' | 'projectLongitude' | 'riskEvents'> & Partial<Pick<WorkReport, 'photos' | 'projectAnchorVerification'>>): boolean {
+  return report.projectAnchorVerification === 'PROVISIONAL' || !isUsableLocation(report.projectLatitude, report.projectLongitude, 1) ||
     (report.riskEvents || []).some(event => event.eventType === 'PROVISIONAL_PIN') ||
     (report.photos || []).some(photo => photo.photoType === 'CHECK_IN' &&
       (photo.metadata?.anchorProvisional === true || photo.metadata?.anchorProvisional === 'true'));
+}
+
+/** For user-facing previews, an unknown creator must not confer a valid radius.
+ * Do not overwrite recorded server attendance or classify a report as actually provisional just from uncertainty. */
+export function isReportAnchorUnverified(report: Parameters<typeof hasProvisionalReportAnchor>[0]): boolean {
+  return hasProvisionalReportAnchor(report) || report.projectAnchorVerification === 'UNKNOWN';
 }

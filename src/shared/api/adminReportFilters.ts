@@ -2,7 +2,7 @@ import { DEFAULT_FILTERS, type ReportFilters } from '@/entities/types';
 
 /** UI aggregate only; never send FINISHED as a database status enum. */
 export const FINISHED_STATUS_FILTER = 'FINISHED';
-export const FINISHED_REPORT_STATUSES = ['COMPLETED', 'REVIEWED'] as const;
+export const FINISHED_REPORT_STATUSES = ['COMPLETED', 'REVIEWED', 'FLAGGED'] as const;
 
 export function reportStatusesForFilter(status?: string): string[] | null {
   if (!status || status === 'ALL') return null;

@@ -1,3 +1,4 @@
+import { nullableRecordedNumber, nullableRecordedBoolean, recordedScheduleTime, creatorAnchorVerification } from '@/shared/utils/reportEvidenceMapping';
 import { reportExecutorLabel } from '@/shared/utils/reportPresentation';
 import { progressPhotoSourceMetadata, validateProgressPhotoSlot, type ProgressPhotoSource } from '@/shared/utils/galleryPhoto';
 import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
@@ -8,7 +9,7 @@ import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/g
 import { hasProvisionalReportAnchor, isUsableLocation } from '@/shared/utils/locationEvidence';
 import { commitAttendance, isEvidenceImage, requireOnlineEvidence, type AttendanceAction } from './attendanceCommit';
 import { isAssignedTechnician } from '@/shared/utils/taskAccess';
-import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
+import { mapDbProject } from './projects';
 import { collectTechnicianTaskBundle, TaskSyncError, taskSyncError, teamMemberContainment, type TaskBundle } from './taskSync';
 import {
   ApplicationMethod,
@@ -144,11 +145,11 @@ export function mapDbWorkReportFull(row: any): WorkReport {
       id: p.id,
       photoType: p.photo_type as PhotoType,
       photoTag: (p.photo_tag as PhotoTag) ?? null,
-      latitude: Number(p.latitude ?? 0),
-      longitude: Number(p.longitude ?? 0),
-      accuracy: Number(p.accuracy ?? 0),
-      distanceToProject: Number(p.distance_to_project ?? 0),
-      isWithinRadius: Boolean(p.is_within_radius),
+      latitude: nullableRecordedNumber(p.latitude),
+      longitude: nullableRecordedNumber(p.longitude),
+      accuracy: nullableRecordedNumber(p.accuracy),
+      distanceToProject: nullableRecordedNumber(p.distance_to_project),
+      isWithinRadius: nullableRecordedBoolean(p.is_within_radius),
       capturedAt: p.captured_at || p.created_at,
       metadata: p.metadata || {},
       purgedAt: p.purged_at ?? null,
@@ -180,7 +181,8 @@ export function mapDbWorkReportFull(row: any): WorkReport {
     projectRadius: Number(proj.radius ?? 100),
     workDate: typeof proj.work_date === 'string' ? proj.work_date.slice(0, 10) : null,
     workNotes: proj.notes ?? row.notes ?? null,
-    scheduledStartTime: typeof proj.scheduled_start_time === 'string' ? proj.scheduled_start_time.slice(0, 5) : '08:00',
+    scheduledStartTime: recordedScheduleTime(proj.scheduled_start_time),
+    projectAnchorVerification: creatorAnchorVerification(proj.created_by, row.projectCreatorRole),
     serviceType: (proj.service_type || 'GENERAL_PEST_CONTROL') as ServiceType,
     focusTarget: proj.focus_target ?? null,
     targetFocus: Array.isArray(proj.target_focus) ? proj.target_focus : [],
@@ -270,6 +272,41 @@ async function getActor() {
   return { user, companyId, ensureActor, client: createActorSupabaseClient(data.session.access_token) };
 }
 
+/** Resolve project creator roles using the already scoped caller. Missing/inaccessible
+ * profiles stay UNKNOWN: client preview cannot declare radius validation on that basis. */
+async function hydrateCreatorRoles(rows: any[], actor: Actor): Promise<any[]> {
+  const roles = new Map<string,string>();
+  roles.set(actor.user.uid, actor.user.role);
+  const missing = new Set<string>();
+  for (const row of rows) {
+    const project = row.projects;
+    if (project?.company_id !== actor.companyId || typeof project.created_by !== 'string') continue;
+    const executor = row.users;
+    if (executor?.id === project.created_by && executor.company_id === actor.companyId && typeof executor.role === 'string') {
+      roles.set(executor.id,executor.role);
+    }
+    if (!roles.has(project.created_by)) missing.add(project.created_by);
+  }
+  const ids = [...missing].filter(id => !roles.has(id));
+  for (let i=0; i<ids.length; i+=100) {
+    actor.ensureActor();
+    try {
+      const {data,error} = await actor.client.from('users').select('id,role,company_id').eq('company_id',actor.companyId).in('id',ids.slice(i,i+100));
+      actor.ensureActor();
+      if (error) {
+        reportFailure('PROJECT_CREATOR_ROLE',error,'Status verifikasi pin belum dapat dipastikan.');
+        continue;
+      }
+      for (const u of data || []) if (u.company_id === actor.companyId && typeof u.role === 'string') roles.set(u.id,u.role);
+    } catch (error) {
+      actor.ensureActor();
+      reportFailure('PROJECT_CREATOR_ROLE',error,'Status verifikasi pin belum dapat dipastikan.');
+    }
+  }
+  actor.ensureActor();
+  return rows.map(row => ({...row,projectCreatorRole: row.projects?.company_id === actor.companyId ? roles.get(row.projects?.created_by) : undefined}));
+}
+
 async function loadReport(id: string, actor: Actor): Promise<WorkReport> {
   actor.ensureActor();
   const { data, error } = await actor.client.from('work_reports')
@@ -279,7 +316,8 @@ async function loadReport(id: string, actor: Actor): Promise<WorkReport> {
   if (error || !data || (data as any).id !== id || (data as any).projects?.company_id !== actor.companyId) {
     throw new Error(reportFailure('WORK_REPORT_DETAIL', error ?? new Error('Invalid scoped report'), 'Laporan kerja tidak dapat dimuat. Periksa tugas dan perusahaan aktif.').message);
   }
-  const report = mapDbWorkReportFull(data);
+  const [hydrated] = await hydrateCreatorRoles([data], actor);
+  const report = mapDbWorkReportFull(hydrated);
   const executor = (data as any).users;
   if (actor.user.role === 'TEKNISI_LAPANGAN' &&
       (!isAssignedTechnician(report, actor.user.uid) || executor?.role !== 'TEKNISI_LAPANGAN' ||
@@ -310,10 +348,6 @@ export async function fetchMyTasksBundle(): Promise<TaskBundle> {
     try { ensureActor(); }
     catch { throw new TaskSyncError('session', 'SESSION_CHANGED'); }
   };
-  if (user.role !== 'TEKNISI_LAPANGAN') {
-    await syncCompanyProjectsAndReports();
-    ensureTaskActor();
-  }
   const isTechnician = user.role === 'TEKNISI_LAPANGAN';
   // Stable pagination avoids truncating Arsip after the first 60 reports.
   const pageSize = 200;
@@ -342,12 +376,13 @@ export async function fetchMyTasksBundle(): Promise<TaskBundle> {
     const [ownerRows, teamRows] = await Promise.all([loadPages('owner'), loadPages('team')]);
     ensureTaskActor();
     try {
-      bundle = collectTechnicianTaskBundle([...ownerRows, ...teamRows], uid, companyId, mapDbWorkReportFull, mapDbProject);
+      const scoped = await hydrateCreatorRoles([...ownerRows, ...teamRows], actor);
+      bundle = collectTechnicianTaskBundle(scoped, uid, companyId, mapDbWorkReportFull, mapDbProject);
     } catch (error) {
       throw taskSyncError('validation', error);
     }
   } else {
-    const rows = (await loadPages('all')).filter(row => row.projects?.company_id === companyId);
+    const rows = await hydrateCreatorRoles((await loadPages('all')).filter(row => row.projects?.company_id === companyId), actor);
     bundle = { reports: rows.map(mapDbWorkReportFull), projects: [...new Map(rows.map(row => [row.project_id, mapDbProject(row.projects)])).values()] };
   }
 

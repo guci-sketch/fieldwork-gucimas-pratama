@@ -276,3 +276,15 @@ it('filters and groups by WIB midnight, without fabricating unknown completion t
   assert.deepEqual(filterHistoryReports(reports, { category: 'ALL', search: '', preset: 'TODAY', referenceDate }).map(r => r.id), ['today-wib']);
   assert.deepEqual(filterHistoryReports(reports, { category: 'ALL', search: '', preset: 'ALL', dateFrom: '2026-11-20', dateTo: '2026-11-20', referenceDate }).map(r => r.id), ['today-wib']);
 });
+
+it('retains terminal field issues in history without counting missing checkout as completed', () => {
+  const reports = [
+    makeCompletedReport({id:'flagged-issue',status:'FLAGGED',checkOutAt:null}),
+    makeCompletedReport({id:'reviewed-issue',status:'REVIEWED',checkOutAt:null}),
+    makeCompletedReport({id:'complete-missing',status:'COMPLETED',checkOutAt:null}),
+    makeCompletedReport({id:'complete-valid',status:'COMPLETED',checkOutAt:'2026-11-19T17:00:00Z'}),
+  ];
+  assert.deepEqual(countHistoryByStatus(reports),{all:4,completed:1,reviewed:1,flagged:1});
+  assert.deepEqual(filterHistoryReports(reports,{category:'ALL',status:'COMPLETED',search:'',preset:'ALL'}).map(r=>r.id),['complete-valid']);
+  assert.deepEqual(groupHistoryReportsByDate(reports).find(g=>g.dateKey==='UNKNOWN')?.count,3);
+});

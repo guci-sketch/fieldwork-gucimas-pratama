@@ -40,3 +40,19 @@ test('dashboard renders all four KPI cards with the aligned mobile layout and no
   }
   assert.doesNotMatch(html, /Filter ›|Pantau ›|Rekap ›|Tinjau ›/);
 });
+
+test('AD-16 priority card identifies critical/high-risk independently of score; reviewed not surfaced; neutral CTA', () => {
+  const base = { status: 'WORKING', riskLevel: 'HIGH_RISK', riskScore: 5, project: {name:'Older high-risk'}, executor:{name:'Technician'} };
+  const reports = [
+    {...base, id:'critical', riskLevel:'CRITICAL', project:{name:'Older critical'}},
+    {...base, id:'high'},
+    {...base, id:'reviewed', status:'REVIEWED', project:{name:'Reviewed historical'}},
+  ] as unknown as WorkReportListItem[];
+  const html = renderToStaticMarkup(<OperationsAnalyticsBento summary={summary} dashboardData={{...data, priority:reports}}
+    isLoading={false} error={null} activeStatusFilter="ALL" onRetry={noop} onRefresh={noop}
+    onSelectStatusFilter={noop} onOpenReportDetail={noop} />);
+  assert.match(html, /Risiko kritis/);
+  assert.match(html, /Risiko tinggi/);
+  assert.match(html, /Buka detail/);
+  assert.doesNotMatch(html, /Reviewed historical|Tinjau ›/);
+});
