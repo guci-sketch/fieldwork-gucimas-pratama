@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (21 Desember 2026, RUN-AB v59):** kandidat RUN-AB terintegrasi; 544 local tests / 537 PASS / 7 SKIP / 0 FAIL, lint & build PASS; 23 actual isolated HTTP cases PASS (included in suite). Staging browser masih RUN-AA. SQL security PREVIEW/APPLY/VERIFY/REVERT dan 15 group role-runtime siap diperiksa, belum dijalankan. Browser kandidat BLOCKED (Chromium lokal tidak tersedia); clone belum tersedia sesuai keputusan pemilik. Semua live AB dan device/runtime sign-off tetap pending. **GO LIVE HOLD / NO-GO data riil; jangan APPLY ke DB shared.**
+**Status keseluruhan (22 Desember 2026, RUN-AC v61):** kandidat RUN-AC lokal: 560 total / 553 PASS / 7 SKIP / 0 FAIL, 23 focused PASS, lint & build PASS. 7 defect diperbaiki di source; staging masih RUN-AB terakhir diverifikasi; GPS perangkat nyata, self-claim hingga checkout, ekspor aktual, SQL AB clone, runtime keamanan dan restore masih pending. Database staging terakhir diketahui bersama ERP; hanya fixture dummy baru diizinkan. **GO LIVE HOLD / NO-GO data riil.**
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -955,3 +955,42 @@ Laporan: FIELDWORK_RUN_AA_STAGING_BLACKBOX_QA_20261221.md. Retest baca/unduh fix
 - [ ] AB-U15 — restore and rollback, no fake historical confirmation/rating, credential rotation, global rate limiting, ERP compatibility, explicit owner acceptance and cutover approval.
 
 **Keputusan:** GO LIVE HOLD. Dokumentasi: FIELDWORK_RUN_AB_IMPLEMENTATION_QA_20261221.md, FIELDWORK_RUN_AB_DEPLOYMENT_RUNBOOK_20261221.md. Runbook menjadi blueprint/WBS dan UAT matrix. SQL disiapkan hanya untuk clone; PREVIEW pertama read-only. Jangan menggunakan script full setup historis sebagai instalasi.
+
+### RUN-AB — staging main-flow retest (21 Desember 2026, v60)
+
+Keputusan pemilik: flow utama diprioritaskan, backup/restore dapat berjalan paralel tetapi tetap gate release; hanya pembuatan dan penyelesaian fixture QA dummy baru, tanpa mengedit data existing atau menjalankan migrasi pada DB bersama ERP.
+
+- [x] AB-DEP / live release — JSON dan API health RUN-AB-20261221, health ok (commit 5b210bc5850b4d60f07c4ac4b14724a0f245675c). Bukan verifikasi target DB, SQL, atau isolasi.
+- [x] AB-U01 — sesi Admin dan menu Pelanggan/Laporan Kerja dapat diakses tanpa GPS, daftar 9 pelanggan, 13 laporan sebelum fixture. PASS subset read.
+- [x] AB-U02a — dropdown penanggung jawab memuat tiga teknisi aktif dan pilihan eksplisit belum ditetapkan; sebelum pilihan dibuat tombol submit disabled. PASS UI.
+- [x] AB-U02b — buat tugas baru QA_RUN_AB_20261221_MAINFLOW_001 pada pelanggan sintetis QA yang sudah ada, PCO, 21/12/2026, 09:00 WIB, radius 100, kedua koordinat kosong, catatan dummy. Dialog alert muncul, ditutup; daftar laporan 13 → 14 dan baris fixture READY/Siap Dikerjakan tampil. PASS persistensi UI (belum observasi DB secara langsung).
+- [x] AB-U02c — buka detail fixture: jadwal benar, penanggung jawab kosong (placeholder Pilih teknisi aktif), 3 pilihan teknisi dan checkbox tim tersedia, validasi geografis menyatakan pin belum terverifikasi, 0 foto. PASS subset UI; penugasan tidak disimpan ulang agar self-claim dapat diuji.
+- [x] AB-D01 — defect P2 UI aktual: kolom pelaksana dan header detail tugas unassigned menggunakan fallback 'Teknisi Lapangan', bukan 'Belum ditetapkan'; dropdown detail kosong benar. Perlu perubahan copy berdasarkan executor_id null, retest READY dan assigned. OPEN; source belum diubah.
+- [x] AB-U01b — login Teknisi menggunakan form aman, berhasil beralih dari login ke GPS gate. PASS autentikasi sampai gate saja.
+- [x] AB-U05a — gate 'Akses lokasi terputus' dan petunjuk izin situs tampil; Sambungkan Kembali diklik, gate tetap muncul. PASS tampilan/pencegahan; BLOCKED pemulihan aktual dengan GPS cloud, bukan bukti defect di HP fisik.
+- [ ] AB-U03–09 — self-claim tugas baru, event Admin, assignment/team persistence, check-in pin sementara, risk, worksheet, gallery, PIC dan tanda tangan, penilaian tersembunyi, checkout kamera, reload, review persisted: BLOCKED/NOT RUN sampai HP nyata tersedia; review RPC AB memerlukan SQL clone.
+- [ ] AB-U10–14 — actual export baru, WhatsApp draft tanpa pengiriman, network, role runtime dan lintas tenant, variasi device: NOT RUN pada fixture ini.
+- [ ] AB-CLONE/SQL/RUNTIME/OPS — clone, backup dan restore, migrasi, runtime lintas tenant, RLS dan kompatibilitas ERP, credential rotation: pending. Jangan APPLY di DB bersama.
+
+Tidak ada edit eksplisit terhadap data existing, tidak ada SQL atau perubahan source/deployment ERP/DIPMS; hanya satu fixture baru disimpan melalui UI. Count UI dan detail bukan audit perubahan database lengkap. Fixture ditinggalkan untuk UAT HP atas izin pemilik. Report: FIELDWORK_RUN_AB_STAGING_MAINFLOW_20261221.md. Keputusan GO LIVE HOLD.
+
+
+### RUN-AC — Main-flow defect sweep (22 Desember 2026, v61)
+Baseline ZIP RUN-AB; marker AC-20261221. Tidak mengubah DB/deployment/ERP/DIPMS. Perbaikan lokal bukan bukti live blackbox.
+- [x] AC-01 / AB-D01 — nama penanggung jawab null/assigned/unresolved; 3 mapper. FIXED LOCAL, live retest pending.
+- [x] AC-02 — WIB eksplisit Admin list/detail/timeline. FIXED LOCAL.
+- [x] AC-03 — timer per tugas aktif. FIXED LOCAL.
+- [x] AC-04 — statistik bulanan dari checkout aktual WIB; status historis tetap untuk total. FIXED LOCAL.
+- [x] AC-05 — typed draft recovery, allowlist, recover valid incomplete draft, sensitive fields tidak dipulihkan. FIXED LOCAL.
+- [x] AC-06 — missing duration/accuracy/distance/validity tidak dipalsukan sebagai nol/di luar radius. FIXED LOCAL.
+- [x] AC-07 — provisional anchor check-in metadata, event atau canonical missing, dipakai UI Admin/Teknisi/progress; fungsional baseline FAIL → PASS. Server tetap otoritatif. FIXED LOCAL.
+- [x] AC-REG — baseline wiring 5 FAIL; focused post-fix 23/23 PASS (TZ UTC), seluruh regression TZ Jakarta 560 total / 553 PASS / 7 SKIP / 0 FAIL. Type-check & build exit 0 (build warnings tetap dicatat). Scope 7 SKIP non-thesis.
+- [x] AC-PKG — kandidat release marker RUN-AC-20261221, tanpa migrasi baru; SQL AB historis tetap clone-only. Paket source dan report dibuat.
+- [ ] AC-DEP — upload dan smoke live release marker + API health. Staging AC NOT RUN.
+- [ ] AC-U01–02 — Admin unassigned/assigned labels, WIB dan data kosong; live recheck.
+- [ ] AC-U03–05 — real HP GPS, self-claim, admin event, provisional pin, per-task timer dan completion stats.
+- [ ] AC-U06–08 — draft, PCO/AR, gallery, PIC phone/custom role, signature, private rating, checkout gating, direct camera/GPS, review.
+- [ ] AC-U09–10 — report UI, real PDF/ZIP/XLSX/CSV, WA draft tanpa kirim, rating privacy, network/auth, multi-role/cross-tenant, device accessibility.
+- [ ] AC-U11 — clone, backup/restore, AB SQL dan runtime RLS/storage/concurrency, compatibility ERP, credentials, owner approval. Jangan APPLY di DB bersama.
+
+Report: FIELDWORK_RUN_AC_MAINFLOW_QA_20261222.md. Keputusan GO LIVE HOLD; kandidat dapat dideploy untuk UAT.

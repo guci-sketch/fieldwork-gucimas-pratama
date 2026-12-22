@@ -1,3 +1,4 @@
+import { calculateTechnicianCompletionStats, formatTaskElapsedTime } from './taskPerformance';
 import { gpsFailureKind, gpsHelp, readFreshDeviceLocation } from '@/shared/utils/deviceGps';
 import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { isUsableLocation, requireUsableLocation } from '@/shared/utils/locationEvidence';
@@ -587,23 +588,16 @@ const ExecutorHomeSession: React.FC = () => {
     };
   }, [attemptSync]);
 
-  // Live timer for ongoing job
-  const ongoingJob = reports.find(r => r.status === 'WORKING');
-  const [elapsedTime, setElapsedTime] = useState('00:00');
+  // Each view derives elapsed time from its own report, using a shared clock.
+  const hasWorkingTask = reports.some(r => r.status === 'WORKING' && r.checkInAt);
+  const [clockNow, setClockNow] = useState(Date.now);
   useEffect(() => {
-    if (!ongoingJob?.checkInAt) return;
-    const tick = () => {
-      const start = new Date(ongoingJob.checkInAt!).getTime();
-      const diffSec = Math.max(0, Math.floor((Date.now() - start) / 1000));
-      const h = Math.floor(diffSec / 3600);
-      const m = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
-      const s = String(diffSec % 60).padStart(2, '0');
-      setElapsedTime(h > 0 ? `${String(h).padStart(2, '0')}:${m}:${s}` : `${m}:${s}`);
-    };
+    if (!hasWorkingTask) return;
+    const tick = () => setClockNow(Date.now());
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [ongoingJob?.checkInAt]);
+  }, [hasWorkingTask]);
 
   const activeTaskReport = resolveSelectedTask(reports, selectedReportId);
   // Background refresh or task navigation can invalidate the handoff; never carry a PIC
@@ -664,16 +658,8 @@ const ExecutorHomeSession: React.FC = () => {
     return preview;
   }, [completedJobs]);
 
-  // Monthly Performance Metrics (clean & privacy-safe)
-  const monthlyStats = useMemo(() => {
-    const now = new Date();
-    const thisMonth = reports.filter(r => {
-      const d = new Date(r.createdAt);
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    });
-    const doneCount = thisMonth.filter(r => ['COMPLETED', 'REVIEWED', 'FLAGGED'].includes(r.status)).length;
-    return { monthlyTasks: doneCount, totalCompleted: completedJobs.length };
-  }, [reports, completedJobs.length]);
+  // Count finished work by the recorded check-out month in WIB, not when scheduled.
+  const monthlyStats = calculateTechnicianCompletionStats(reports, new Date());
 
   // Interactive Notifications
   const notificationItems: TechNotificationItem[] = useMemo(() => {
@@ -1379,7 +1365,7 @@ const ExecutorHomeSession: React.FC = () => {
                         <StatusPill status={homePrimaryTask.status} />
                         <span className="font-mono font-semibold tabular-nums text-[var(--tl-text-variant)] truncate">
                           {homePrimaryTask.status === 'WORKING'
-                            ? elapsedTime
+                            ? formatTaskElapsedTime(homePrimaryTask, clockNow)
                             : formatTimeWib(homePrimaryTask.scheduledStartTime)}
                         </span>
                       </div>
@@ -2281,7 +2267,7 @@ const ExecutorHomeSession: React.FC = () => {
         {page === 'worksheet' && activeTaskReport && (
           <TechnicianWorksheet
             report={activeTaskReport}
-            elapsedTime={elapsedTime}
+            elapsedTime={formatTaskElapsedTime(activeTaskReport, clockNow)}
             technicianName={user.name}
             technicianNip={user.nip}
             isOnline={isOnline}
@@ -2408,7 +2394,7 @@ const ExecutorHomeSession: React.FC = () => {
                   <strong className="block text-[17.5px] font-mono font-bold tabular-nums text-[var(--tl-text)]">
                     {monthlyStats.monthlyTasks}
                   </strong>
-                  <span className="text-[11px] font-semibold text-[var(--tl-text-variant)]">Bulan Ini</span>
+                  <span className="text-[11px] font-semibold text-[var(--tl-text-variant)]">Selesai Bulan Ini</span>
                 </div>
                 <div className="px-2 text-center">
                   <strong className="block text-[17.5px] font-mono font-bold tabular-nums text-[var(--tl-secondary)]">

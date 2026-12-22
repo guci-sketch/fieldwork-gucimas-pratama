@@ -1,10 +1,11 @@
+import { reportExecutorLabel } from '@/shared/utils/reportPresentation';
 import { progressPhotoSourceMetadata, validateProgressPhotoSlot, type ProgressPhotoSource } from '@/shared/utils/galleryPhoto';
 import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
 import { loadScopedPicFeedback } from './picFeedbackAccess';
 import { supabase, createActorSupabaseClient } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/app/store/authStore';
 import { calculatePreciseDistanceMeters, isWithinRadius } from '@/shared/utils/geo';
-import { isUsableLocation } from '@/shared/utils/locationEvidence';
+import { hasProvisionalReportAnchor, isUsableLocation } from '@/shared/utils/locationEvidence';
 import { commitAttendance, isEvidenceImage, requireOnlineEvidence, type AttendanceAction } from './attendanceCommit';
 import { isAssignedTechnician } from '@/shared/utils/taskAccess';
 import { mapDbProject, syncCompanyProjectsAndReports } from './projects';
@@ -189,7 +190,7 @@ export function mapDbWorkReportFull(row: any): WorkReport {
     nextServiceDate: proj.next_service_date ?? null,
     executorId: row.executor_id || '',
     executorRole: exec.role || null,
-    executorName: exec.name || 'Teknisi Lapangan',
+    executorName: reportExecutorLabel(row.executor_id, exec.name),
     executorEmail: exec.email || '',
     status: (row.status || 'READY') as WorkReportStatus,
     checkInAt: row.check_in_at ?? null,
@@ -412,8 +413,7 @@ export async function addProgressPhoto(reportId: string, evidence: EvidencePaylo
   const photoTag = validateProgressPhotoSlot(current.photos.filter(p => p.photoType === 'PROGRESS').map(p => p.photoTag ?? null), evidence.photoTag);
   const reference = current.photos.find(photo => photo.photoType === 'CHECK_IN')?.metadata as Record<string, unknown> | undefined;
   const hasCapturedReference = isUsableLocation(reference?.referenceLat, reference?.referenceLon, 1);
-  const provisional = current.riskEvents.some(e => e.eventType === 'PROVISIONAL_PIN') || reference?.anchorProvisional === true ||
-    (!hasCapturedReference && !isUsableLocation(current.projectLatitude, current.projectLongitude, 1));
+  const provisional = hasProvisionalReportAnchor(current);
   const targetLat = provisional ? current.checkInLatitude : hasCapturedReference ? Number(reference?.referenceLat) : current.projectLatitude;
   const targetLng = provisional ? current.checkInLongitude : hasCapturedReference ? Number(reference?.referenceLon) : current.projectLongitude;
   const radius = typeof reference?.referenceRadius === 'number' && reference.referenceRadius > 0 ? reference.referenceRadius : current.projectRadius;

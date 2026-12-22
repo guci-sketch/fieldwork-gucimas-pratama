@@ -1,3 +1,4 @@
+import { formatReportDateWib, formatReportClockWib, formatReportDateTimeWib, formatRecordedDuration, formatRecordedMeters, attendanceValidationLabel } from '@/shared/utils/reportPresentation';
 import { publicAppOrigin } from '@/shared/lib/publicAppOrigin';
 import { motion, AnimatePresence } from 'framer-motion';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -57,7 +58,7 @@ import { ApiError } from '@/shared/api/client';
 import { allPeriodReportFilters, FINISHED_STATUS_FILTER, isReviewableStatus, reportDatePreset } from '@/shared/api/adminReportFilters';
 import { createReportSelection, isCurrentReportSelection, type ReportSelectionTicket } from './reportSelectionGuard';
 import { RiskBadge } from '../common/RiskBadge';
-import { isUsableLocation } from '@/shared/utils/locationEvidence';
+import { hasProvisionalReportAnchor, isUsableLocation } from '@/shared/utils/locationEvidence';
 import { MAX_REVIEW_NOTES, normalizedReviewNotes } from '@/shared/api/adminReviewReceipt';
 import { RiskConfigPanel } from './RiskConfigPanel';
 import { LocationMap } from '../maps/LocationMap';
@@ -1924,7 +1925,7 @@ export const AdminDashboard: React.FC = () => {
                             </tr>
                           ) : (
                             visibleReports.map(report => {
-                              const durationMin = report.durationSeconds ? Math.round(report.durationSeconds / 60) : 0;
+
                               const svcMeta = getServiceTypeMeta(report.project.serviceType);
                               const statusMeta = getWorkReportStatusMeta(report.status as WorkReportStatus);
                               return (
@@ -1935,7 +1936,7 @@ export const AdminDashboard: React.FC = () => {
                                   }`}
                                 >
                                   <td className="px-4 py-3 font-mono tabular-nums font-medium text-[var(--text-secondary)] whitespace-nowrap">
-                                    {new Date(report.createdAt).toLocaleDateString('id-ID')}
+                                    {formatReportDateWib(report.createdAt)}
                                   </td>
                                   <td className="px-4 py-3">
                                     <span className="font-bold text-[var(--text-primary)] block">
@@ -1966,11 +1967,7 @@ export const AdminDashboard: React.FC = () => {
                                     {report.checkInAt ? (
                                       <div>
                                         <span className="font-semibold text-[var(--text-primary)]">
-                                          {new Date(report.checkInAt).toLocaleTimeString('id-ID', {
-                                            hour: '2-digit',
-                                            minute: '2-digit',
-                                          })}{' '}
-                                          WIB
+                                          {formatReportClockWib(report.checkInAt)}
                                         </span>
                                         <span
                                           className={`block text-xs ${
@@ -1979,8 +1976,7 @@ export const AdminDashboard: React.FC = () => {
                                               : 'text-[var(--status-flagged-text)] font-bold'
                                           }`}
                                         >
-                                          {report.checkInValid ? 'Valid' : 'Di Luar Radius'} (
-                                          {report.checkInDistance}m)
+                                          {attendanceValidationLabel(report.checkInValid)} · {formatRecordedMeters(report.checkInDistance)}
                                         </span>
                                       </div>
                                     ) : (
@@ -1990,11 +1986,7 @@ export const AdminDashboard: React.FC = () => {
                                   <td className="px-4 py-3 font-mono tabular-nums whitespace-nowrap">
                                     {report.checkOutAt ? (
                                       <span className="font-semibold text-[var(--text-primary)]">
-                                        {new Date(report.checkOutAt).toLocaleTimeString('id-ID', {
-                                          hour: '2-digit',
-                                          minute: '2-digit',
-                                        })}{' '}
-                                        WIB
+                                        {formatReportClockWib(report.checkOutAt)}
                                       </span>
                                     ) : report.status === 'WORKING' ? (
                                       <span className="text-[var(--status-working-text)] font-bold">Sedang Kerja</span>
@@ -2003,13 +1995,7 @@ export const AdminDashboard: React.FC = () => {
                                     )}
                                   </td>
                                   <td className="px-4 py-3 font-mono tabular-nums whitespace-nowrap">
-                                    {report.durationSeconds ? (
-                                      <span>
-                                        {Math.floor(durationMin / 60)}j {durationMin % 60}m
-                                      </span>
-                                    ) : (
-                                      <span className="text-[var(--text-muted)]">-</span>
-                                    )}
+                                    {formatRecordedDuration(report.durationSeconds, true)}
                                   </td>
                                   <td className="px-4 py-3 whitespace-nowrap">
                                     <span
@@ -2057,7 +2043,7 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     ) : (
                       visibleReports.map(report => {
-                        const durationMin = report.durationSeconds ? Math.round(report.durationSeconds / 60) : 0;
+
                         const svcMeta = getServiceTypeMeta(report.project.serviceType);
                         const statusMeta = getWorkReportStatusMeta(report.status as WorkReportStatus);
                         return (
@@ -2079,7 +2065,7 @@ export const AdminDashboard: React.FC = () => {
                                 <RiskBadge level={report.riskLevel} score={report.riskScore} status={report.status} size="sm" />
                               </div>
                               <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
-                                {new Date(report.createdAt).toLocaleDateString('id-ID')}
+                                {formatReportDateWib(report.createdAt)}
                               </span>
                             </div>
                             <div>
@@ -2098,32 +2084,25 @@ export const AdminDashboard: React.FC = () => {
                                 <span className="text-xs text-[var(--text-muted)] block font-sans">CHECK-IN</span>
                                 <span className="font-semibold text-[var(--text-primary)]">
                                   {report.checkInAt
-                                    ? new Date(report.checkInAt).toLocaleTimeString('id-ID', {
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                      })
-                                    : '-'}{' '}
-                                  WIB
+                                    ? formatReportClockWib(report.checkInAt)
+                                    : '-'}
                                 </span>
                               </div>
                               <div>
                                 <span className="text-xs text-[var(--text-muted)] block font-sans">CHECK-OUT</span>
                                 <span className="font-semibold text-[var(--text-primary)]">
                                   {report.checkOutAt
-                                    ? new Date(report.checkOutAt).toLocaleTimeString('id-ID', {
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                      })
+                                    ? formatReportClockWib(report.checkOutAt)
                                     : report.status === 'WORKING'
                                     ? 'Sedang Kerja'
                                     : '-'}
                                 </span>
                               </div>
                               <div className="col-span-2 pt-1 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
-                                <span className="text-[var(--text-muted)] font-sans">Durasi: {durationMin} menit</span>
+                                <span className="text-[var(--text-muted)] font-sans">Durasi: {formatRecordedDuration(report.durationSeconds)}</span>
                                 {report.checkInValid === false && (
                                   <span className="text-[var(--status-flagged-text)] font-bold font-sans">
-                                    GPS Di Luar Radius
+                                    Perlu tinjauan GPS
                                   </span>
                                 )}
                               </div>
@@ -3406,7 +3385,7 @@ export const AdminDashboard: React.FC = () => {
                 {selectedReport && (
                   <p className="text-xs text-[var(--text-muted)] truncate">
                     Pelaksana: <span className="font-semibold text-[var(--text-secondary)]">{selectedReport.executorName}</span>
-                    {' '}• {new Date(selectedReport.createdAt).toLocaleDateString('id-ID')}
+                    {' '}• {formatReportDateWib(selectedReport.createdAt)}
                   </p>
                 )}
               </div>
@@ -3485,9 +3464,7 @@ export const AdminDashboard: React.FC = () => {
                     <div>
                       <span className="text-[var(--text-muted)] block text-[11px]">TOTAL DURASI</span>
                       <span className="font-bold text-[var(--text-primary)]">
-                        {selectedReport.durationSeconds
-                          ? `${Math.round(selectedReport.durationSeconds / 60)} menit`
-                          : '-'}
+                        {formatRecordedDuration(selectedReport.durationSeconds)}
                       </span>
                     </div>
                     {selectedReport.targetFocus?.length > 0 ? (
@@ -3549,8 +3526,7 @@ export const AdminDashboard: React.FC = () => {
                     <h4 className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-2">
                       Validasi Geografis
                     </h4>
-                    {selectedReport.riskEvents.some(event => event.eventType === 'PROVISIONAL_PIN') ||
-                    !isUsableLocation(selectedReport.projectLatitude, selectedReport.projectLongitude, 1) ? (
+                    {hasProvisionalReportAnchor(selectedReport) ? (
                       <div className="p-4 rounded-xl border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]" role="status">
                         Pin proyek belum terverifikasi atau laporan menggunakan pin sementara. Gunakan catatan jarak dan presensi yang tersimpan untuk tinjauan; peta radius tetap tidak ditampilkan sebagai bukti validasi.
                       </div>
@@ -3590,11 +3566,10 @@ export const AdminDashboard: React.FC = () => {
                             }`}
                           />
                           <span className="font-bold text-[var(--text-primary)] font-mono">
-                            {new Date(selectedReport.checkInAt).toLocaleTimeString('id-ID')} WIB — CHECK-IN
+                            {formatReportClockWib(selectedReport.checkInAt, true)} — CHECK-IN
                           </span>
                           <p className="text-[var(--text-secondary)] mt-0.5">
-                            {selectedReport.checkInValid ? 'Valid di dalam radius' : 'Di luar radius proyek'} (Jarak:{' '}
-                            {selectedReport.checkInDistance}m, Akurasi: ±{selectedReport.checkInAccuracy}m)
+                            {attendanceValidationLabel(selectedReport.checkInValid, hasProvisionalReportAnchor(selectedReport) ? 'provisional' : 'canonical')} · Jarak: {formatRecordedMeters(selectedReport.checkInDistance)}, Akurasi: {formatRecordedMeters(selectedReport.checkInAccuracy)}
                           </p>
                         </div>
                       )}
@@ -3604,7 +3579,7 @@ export const AdminDashboard: React.FC = () => {
                           <div key={photo.id} className="relative">
                             <div className="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full bg-amber-500 border-2 border-[var(--bg-card)]" />
                             <span className="font-bold text-[var(--text-primary)] font-mono">
-                              {new Date(photo.capturedAt).toLocaleTimeString('id-ID')} WIB — DOKUMENTASI PROGRES #
+                              {formatReportClockWib(photo.capturedAt, true)} — DOKUMENTASI PROGRES #
                               {idx + 1}
                             </span>
                           </div>
@@ -3617,10 +3592,10 @@ export const AdminDashboard: React.FC = () => {
                             }`}
                           />
                           <span className="font-bold text-[var(--text-primary)] font-mono">
-                            {new Date(selectedReport.checkOutAt).toLocaleTimeString('id-ID')} WIB — CHECK-OUT
+                            {formatReportClockWib(selectedReport.checkOutAt, true)} — CHECK-OUT
                           </span>
                           <p className="text-[var(--text-secondary)] mt-0.5">
-                            Total durasi: {Math.round((selectedReport.durationSeconds || 0) / 60)} menit.
+                            Total durasi: {formatRecordedDuration(selectedReport.durationSeconds)}.
                           </p>
                         </div>
                       )}
@@ -3716,7 +3691,7 @@ export const AdminDashboard: React.FC = () => {
                                 <span className="text-[var(--text-muted)] block text-[11px]">MULAI SEALING</span>
                                 <span className="font-semibold text-[var(--text-primary)]">
                                   {selectedReport.treatmentRecord.sealingStartedAt
-                                    ? new Date(selectedReport.treatmentRecord.sealingStartedAt).toLocaleString('id-ID')
+                                    ? formatReportDateTimeWib(selectedReport.treatmentRecord.sealingStartedAt)
                                     : '-'}
                                 </span>
                               </div>
@@ -3724,9 +3699,7 @@ export const AdminDashboard: React.FC = () => {
                                 <span className="text-[var(--text-muted)] block text-[11px]">SELESAI AERASI</span>
                                 {selectedReport.treatmentRecord.aerationCompletedAt ? (
                                   <span className="font-semibold text-[var(--status-completed-text)]">
-                                    {new Date(selectedReport.treatmentRecord.aerationCompletedAt).toLocaleString(
-                                      'id-ID'
-                                    )}
+                                    {formatReportDateTimeWib(selectedReport.treatmentRecord.aerationCompletedAt)}
                                   </span>
                                 ) : (
                                   <span className="font-bold text-[var(--status-flagged-text)]">Belum tercatat</span>
@@ -3833,7 +3806,7 @@ export const AdminDashboard: React.FC = () => {
                                   : photo.photoType.replace('_', ' ')}
                               </span>
                               <span className="text-[11px] text-slate-300 font-mono block">
-                                {new Date(photo.capturedAt).toLocaleTimeString('id-ID')} WIB
+                                {formatReportClockWib(photo.capturedAt, true)}
                               </span>
                             </div>
                           </button>
@@ -4072,21 +4045,14 @@ export const AdminDashboard: React.FC = () => {
                                   {statusMeta.label}
                                 </span>
                                 <span className="text-xs font-bold text-[var(--text-secondary)]">
-                                  {new Date(r.createdAt).toLocaleDateString('id-ID', {
-                                    day: 'numeric',
-                                    month: 'short',
-                                    year: 'numeric',
-                                  })}
+                                  {formatReportDateWib(r.createdAt, true)}
                                 </span>
                               </div>
                               <div className="text-sm font-semibold text-[var(--text-primary)]">{r.executor.name}</div>
                               <div className="text-xs text-[var(--text-muted)]">
                                 Check-in:{' '}
                                 {r.checkInAt
-                                  ? new Date(r.checkInAt).toLocaleTimeString('id-ID', {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })
+                                  ? formatReportClockWib(r.checkInAt)
                                   : '-'}
                               </div>
                             </div>

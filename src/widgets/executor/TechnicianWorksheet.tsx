@@ -1,3 +1,4 @@
+import { restoreWorksheetDraft } from './worksheetDraftRestore';
 import { normalizePicPhone, PIC_PHONE_ERROR, validPicRole, PIC_ROLE_ERROR, requirePicPhone } from '@/shared/utils/picContact';
 import { useGpsRequest } from '@/shared/hooks/useGpsRequest';
 import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
@@ -91,7 +92,7 @@ interface TechnicianWorksheetProps {
   onInvalidateCheckout: () => void;
 }
 
-interface TermiteSpeciesEntry {
+export interface TermiteSpeciesEntry {
   id: string;
   name: string;
   selected: boolean;
@@ -103,7 +104,7 @@ interface TermiteSpeciesEntry {
   locationNote: string;
 }
 
-interface PestControlEntry {
+export interface PestControlEntry {
   id: string;
   name: string;
   selected: boolean;
@@ -112,7 +113,7 @@ interface PestControlEntry {
   locationNote: string;
 }
 
-interface WorksheetDraft {
+export interface WorksheetDraft {
   serviceMode: 'AR' | 'PCO';
   findingsMode: FindingsMode;
   operationMode: OperationMode;
@@ -363,27 +364,16 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
   const draftKey = technicianDraftKey(scope.ownerUid, scope.companyId, report.id);
   const lockedServiceMode = resolveLockedWorksheetMode(report.serviceType);
 
-  const [draft, setDraft] = useState<WorksheetDraft>(() => {
+  const [initialDraft] = useState(() => {
+    const defaults = buildDefaultDraft(report);
     try {
-      const saved = localStorage.getItem(draftKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        // Guard against legacy draft schema and always enforce the task's locked service mode
-        if (Array.isArray(parsed.termiteEntries) && Array.isArray(parsed.pestEntries)) {
-          return {
-            ...buildDefaultDraft(report),
-            ...Object.fromEntries(Object.entries(parsed).filter(([key]) => key in buildDefaultDraft(report))),
-            serviceMode: lockedServiceMode,
-            technicianSignature: '',
-            workPointLocation: null,
-          };
-        }
-      }
+      return restoreWorksheetDraft(defaults, localStorage.getItem(draftKey));
     } catch {
-      // ignore storage errors
+      return { ...restoreWorksheetDraft(defaults), repaired: true };
     }
-    return buildDefaultDraft(report);
   });
+  const [draft, setDraft] = useState<WorksheetDraft>(initialDraft.draft);
+  const [draftRecoveryNotice, setDraftRecoveryNotice] = useState(initialDraft.repaired);
 
   const [customPicRole, setCustomPicRole] = useState(() => !CLIENT_ROLES.includes(draft.clientRole));
   const [newSpeciesInput, setNewSpeciesInput] = useState('');
@@ -811,6 +801,12 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
         <p role="status" className="px-4 py-2 text-xs text-amber-800 dark:text-amber-200">
           Draf belum tersimpan di perangkat. Pastikan isian dikirim saat online sebelum keluar.
         </p>
+      )}
+      {draftRecoveryNotice && (
+        <div role="status" className="px-4 py-2 text-xs text-amber-800 dark:text-amber-200 flex justify-between gap-2">
+          <span>Sebagian draf lama tidak dapat dipulihkan. Periksa kembali isian sebelum menandatangani.</span>
+          <button type="button" className="font-semibold shrink-0" onClick={() => setDraftRecoveryNotice(false)}>Mengerti</button>
+        </div>
       )}
       <main inert={checkoutPrepared} className="flex-1 px-4 pt-3.5 pb-64 sm:pb-12 space-y-3.5">
         {validationMsg && (

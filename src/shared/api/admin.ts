@@ -1,3 +1,4 @@
+import { reportExecutorLabel } from '@/shared/utils/reportPresentation';
 import { reportExportRows, reportRowsToCsv } from '@/shared/utils/reportExportRows';
 import { matchesRecapVisit, isRecapMonth } from '@/shared/lib/recapIntegrity';
 import type { ReportCategoryMode } from '@/shared/lib/permenkesRecapEngine';
@@ -160,7 +161,7 @@ export async function fetchAdminReports(filters: Partial<ReportFilters>): Promis
       },
       executor: {
         id: u.id || row.executor_id || '',
-        name: u.name || 'Teknisi Lapangan',
+        name: reportExecutorLabel(row.executor_id, u.name),
       },
       treatmentSummary: tr
         ? {

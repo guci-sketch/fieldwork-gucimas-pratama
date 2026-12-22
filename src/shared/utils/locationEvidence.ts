@@ -1,3 +1,5 @@
+import type { WorkReport } from '@/entities/types';
+
 /** Check reported GPS values; this validates their shape, not their authenticity. */
 export function isUsableLocation(latitude: unknown, longitude: unknown, accuracy: unknown): boolean {
   return typeof latitude === 'number' && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 &&
@@ -17,4 +19,13 @@ export function requireProjectAnchor(latitude: unknown, longitude: unknown): voi
   if (!isUsableLocation(latitude, longitude, 1)) {
     throw new Error('Pin lokasi proyek belum ditetapkan. Hubungi Admin; check-in sementara belum tersedia.');
   }
+}
+
+/** Respect persisted check-in evidence; adding a canonical project pin cannot
+ * retroactively validate a report that started with a provisional anchor. */
+export function hasProvisionalReportAnchor(report: Pick<WorkReport, 'projectLatitude' | 'projectLongitude' | 'riskEvents'> & Partial<Pick<WorkReport, 'photos'>>): boolean {
+  return !isUsableLocation(report.projectLatitude, report.projectLongitude, 1) ||
+    (report.riskEvents || []).some(event => event.eventType === 'PROVISIONAL_PIN') ||
+    (report.photos || []).some(photo => photo.photoType === 'CHECK_IN' &&
+      (photo.metadata?.anchorProvisional === true || photo.metadata?.anchorProvisional === 'true'));
 }

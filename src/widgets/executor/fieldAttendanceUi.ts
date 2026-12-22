@@ -1,5 +1,5 @@
 import type { WorkReport } from '@/entities/types';
-import { isUsableLocation } from '@/shared/utils/locationEvidence';
+import { hasProvisionalReportAnchor, isUsableLocation } from '@/shared/utils/locationEvidence';
 import { calculatePreciseDistanceMeters } from '@/shared/utils/geo';
 import { resolveSyncStatus, type SyncStatusInput } from './offlineSyncUtils';
 
@@ -13,10 +13,9 @@ export type AttendanceAnchor = {
 /** A provisional pin is report-local. It never confers validation, including at checkout. */
 export function resolveAttendanceAnchor(report: Pick<WorkReport,
   'projectLatitude' | 'projectLongitude' | 'projectRadius' |
-  'checkInLatitude' | 'checkInLongitude' | 'checkInAccuracy' | 'riskEvents'>): AttendanceAnchor {
+  'checkInLatitude' | 'checkInLongitude' | 'checkInAccuracy' | 'riskEvents'> & Partial<Pick<WorkReport, 'photos'>>): AttendanceAnchor {
   const radius = Number.isFinite(report.projectRadius) && report.projectRadius > 0 ? report.projectRadius : 100;
-  const canonical = isUsableLocation(report.projectLatitude, report.projectLongitude, 1);
-  const provisional = !canonical || (report.riskEvents || []).some(event => event.eventType === 'PROVISIONAL_PIN');
+  const provisional = hasProvisionalReportAnchor(report);
   if (provisional) {
     return isUsableLocation(report.checkInLatitude, report.checkInLongitude, report.checkInAccuracy)
       ? { latitude: report.checkInLatitude!, longitude: report.checkInLongitude!, radius, provisional }

@@ -1,3 +1,4 @@
+import { reportExecutorLabel } from '@/shared/utils/reportPresentation';
 import type { WorkReportListItem } from '@/entities/types';
 import type { supabase } from '@/shared/lib/supabase';
 import { FINISHED_REPORT_STATUSES } from '@/shared/api/adminReportFilters';
@@ -45,7 +46,7 @@ function toDashboardReport(row: any): WorkReportListItem {
       focusTarget: null,
       targetFocus: [],
     },
-    executor: { id: executor.id || row.executor_id || '', name: executor.name || 'Teknisi Lapangan' },
+    executor: { id: executor.id || row.executor_id || '', name: reportExecutorLabel(row.executor_id, executor.name) },
     treatmentSummary: null,
   };
 }

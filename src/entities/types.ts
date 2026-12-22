@@ -418,6 +418,10 @@ export interface DocumentationPhoto {
     executorName?: string;
     caption?: string | null;
     source?: 'GALLERY';
+    anchorProvisional?: boolean | 'true' | 'false';
+    referenceLat?: number;
+    referenceLon?: number;
+    referenceRadius?: number;
     locationBasis?: 'UPLOAD_DEVICE';
     timestampBasis?: 'UPLOAD_TIME';
     pdfSnapshotUrl?: string | null;

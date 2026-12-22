@@ -77,3 +77,20 @@ test('online status must not imply successful reload or automatic replay', async
   assert.match(pending.detail, /tidak dikirim ulang otomatis/);
   assert.equal(resolveFieldSyncStatus({ ...base, freshness:'loading', isOnline:false }).state, 'offline');
 });
+
+test('check-in photo preserves provisional status when event is missing and pin was added', () => {
+  for (const marker of [true, 'true']) {
+    const anchor = resolveAttendanceAnchor(report({
+      projectLatitude: -6.1, projectLongitude: 106.7,
+      checkInLatitude: gps.latitude, checkInLongitude: gps.longitude, checkInAccuracy: 8,
+      photos: [{ photoType:'CHECK_IN', metadata:{ anchorProvisional: marker } } as WorkReport['photos'][number]],
+    }));
+    assert.equal(anchor.latitude, gps.latitude);
+    assert.deepEqual(assessAttendancePreview(anchor, gps), { distance: 0, provisional: true, withinRadius: false });
+  }
+});
+
+test('a progress photo cannot itself mark the original attendance provisional', () => {
+  const anchor = resolveAttendanceAnchor(report({ photos: [{ photoType:'PROGRESS', metadata:{ anchorProvisional:true } } as WorkReport['photos'][number]] }));
+  assert.equal(anchor.provisional,false);
+});
