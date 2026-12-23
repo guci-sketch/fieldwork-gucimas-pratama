@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { DocumentationPhoto, WorkReport } from '@/entities/types';
 import { exportReportToPdf } from '@/shared/utils/pdfExport';
-import { buildPdfWorkTimes, formatFileSizeKb, formatWibCalendarDate, reportPhotoEntries, reportPhotoLocationLabel, hasActualCheckout } from '@/shared/utils/pdfReportHelpers';
+import { buildPdfWorkTimes, formatFileSizeKb, formatWibCalendarDate, splitReportPhotoEntries, reportPhotoLocationLabel, hasActualCheckout } from '@/shared/utils/pdfReportHelpers';
 import { signatureImageSource } from '@/shared/utils/storedSignatureImage';
 import { recordedVisitEvidence, actualWorkLabel, reportObservedPestLabels, reportPlannedTargets, reportRoster } from '@/shared/lib/visitReportPdf';
 import { terminalReportLabel } from './taskPerformance';
@@ -104,7 +104,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const severityLabel = extractSeverityFromFindings(findings);
   const colonyLabel = extractColonyFromFindings(findings);
   const teamList = useMemo(() => reportRoster(report), [report]);
-  const photoEntries = useMemo(() => reportPhotoEntries(report.photos), [report.photos]);
+  const { work: workPhotoEntries, internal: internalPhotoEntries } = useMemo(() => splitReportPhotoEntries(report.photos), [report.photos]);
   const isCheckedOut = hasActualCheckout(report);
   const statusLabel = terminalReportLabel(report);
   const isSoloTech = teamList.length <= 1;
@@ -133,7 +133,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
   const handleDownloadPdf = async () => {
     if (!isCheckedOut) return;
     if (!navigator.onLine) {
-      setPdfNotice('Hubungkan internet untuk memeriksa foto dan tanda tangan di server sebelum mengunduh.');
+      setPdfNotice('Hubungkan internet untuk memeriksa foto pekerjaan dan tanda tangan sebelum mengunduh.');
       return;
     }
     setDownloadingPdf(true);
@@ -370,7 +370,7 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
               <h3 className="text-[13px] font-bold text-[var(--tl-text)]">Dokumentasi &amp; Pengesahan</h3>
             </div>
             <span className="text-[11px] font-semibold text-[var(--tl-secondary)]">
-              {report.photos.length} Foto
+              {workPhotoEntries.length} pekerjaan · {internalPhotoEntries.length} internal
             </span>
           </div>
 
@@ -414,10 +414,19 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
             </div>
           </div>
 
-          {/* 2-column recorded evidence; Gallery metadata describes the upload device. */}
-          {report.photos.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2.5">
-              {photoEntries.slice(0, 6).map(({ photo, label, isGallery }) => (
+          {/* Internal attendance is visible here but never included in customer PDF. */}
+          {[
+            { title: 'Foto Pekerjaan', hint: 'Termuat dalam PDF pelanggan', entries: workPhotoEntries },
+            { title: 'Foto Presensi (Internal)', hint: 'Tidak termuat dalam PDF pelanggan', entries: internalPhotoEntries },
+          ].map(group => (
+            <section key={group.title} className="space-y-2">
+              <div>
+                <h4 className="text-[12px] font-bold text-[var(--tl-text)]">{group.title} ({group.entries.length})</h4>
+                <p className="text-[10.5px] text-[var(--tl-text-variant)]">{group.hint}</p>
+              </div>
+              {group.entries.length > 0 ? (
+              <div className="grid grid-cols-2 gap-2.5">
+              {group.entries.map(({ photo, label, isGallery }) => (
                 <button
                   key={photo.id}
                   type="button"
@@ -445,12 +454,10 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
                   </div>
                 </button>
               ))}
-            </div>
-          ) : (
-            <div className="rounded-xl bg-[var(--tl-low)] p-4 text-center text-xs text-[var(--tl-text-variant)]">
-              Belum ada foto pada laporan ini.
-            </div>
-          )}
+              </div>
+              ) : <p className="rounded-xl bg-[var(--tl-low)] p-3 text-center text-xs text-[var(--tl-text-variant)]">Belum ada foto pada bagian ini.</p>}
+            </section>
+          ))}
 
           {/* Tanda Tangan (2-Column Paired Signatures) */}
           <div className="space-y-2 pt-1">
@@ -672,11 +679,11 @@ export const CompletionPdfWaSheet: React.FC<CompletionPdfWaSheetProps> = ({
             confirmAction({
               tone: 'primary',
               title: 'Unduh PDF?',
-              description: 'Salinan laporan beserta foto dan tanda tangan yang tersedia akan diunduh ke perangkat.',
+              description: 'PDF memuat foto pekerjaan dan tanda tangan yang tersedia. Foto presensi hanya dapat dilihat sebagai bukti internal.',
               details: [
                 { label: 'Nomor Tugas', value: woCode },
                 { label: 'Lokasi', value: report.projectName },
-                { label: 'Dokumentasi', value: `${report.photos.length} foto dan tanda tangan` },
+                { label: 'Dokumentasi', value: `${workPhotoEntries.length} foto pekerjaan dan tanda tangan` },
               ],
               confirmLabel: 'Unduh PDF',
               onConfirm: handleDownloadPdf,

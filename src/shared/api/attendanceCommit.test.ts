@@ -10,8 +10,12 @@ const evidence: EvidencePayload = { latitude: 0, longitude: 106, accuracy: 6,
 const ready = { id: 'task', status: 'READY', photos: [], checkInAt: null } as unknown as WorkReport;
 const working = { ...ready, status: 'WORKING', checkInAt: '2026-12-14',
   photos: [{ photoType: 'CHECK_IN', id: 'ci' }] } as WorkReport;
-const completed = { ...working, status: 'FLAGGED', checkOutAt: '2026-12-14', customerSignature: photo, technicianSignature: photo,
-  photos: [...working.photos, { photoType: 'CHECK_OUT', id: 'co' }] } as WorkReport;
+const workingWithSix = { ...working, photos: [...working.photos,
+  ...(['BEFORE', null, null, null, null, 'AFTER'] as const).map((photoTag, i) => ({
+    id: 'progress-' + i, photoType: 'PROGRESS', photoTag,
+  }))] } as WorkReport;
+const completed = { ...workingWithSix, status: 'FLAGGED', checkOutAt: '2026-12-14', customerSignature: photo, technicianSignature: photo,
+  photos: [...workingWithSix.photos, { photoType: 'CHECK_OUT', id: 'co' }] } as WorkReport;
 
 function harness(before: WorkReport, after: WorkReport, receipt: { data: unknown; error: { message: string } | null } = { data: 'task', error: null }) {
   let reads = 0;
@@ -56,11 +60,11 @@ test('replay, invalid GPS/photo, wrong selected report, inactive state block eve
 
 test('checkout requires dual signatures and confirms only matching receipt and persisted photo', async () => {
   for (const proof of [evidence, { ...evidence, customerSignature: photo }]) {
-    const { deps, writes } = harness(working, completed);
+    const { deps, writes } = harness(workingWithSix, completed);
     await assert.rejects(commitAttendance('task', 'CHECK_OUT', proof, deps), /Tanda tangan/);
     assert.equal(writes.length, 0);
   }
-  const { deps, writes } = harness(working, completed);
+  const { deps, writes } = harness(workingWithSix, completed);
   const result = await commitAttendance('task', 'CHECK_OUT', { ...evidence, customerSignature: photo, technicianSignature: photo, customerName: "PIC Uji", customerPhone: "+6281234567890", customerFeedback: "[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]" }, deps);
   assert.equal(result.status, 'FLAGGED');
   assert.equal(writes[0].p_evidence.technicianSignature, photo);
@@ -97,22 +101,45 @@ test('data URLs exclude active content and malformed/oversized encoding', () => 
 
 test('checkout without actual PIC name/rating cannot send attendance RPC',async()=>{
  for(const feedback of ['', 'ordinary note', '[STRICT_BLIND_PIC_REVIEW] [Rating: 6/5]']){
-  const {deps,writes}=harness(working,completed);
+  const {deps,writes}=harness(workingWithSix,completed);
   await assert.rejects(commitAttendance('task','CHECK_OUT',{...evidence, customerSignature:photo,technicianSignature:photo,customerName:'PIC QA',customerFeedback:feedback},deps),/penilaian/);
   assert.equal(writes.length,0);
  }
- const {deps,writes}=harness(working,completed);
+ const {deps,writes}=harness(workingWithSix,completed);
  await assert.rejects(commitAttendance('task','CHECK_OUT',{...evidence,customerSignature:photo,technicianSignature:photo,customerName:' ',customerFeedback:'[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]'},deps),/Nama PIC/);
  assert.equal(writes.length,0);
 });
 
 test('RUN-X checkout requires unambiguous PIC phone before compression or database RPC', async () => {
   for (const customerPhone of [undefined,'','0812','invalid']) {
-    const {deps,writes}=harness(working,completed);
+    const {deps,writes}=harness(workingWithSix,completed);
     await assert.rejects(commitAttendance('task','CHECK_OUT',{...evidence,customerSignature:photo,technicianSignature:photo,customerName:'PIC QA',customerPhone,customerFeedback:'[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]'},deps),/WhatsApp PIC/);
     assert.equal(writes.length,0);
   }
-  const {deps,writes}=harness(working,completed);
+  const {deps,writes}=harness(workingWithSix,completed);
   await commitAttendance('task','CHECK_OUT',{...evidence,customerSignature:photo,technicianSignature:photo,customerName:'PIC QA',customerPhone:'081234567890',customerFeedback:'[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]'},deps);
   assert.equal(writes[0].p_evidence.customerPhone,'+6281234567890');
+});
+
+test('RUN-AF checkout requires exactly six persisted work photos; attendance does not count', async () => {
+  const proof = {...evidence, customerSignature:photo, technicianSignature:photo,
+    customerName:'PIC QA', customerPhone:'081234567890',
+    customerFeedback:'[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]'};
+  const invalid = [
+    working.photos,
+    [...workingWithSix.photos.slice(0,-1), {id:'co',photoType:'CHECK_OUT',photoTag:'AFTER'}],
+    [...workingWithSix.photos, {...workingWithSix.photos[2],id:'extra'}],
+    workingWithSix.photos.map((p,i)=>i===6 ? {...p,photoTag:'BEFORE'} : p),
+    workingWithSix.photos.map((p,i)=>i===3 ? {...p,id:workingWithSix.photos[2].id} : p),
+  ];
+  for (const photos of invalid) {
+    const h=harness({...workingWithSix,photos} as WorkReport,completed);
+    h.deps.compress=async()=>{throw new Error('compression must not start')};
+    await assert.rejects(commitAttendance('task','CHECK_OUT',proof,h.deps),/Lengkapi 6 foto pekerjaan/);
+    assert.equal(h.writes.length,0);
+  }
+  const old={...completed,photos:completed.photos.filter(p=>p.photoType!=='PROGRESS')};
+  const h=harness(old,old);
+  await assert.rejects(commitAttendance('task','CHECK_OUT',proof,h.deps),/sudah tercatat/);
+  assert.equal(h.writes.length,0);
 });

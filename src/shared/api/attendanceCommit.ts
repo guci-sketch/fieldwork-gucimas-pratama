@@ -3,6 +3,7 @@ import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
 import { hasValidPicFeedback } from '@/widgets/executor/picReviewIntegrity';
 import type { WorkReport } from '@/entities/types';
 import type { EvidencePayload } from './workReports';
+import { hasRequiredWorkPhotos, REQUIRED_WORK_PHOTOS_MESSAGE } from '@/shared/utils/galleryPhoto';
 import { requireUsableLocation } from '@/shared/utils/locationEvidence';
 
 export type AttendanceAction = 'CHECK_IN' | 'CHECK_OUT';
@@ -77,6 +78,10 @@ export async function commitAttendance(
   }
   if (action === 'CHECK_OUT' && (current.status !== 'WORKING' || !current.checkInAt || current.checkOutAt)) {
     throw new Error('Check-out hanya dapat dilakukan setelah check-in yang tersimpan.');
+  }
+
+  if (action === 'CHECK_OUT' && !hasRequiredWorkPhotos(current.photos)) {
+    throw new Error(REQUIRED_WORK_PHOTOS_MESSAGE);
   }
 
   const expectedTag = action === 'CHECK_IN' ? 'BEFORE' : 'AFTER';

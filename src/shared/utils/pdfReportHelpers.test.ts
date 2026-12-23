@@ -182,17 +182,17 @@ test('AE-R02 six photo stages retain attendance precedence, stable process ordin
   assert.deepEqual(entries.map(e => [e.photo.id, e.label, e.isGallery]), [
     ['in', 'Kehadiran (Check-In)', false],
     ['before', 'Kondisi Awal (Before)', false],
-    ['second', 'Proses Pekerjaan 1', false],
-    ['first', 'Proses Pekerjaan 2', true],
+    ['first', 'Proses Pekerjaan 1', true],
+    ['second', 'Proses Pekerjaan 2', false],
     ['after', 'Hasil Akhir (After)', false],
     ['out', 'Penyelesaian (Check-Out)', false],
   ]);
-  assert.equal(reportPhotoEntries(photos)[3].label, entries[3].label);
+  assert.deepEqual(reportPhotoEntries([...photos].reverse()).map(e=>[e.photo.id,e.label]),entries.map(e=>[e.photo.id,e.label]));
   for (const entry of entries) assert.ok(buildPdfPhotoCaption(entry.photo, entry.index, entry.processOrdinal).includes(entry.label));
-  assert.match(buildPdfPhotoCaption(entries[3].photo, 3, 2), /Galeri, waktu unggah/);
-  assert.equal(reportPhotoLocationLabel(entries[3].photo), 'Lokasi unggah belum terverifikasi');
+  assert.match(buildPdfPhotoCaption(entries[2].photo, 2, 1), /Galeri, waktu unggah/);
+  assert.equal(reportPhotoLocationLabel(entries[2].photo), 'Lokasi unggah belum terverifikasi');
   assert.equal(reportPhotoLocationLabel(entries[1].photo), 'Lokasi belum terverifikasi');
   const invalid = reportPhotoEntries([{ ...base, id: 'z', capturedAt: 'bad' }, { ...base, id: 'a', capturedAt: '' }]);
-  assert.deepEqual(invalid.map(e => [e.photo.id, e.label]), [['z', 'Proses Pekerjaan 1'], ['a', 'Proses Pekerjaan 2']]);
+  assert.deepEqual(invalid.map(e => [e.photo.id, e.label]), [['a', 'Proses Pekerjaan 1'], ['z', 'Proses Pekerjaan 2']]);
   assert.doesNotMatch(buildPdfPhotoCaption(invalid[0].photo, 0, 1), /WIB/);
 });

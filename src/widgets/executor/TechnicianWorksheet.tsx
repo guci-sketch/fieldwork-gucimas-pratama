@@ -40,7 +40,9 @@ import {
 } from '@/entities/types';
 import { useAuthStore } from '@/app/store/authStore';
 import { technicianDraftKey, technicianScope, sameTechnicianScope, type TechnicianScope, OFFLINE_TREATMENT_ERROR } from '@/shared/utils/offlineQueuePolicy';
-import { TreatmentInput, MAX_PHOTOS_PER_REPORT } from '@/shared/api/workReports';
+import { TreatmentInput } from '@/shared/api/workReports';
+import { MAX_PHOTOS_PER_REPORT, MAX_PROGRESS_PHOTOS_PER_REPORT, hasRequiredWorkPhotos, REQUIRED_WORK_PHOTOS_MESSAGE } from '@/shared/utils/galleryPhoto';
+import { splitReportPhotoEntries } from '@/shared/utils/pdfReportHelpers';
 import { parsePestFindingsFromNotes } from '@/shared/lib/permenkesRecapEngine';
 import { AuthedImage } from '../common/AuthedImage';
 import {
@@ -445,9 +447,11 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
   const provisionalPin = resolveAttendanceAnchor(report).provisional;
   const requiresLocationReview = provisionalPin || report.checkInValid === false;
   const progressPhotos = report.photos.filter(p => p.photoType === 'PROGRESS');
+  const { internal: attendancePhotoEntries } = splitReportPhotoEntries(report.photos);
   const { slots: photoSlots, legacyUnslottedPhotos } = resolveWorksheetProgressPhotos(progressPhotos);
   const totalPhotos = report.photos.length;
-  const canTakeMoreProgress = totalPhotos < MAX_PHOTOS_PER_REPORT && progressPhotos.length < 4;
+  const workPhotosComplete = hasRequiredWorkPhotos(report.photos);
+  const canTakeMoreProgress = totalPhotos < MAX_PHOTOS_PER_REPORT && progressPhotos.length < MAX_PROGRESS_PHOTOS_PER_REPORT;
 
   const updateDraft = <K extends keyof WorksheetDraft>(key: K, value: WorksheetDraft[K]) => {
     if (key === 'serviceMode') return;
@@ -562,6 +566,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
 
   const executeProceed = async () => {
     if (!sessionCurrent() || proceedLock.current || checkoutPrepared) return;
+    if (!workPhotosComplete) { setValidationMsg(REQUIRED_WORK_PHOTOS_MESSAGE); return; }
     if (dictationActiveRef.current) {
       setValidationMsg('Lepas tombol bicara dan tunggu hingga dikte selesai.');
       return;
@@ -611,6 +616,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
 
   const handleProceed = () => {
     if (!sessionCurrent() || proceedLock.current || checkoutPrepared) return;
+    if (!workPhotosComplete) { setValidationMsg(REQUIRED_WORK_PHOTOS_MESSAGE); return; }
     previewGps.cancel();
     if (dictationActiveRef.current) {
       setValidationMsg('Lepas tombol bicara dan tunggu hingga dikte selesai.');
@@ -1724,23 +1730,24 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
             />
           </div>
 
-          {/* 2-Column Photo Capture Grid (Max 6 compressed photos) */}
-          <div className="space-y-2 pt-1">
+          {/* Six work photos; attendance evidence is separate. */}
+          <div id="worksheet-work-photos" tabIndex={-1} className="space-y-2 pt-1">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-[var(--tl-text)]">
-                Foto dokumentasi ({progressPhotos.length}/4)
+                Foto pekerjaan ({progressPhotos.length}/{MAX_PROGRESS_PHOTOS_PER_REPORT})
               </span>
               <span className="text-[10.5px] font-medium text-[var(--tl-text-variant)]">
                 Kamera atau galeri
               </span>
             </div>
 
+            <p className="text-[11px] leading-relaxed text-[var(--tl-text-variant)]">Wajib 6 foto pekerjaan sebelum tanda tangan; tidak termasuk foto presensi.</p>
             <div className="grid grid-cols-2 gap-2.5">
               {photoSlots.map(slot => {
                 const matchedPhoto = slot.photo;
                 const captureDisabled = !canTakeMoreProgress || !isOnline || slot.blockedByPrevious;
                 const captureLabel = !canTakeMoreProgress ? 'Batas foto tercapai' : !isOnline ? 'Offline' :
-                  slot.blockedByPrevious ? 'Isi Proses 1 dahulu' : 'Tambah Foto';
+                  slot.blockedByPrevious ? `Isi ${slot.previousLabel} dahulu` : 'Tambah Foto';
 
                 return (
                   <div
@@ -1797,6 +1804,26 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
                 </div>
               ))}
             </div>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-[var(--tl-border)]">
+            <h3 className="text-xs font-bold text-[var(--tl-text)]">Foto Presensi (Internal) ({attendancePhotoEntries.length})</h3>
+            <p className="text-[11px] text-[var(--tl-text-variant)] leading-relaxed">Terpisah dari foto pekerjaan dan tidak disertakan dalam PDF pelanggan.</p>
+            {attendancePhotoEntries.length > 0 && (
+              <div className="grid grid-cols-2 gap-2.5">
+                {attendancePhotoEntries.map(({ photo, label }) => (
+                  <div key={photo.id} className="rounded-xl bg-[var(--tl-low)] p-2 space-y-1.5">
+                    <button type="button" onClick={() => onViewPhoto(photo)} className="w-full h-24 rounded-lg overflow-hidden cursor-pointer">
+                      <AuthedImage path={photo.url} alt={label} purged={!!photo.purgedAt} className="w-full h-full object-cover" />
+                    </button>
+                    <strong className="block text-[11px] font-bold text-[var(--tl-text)] break-words">{label}</strong>
+                    <span className="block text-[10px] text-[var(--tl-text-variant)]">{formatRecordedTimeWib(photo.capturedAt)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {!report.photos.some(p => p.photoType === 'CHECK_IN') && <p className="text-[11px] text-[var(--tl-text-variant)]">Foto check-in tidak tersedia pada laporan ini.</p>}
+            {!report.photos.some(p => p.photoType === 'CHECK_OUT') && <p className="text-[11px] text-[var(--tl-text-variant)]">Foto check-out diambil melalui kamera pada tahap akhir.</p>}
           </div>
         </section>
 
@@ -1995,7 +2022,7 @@ const ScopedTechnicianWorksheet: React.FC<TechnicianWorksheetProps & { scope: Te
             }}>Periksa isian</button>}
         </div>}
         <WorksheetCheckoutActions prepared={checkoutPrepared} isOnline={isOnline} busy={isSaving || dictationActive}
-          onSign={handleProceed} onCheckout={onOpenCheckout} onEdit={() => confirmAction({
+          onSign={handleProceed} onCheckout={() => { if (!workPhotosComplete) { setValidationMsg(REQUIRED_WORK_PHOTOS_MESSAGE); return; } onOpenCheckout(); }} onEdit={() => confirmAction({
             tone: 'warning', title: 'Ubah laporan?',
             description: 'Pengesahan sebelumnya akan dihapus. Setelah mengubah laporan, minta tanda tangan ulang.',
             confirmLabel: 'Ubah Laporan', cancelLabel: 'Batal',

@@ -10,10 +10,8 @@ import { GUCI_LETTERHEAD } from '@/shared/lib/quotationLetterPdf';
 import { prepareSignatureForPdf } from '@/shared/utils/pdfSignature';
 import { guciTemplates } from '@/shared/lib/documentPresets';
 import {
-  buildPdfPhotoCaption,
   buildReportPdfFilename,
-  reportPhotoEntries,
-  needsRasterizationForPdf,
+  prepareVisitReportWorkPhotos,
 } from '@/shared/utils/pdfReportHelpers';
 
 export interface ExportReportOptions {
@@ -65,24 +63,10 @@ export async function exportReportToPdf(
   _project?: Project,
   opts: ExportReportOptions = {}
 ): Promise<ExportPdfResult> {
-  debugStep('VISIT_PDF_PREPARE','start',report.photos?.length ?? 0);
-  const sorted = reportPhotoEntries(report.photos ?? []);
-  const photos = await Promise.all(
-    sorted.map(async ({ photo: p, index, processOrdinal }) => {
-      const caption = buildPdfPhotoCaption(p, index, processOrdinal);
-      const snapshot = p.pdfSnapshotUrl || p.metadata?.pdfSnapshotUrl;
-      if (snapshot && snapshot.startsWith('data:')) {
-        const prepared = needsRasterizationForPdf(snapshot)
-          ? await rasterizeImageUrlToDataUrl(snapshot, 'image/jpeg')
-          : snapshot;
-        return { dataUrl: prepared, caption };
-      }
-      if (p.purgedAt) {
-        return { dataUrl: undefined, caption };
-      }
-      return { dataUrl: await fetchPhotoDataUrl(p.url), caption };
-    }),
-  );
+  debugStep('VISIT_PDF_PREPARE','start', report.photos?.filter(p => p.photoType === 'PROGRESS').length ?? 0);
+  const photos = await prepareVisitReportWorkPhotos(report.photos ?? [], {
+    fetchDataUrl: fetchPhotoDataUrl, rasterize: rasterizeImageUrlToDataUrl,
+  });
 
   // Prepare both technician and customer signatures (rasterizing SVG data URLs so jsPDF embeds them)
   const rawTechSig = report.technicianSignature || undefined;
@@ -92,7 +76,6 @@ export async function exportReportToPdf(
     resolveConfigOfflineSafe(opts.companyId),
   ]);
 
-  if (photos.some((p,i) => !p.dataUrl && !sorted[i].photo.purgedAt)) throw new Error('Foto bukti belum dapat dibaca lengkap.');
   const ro = reportOptionsFromTemplates(cfg.templates);
   const data = visitReportFromWorkReport(report, {
     letterhead: opts.letterhead ?? cfg.letterhead,

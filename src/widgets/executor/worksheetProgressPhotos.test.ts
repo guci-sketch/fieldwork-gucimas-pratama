@@ -12,6 +12,8 @@ test('worksheet process slots fill sequentially while Before and After remain in
     ['Kondisi Awal', 'BEFORE', false],
     ['Proses 1', null, false],
     ['Proses 2', null, true],
+    ['Proses 3', null, true],
+    ['Proses 4', null, true],
     ['Hasil Akhir', 'AFTER', false],
   ]);
   const first = photo('first', null);
@@ -38,8 +40,21 @@ test('legacy photos remain viewable and equal or invalid timestamps produce dete
   const a2 = photo('a2', 'AFTER');
   const p1 = photo('p1', undefined);
   const p2 = photo('p2', null);
-  const p3 = photo('p3', null, 'invalid date');
-  const result = resolveWorksheetProgressPhotos([b1, b2, a1, a2, p3, p2, p1]);
-  assert.deepEqual(result.slots.map(s => s.photo?.id), ['b1', 'p1', 'p2', 'a1']);
-  assert.deepEqual(result.legacyUnslottedPhotos.map(p => p.id), ['b2', 'a2', 'p3']);
+  const p3 = photo('p3', null, '2026-12-15T08:00:01Z');
+  const p4 = photo('p4', null, '2026-12-15T08:00:02Z');
+  const p5 = photo('p5', null, '2026-12-15T08:00:00'); // zoneless, sorts last
+  const result = resolveWorksheetProgressPhotos([b1, b2, a1, a2, p5, p4, p3, p2, p1]);
+  assert.deepEqual(result.slots.map(s => s.photo?.id), ['b1', 'p1', 'p2', 'p3', 'p4', 'a1']);
+  assert.deepEqual(result.legacyUnslottedPhotos.map(p => p.id), ['b2', 'a2', 'p5']);
+});
+
+test('RUN-AF progress slots unavailable until previous process evidence is present', () => {
+  for (let count = 0; count <= 4; count++) {
+    const photos = Array.from({length:count}, (_,i) => photo('p'+i,null));
+    const {slots} = resolveWorksheetProgressPhotos(photos);
+    assert.equal(slots.length,6);
+    const process = slots.filter(s => s.tag === null);
+    assert.equal(process.filter(s => !!s.photo).length,count);
+    assert.equal(process.filter(s => !s.photo && !s.blockedByPrevious).length,count===4 ? 0 : 1);
+  }
 });

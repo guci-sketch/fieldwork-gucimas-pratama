@@ -18,7 +18,7 @@ export function buildCompletionShare(report: WorkReport) {
     `• Layanan: ${isTermiteService(report.serviceType) ? 'Pengendalian Rayap' : 'Pengendalian Hama'}`,
     `• Tanggal: ${date}`,
     `• Teknisi: ${report.executorName || 'Tim Lapangan'}`,
-    `• Dokumentasi: ${report.photos.length} foto bukti tersimpan`, '',
+    `• Dokumentasi: ${report.photos.filter(p => p.photoType === 'PROGRESS').length} foto pekerjaan`, '',
     'Untuk pertanyaan terkait layanan, silakan balas pesan ini.', '',
     'Terima kasih,', 'PT Guci Emas Pratama',
   ].join('\n');

@@ -1,6 +1,6 @@
 import { nullableRecordedNumber, nullableRecordedBoolean, recordedScheduleTime, creatorAnchorVerification } from '@/shared/utils/reportEvidenceMapping';
 import { reportExecutorLabel } from '@/shared/utils/reportPresentation';
-import { progressPhotoSourceMetadata, validateProgressPhotoSlot, type ProgressPhotoSource } from '@/shared/utils/galleryPhoto';
+import { progressPhotoSourceMetadata, validateProgressPhotoSlot, MAX_PHOTOS_PER_REPORT, MAX_PROGRESS_PHOTOS_PER_REPORT, type ProgressPhotoSource } from '@/shared/utils/galleryPhoto';
 import { reportFailure, debugStep } from '@/shared/utils/fieldworkDiagnostics';
 import { loadScopedPicFeedback } from './picFeedbackAccess';
 import { supabase, createActorSupabaseClient } from '@/shared/lib/supabase';
@@ -27,8 +27,7 @@ import {
 
 export { AttendanceStateUnknownError } from './attendanceCommit';
 
-export const MAX_PHOTOS_PER_REPORT = 6;
-export const MAX_PROGRESS_PHOTOS_PER_REPORT = 4;
+export { MAX_PHOTOS_PER_REPORT, MAX_PROGRESS_PHOTOS_PER_REPORT } from '@/shared/utils/galleryPhoto';
 
 export interface EvidencePayload {
   photoBlob: Blob;

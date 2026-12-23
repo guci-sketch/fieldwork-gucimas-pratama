@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateGalleryPhoto, isGalleryAllowed, progressPhotoSourceMetadata, validateProgressPhotoSlot, MAX_GALLERY_FILE_BYTES } from './galleryPhoto';
+import { validateGalleryPhoto, isGalleryAllowed, progressPhotoSourceMetadata, validateProgressPhotoSlot, MAX_GALLERY_FILE_BYTES, MAX_PROGRESS_PHOTOS_PER_REPORT, MAX_PHOTOS_PER_REPORT, MAX_PROCESS_PHOTOS_PER_REPORT, hasRequiredWorkPhotos } from './galleryPhoto';
 
 test('gallery support is explicitly limited to progress photos', () => {
   assert.equal(isGalleryAllowed('PROGRESS'), true);
@@ -26,10 +26,13 @@ test('progress slot assignment preserves null and enforces capacities', () => {
   assert.equal(validateProgressPhotoSlot(['BEFORE'], null), null);
   assert.equal(validateProgressPhotoSlot(['BEFORE', null], null), null);
   assert.equal(validateProgressPhotoSlot(['BEFORE', null, null], 'AFTER'), 'AFTER');
-  assert.throws(() => validateProgressPhotoSlot([null, null], null), /Slot foto/);
+  assert.equal(validateProgressPhotoSlot([null, null], null), null);
+  assert.equal(validateProgressPhotoSlot([null, null, null], null), null);
+  assert.throws(() => validateProgressPhotoSlot([null, null, null, null], null), /Slot foto/);
   assert.throws(() => validateProgressPhotoSlot(['BEFORE'], 'BEFORE'), /Slot foto/);
   assert.throws(() => validateProgressPhotoSlot(['AFTER'], 'AFTER'), /Slot foto/);
-  assert.throws(() => validateProgressPhotoSlot(['BEFORE', null, null, 'AFTER'], 'AFTER'), /Batas foto/);
+  assert.throws(() => validateProgressPhotoSlot(['BEFORE', null, null, null, null, 'AFTER'], 'AFTER'), /Batas foto/);
+  assert.throws(() => validateProgressPhotoSlot([], 'INVALID' as never), /Label foto/);
 });
 
 test('PDF photo captions label gallery timestamps as upload times', async () => {
@@ -37,4 +40,25 @@ test('PDF photo captions label gallery timestamps as upload times', async () => 
   const standard = { photoType: 'PROGRESS' as const, photoTag: null, capturedAt: '2026-12-15T08:00:00Z' };
   assert.match(buildPdfPhotoCaption({ ...standard, metadata: { source: 'GALLERY' } }, 0), /Galeri, waktu unggah/);
   assert.doesNotMatch(buildPdfPhotoCaption(standard, 0), /Galeri/);
+});
+
+test('RUN-AF exact six independent work slots required; attendance cannot satisfy them', () => {
+  assert.deepEqual([MAX_PROCESS_PHOTOS_PER_REPORT, MAX_PROGRESS_PHOTOS_PER_REPORT, MAX_PHOTOS_PER_REPORT], [4, 6, 8]);
+  const work = [
+    { id:'b', photoType:'PROGRESS' as const, photoTag:'BEFORE' as const },
+    ...[1,2,3,4].map(i => ({ id:'p'+i, photoType:'PROGRESS' as const, photoTag:null })),
+    { id:'a', photoType:'PROGRESS' as const, photoTag:'AFTER' as const },
+  ];
+  const presences = [
+    { id:'in', photoType:'CHECK_IN' as const, photoTag:'BEFORE' as const },
+    { id:'out', photoType:'CHECK_OUT' as const, photoTag:'AFTER' as const },
+  ];
+  assert.equal(hasRequiredWorkPhotos([...work, ...presences]), true);
+  assert.equal(hasRequiredWorkPhotos(work), true); // pre-sign before checkout
+  assert.equal(hasRequiredWorkPhotos([...work.slice(0,4), ...presences]), false);
+  assert.equal(hasRequiredWorkPhotos([...work.slice(0,5), ...presences]), false);
+  assert.equal(hasRequiredWorkPhotos([...work, {...work[1], id:'extra'}]), false);
+  assert.equal(hasRequiredWorkPhotos(work.map((p,i) => i===2 ? {...p,id:'p1'} : p)), false);
+  assert.equal(hasRequiredWorkPhotos(work.map((p,i) => i===1 ? {...p,photoTag:'BEFORE' as const} : p)), false);
+  assert.equal(hasRequiredWorkPhotos(work.map((p,i) => i===1 ? {...p,photoTag:'UNKNOWN' as never} : p)), false);
 });

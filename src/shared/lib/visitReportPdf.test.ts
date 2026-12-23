@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { WorkReport } from '@/entities/types';
+import type { WorkReport, DocumentationPhoto, PhotoTag } from '@/entities/types';
 import { buildActualWorksheetSubmission, type ActualWorksheetInput, type WorksheetMethod } from '@/widgets/executor/worksheetDataIntegrity';
-import { buildPdfWorkTimes, buildReportPdfFilename } from '@/shared/utils/pdfReportHelpers';
+import { buildPdfWorkTimes, buildReportPdfFilename, prepareVisitReportWorkPhotos, splitReportPhotoEntries } from '@/shared/utils/pdfReportHelpers';
 import { generateVisitReportPDF, visitReportFromWorkReport, recordedVisitEvidence, reportObservedPestLabels, reportPlannedTargets, reportRoster } from './visitReportPdf';
 
 const TECH_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAAAwCAIAAAAZy+Y5AAACS0lEQVR4nO2bzW3DMAxGk6I7ZJtMk7E8jbfxFOlBgCDYskzxR/7E8qGHHgKb9BNpKVKe3+/3Efjl5+4AAltCsHNCsHNCsHNCsHNCsHNCsHN+7w7glNf7k/7Z1uXeSKYGtIKz3UAIqOBEqt2QLQFRcBhVpE/w6/1Jf0bRlKTyjRewEGYF2zmuXhm5plNssBF2CE45mJbUdDPn0i6mY/472C6fnV3YqdZxOAIGSRVclq9RPoBPh4LpM5HDrGC7FjpXcy7BdEwS3Hj7aiXTvg5alz6bKwCOTv47WHHAzjW3okSLMxavBTfKV7cpte0aue9d1l/avbFRV+8o3WzY1kWYSe/zZZse1mnyM5FEy4iqyoVg+tpXmIz6g6imfTaN6Aqe8skBjssEG7dQ2C6UJNNVVelGx7vQXUrobQBGjoleMy3B9PLlNWr23KqxRDGCF6qi416vGeUNf0Ym1p+nXLDdpSWTfKFjttfMqeDeb557M+FNecavo+RLOEZ7k3vNaFYwI5MpFr4PpTgvh76i18yz+tsk9sYRcbwDfrNRTVkxzsalLLxmlE90UJb5gHar6MZ5fDLl6YltXdKf/EY7Ki1auO9LbNT/ym6+1G7neMBDMDyTNdfZjHI/w05A3ls0qtcje8EqxzYuGzVy+VqX1+DcrSq46hi2fI8gD8Eu9oIVW4fdjNQI2MAkjDgXbboMUAR/CDKwFYx5iuUMlyex61906OKyMmYB8acrgSIjBLtsfbMwokUHNxIt2jkh2Dkh2Dkh2Dkh2Dkh2Dkh2Dl/BBGHK99UbEIAAAAASUVORK5CYII=';
@@ -329,4 +329,62 @@ test('RUN-AD roster names are not attendance and signature name is executor only
   const docText = Buffer.from(await generateVisitReportPDF(draft).arrayBuffer()).toString('latin1');
   assert.match(docText, /DRAF INTERNAL/);
   assert.match(docText, /Tim tercatat/);
+});
+
+test('RUN-AF PCO and AR actual customer PDF includes only six reindexed work photos and both signatures', async () => {
+  const make = (id: string, photoType: DocumentationPhoto['photoType'], photoTag: PhotoTag, time: string): DocumentationPhoto =>
+    ({ id, photoType, photoTag, capturedAt: time, latitude: 1, longitude: 2, accuracy: 5,
+      distanceToProject:10, isWithinRadius: true, metadata: {}, url: '/synthetic/'+id });
+  const before = make('before','PROGRESS','BEFORE','2026-12-22T01:00:00Z');
+  const process = [1,2,3,4].map(i => make('p'+i,'PROGRESS',null,`2026-12-22T0${i}:01:00Z`));
+  process[0] = { ...process[0], metadata:{source:'GALLERY',timestampBasis:'UPLOAD_TIME',locationBasis:'UPLOAD_DEVICE'} };
+  const after = make('after','PROGRESS','AFTER','2026-12-22T05:00:00Z');
+  const checkIn = make('attendance-in','CHECK_IN','BEFORE','2026-12-22T00:30:00Z');
+  const checkOut = {...make('attendance-out','CHECK_OUT','AFTER','2026-12-22T06:00:00Z'), pdfSnapshotUrl:'data:image/svg+xml,ATTENDANCE_ONLY_SENTINEL'};
+  const work = [before,...process,after];
+  const all = [checkOut,process[3],after,process[2],checkIn,process[1],before,process[0]];
+  const calls: string[] = [];
+  const deps = {
+    fetchDataUrl: async (url: string) => { assert.doesNotMatch(url,/attendance/); calls.push(url); return TECH_PNG; },
+    rasterize: async (data: string) => { assert.doesNotMatch(data,/ATTENDANCE_ONLY_SENTINEL/); return TECH_PNG; },
+  };
+  const split = splitReportPhotoEntries(all);
+  assert.equal(split.work.length,6);
+  assert.equal(split.internal.length,2);
+  const prepared = await prepareVisitReportWorkPhotos(all,deps);
+  assert.deepEqual(calls,work.map(p=>p.url));
+  assert.equal(prepared.length,6);
+  assert.deepEqual(prepared.map(p=>p.caption.match(/^Foto \d+/)?.[0]),['Foto 1','Foto 2','Foto 3','Foto 4','Foto 5','Foto 6']);
+  assert.match(prepared[1].caption,/Proses Pekerjaan 1.*Galeri, waktu unggah/);
+  assert.match(prepared[4].caption,/Proses Pekerjaan 4/);
+  assert.ok(prepared.every(p=>p.dataUrl===TECH_PNG && !/Check-In|Check-Out/.test(p.caption)));
+  // Prepared evidence is invariant to attendance content; renderer sees identical work-only inputs.
+  const withoutAttendance = await prepareVisitReportWorkPhotos(work,deps);
+  assert.deepEqual(prepared, withoutAttendance);
+  const normalizePdf = (bytes: ArrayBuffer) => Buffer.from(bytes).toString('latin1')
+      .replace(/\/CreationDate \(D:[^)]+\)/g,'/CreationDate (FIXED)')
+      .replace(/\/ID\s*\[\s*<[^>]+>\s*<[^>]+>\s*\]/g,'/ID [FIXED]');
+  for (const serviceType of ['TERMITE_CONTROL','GENERAL_PEST_CONTROL'] as const) {
+    const withData = {...visitReportFromWorkReport({...report,serviceType,photos:all},{...options,photos:prepared}), createdAt:new Date('2026-12-22T07:00:00Z')};
+    const withoutData = {...visitReportFromWorkReport({...report,serviceType,photos:work},{...options,photos:withoutAttendance}), createdAt:new Date('2026-12-22T07:00:00Z')};
+    const pdf = normalizePdf(await generateVisitReportPDF(withData).arrayBuffer());
+    const controlPdf = normalizePdf(await generateVisitReportPDF(withoutData).arrayBuffer());
+    const offset = [...pdf].findIndex((ch,i)=>ch!==controlPdf[i]);
+    assert.ok(pdf===controlPdf,'attendance must not change PDF bytes; first mismatch at '+offset+' '+JSON.stringify(pdf.slice(offset-20,offset+60))+' vs '+JSON.stringify(controlPdf.slice(offset-20,offset+60)));
+    assert.match(pdf, /Foto 1 - Kondisi Awal/);
+    assert.match(pdf, /Foto 5 - Proses Pekerjaan 4/);
+    assert.match(pdf, /Foto 6 - Hasil Akhir/);
+    assert.doesNotMatch(pdf,/Kehadiran .*Check-In|Penyelesaian .*Check-Out|ATTENDANCE_ONLY_SENTINEL/);
+    assert.ok((pdf.match(/\/Subtype \/Image/g) ?? []).length >= 2, 'images/signatures embedded');
+    // Legacy four-photo report and empty internal draft remain readable and no fabricated slots.
+    const legacy = await prepareVisitReportWorkPhotos([checkIn,before,process[0],process[1],after,checkOut],deps);
+    assert.equal(legacy.length,4);
+    const old = await generateVisitReportPDF(visitReportFromWorkReport({...report,serviceType}, {...options,photos:legacy})).arrayBuffer();
+    assert.match(normalizePdf(old),/Foto 4 - Hasil Akhir/);
+    const empty = await prepareVisitReportWorkPhotos([checkIn,checkOut],deps);
+    assert.deepEqual(empty,[]);
+    const draft = await generateVisitReportPDF(visitReportFromWorkReport({...report,serviceType,status:'WORKING',checkOutAt:null}, {...options,photos:empty})).arrayBuffer();
+    assert.match(normalizePdf(draft),/DRAF INTERNAL/);
+    assert.doesNotMatch(normalizePdf(draft),/Foto 1 - /);
+  }
 });

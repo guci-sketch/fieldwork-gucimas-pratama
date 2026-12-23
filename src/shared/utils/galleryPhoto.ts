@@ -2,6 +2,24 @@ import type { PhotoTag, PhotoType } from '@/entities/types';
 
 export type ProgressPhotoSource = 'GALLERY';
 export const MAX_GALLERY_FILE_BYTES = 20 * 1024 * 1024;
+export const MAX_PROCESS_PHOTOS_PER_REPORT = 4;
+export const MAX_PROGRESS_PHOTOS_PER_REPORT = MAX_PROCESS_PHOTOS_PER_REPORT + 2;
+export const MAX_PHOTOS_PER_REPORT = MAX_PROGRESS_PHOTOS_PER_REPORT + 2;
+export const REQUIRED_WORK_PHOTOS_MESSAGE = 'Lengkapi 6 foto pekerjaan: Kondisi Awal, Proses 1–4, dan Hasil Akhir. Foto presensi tidak dihitung.';
+
+/** New completion requires all six distinct slots, not attendance or duplicates.
+ * Existing terminal reports remain readable; call only on new checkout/signing. */
+export function hasRequiredWorkPhotos(
+  photos: readonly { id: string; photoType: PhotoType; photoTag?: PhotoTag }[],
+): boolean {
+  const work = photos.filter(p => p.photoType === 'PROGRESS');
+  return work.length === MAX_PROGRESS_PHOTOS_PER_REPORT &&
+    work.every(p => typeof p.id === 'string' && p.id.trim() !== '') &&
+    new Set(work.map(p => p.id)).size === work.length &&
+    work.filter(p => p.photoTag === 'BEFORE').length === 1 &&
+    work.filter(p => p.photoTag == null).length === MAX_PROCESS_PHOTOS_PER_REPORT &&
+    work.filter(p => p.photoTag === 'AFTER').length === 1;
+}
 
 /** Validate picked files before decoding. Canvas decoding remains required. */
 export async function validateGalleryPhoto(file: Blob): Promise<void> {
@@ -27,8 +45,9 @@ export function progressPhotoSourceMetadata(source: ProgressPhotoSource | undefi
 export function validateProgressPhotoSlot(tags: PhotoTag[], tag: PhotoTag | undefined): PhotoTag {
   // Explicit null identifies process photos; only undefined defaults to BEFORE.
   const desired = tag === undefined ? 'BEFORE' : tag;
-  if (tags.length >= 4) throw new Error('Batas foto dokumentasi telah tercapai.');
-  if (tags.filter(t => t === desired).length >= (desired === null ? 2 : 1)) {
+  if (tags.length >= MAX_PROGRESS_PHOTOS_PER_REPORT) throw new Error('Batas foto dokumentasi telah tercapai.');
+  if (desired !== null && desired !== 'BEFORE' && desired !== 'AFTER') throw new Error('Label foto tidak valid.');
+  if (tags.filter(t => t === desired).length >= (desired === null ? MAX_PROCESS_PHOTOS_PER_REPORT : 1)) {
     throw new Error('Slot foto sudah terisi. Muat ulang laporan.');
   }
   return desired;

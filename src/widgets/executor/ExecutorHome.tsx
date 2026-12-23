@@ -1,6 +1,7 @@
 import { calculateTechnicianCompletionStats, formatTaskElapsedTime, hasActualCheckout, isTerminalReport, terminalReportLabel } from './taskPerformance';
 import { gpsFailureKind, gpsHelp, readFreshDeviceLocation } from '@/shared/utils/deviceGps';
 import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
+import { hasRequiredWorkPhotos, REQUIRED_WORK_PHOTOS_MESSAGE } from '@/shared/utils/galleryPhoto';
 import { isUsableLocation, requireUsableLocation } from '@/shared/utils/locationEvidence';
 import { attendanceSavedMessage, resolveAttendanceAnchor, resolveFieldSyncStatus } from './fieldAttendanceUi';
 import { fieldTaskDate, groupAssignedReportTasks } from './fieldTaskList';
@@ -620,7 +621,7 @@ const ExecutorHomeSession: React.FC = () => {
   useEffect(() => {
     if (!checkoutHandoff || checkoutCommitLock.current) return;
     if (page === 'worksheet' && activeTaskReport?.id === checkoutHandoff.report.id &&
-        activeTaskReport.status === 'WORKING' && sameCheckoutContent(checkoutHandoff.report, activeTaskReport)) return;
+        activeTaskReport.status === 'WORKING' && hasRequiredWorkPhotos(activeTaskReport.photos) && sameCheckoutContent(checkoutHandoff.report, activeTaskReport)) return;
     ++handoffRevision.current;
     pendingCheckoutRef.current = null;
     setCheckoutHandoff(null);
@@ -847,12 +848,12 @@ const ExecutorHomeSession: React.FC = () => {
         try {
           const latest = await fetchWorkReport(report.id);
           if (identityRef.current !== identity || selectedReportIdRef.current !== report.id || pageRef.current !== 'worksheet') return;
-          if (!checkoutHandoff || !sameCheckoutContent(checkoutHandoff.report, latest)) {
+          if (!checkoutHandoff || !hasRequiredWorkPhotos(latest.photos) || !sameCheckoutContent(checkoutHandoff.report, latest)) {
             pendingCheckoutRef.current = null;
             setCheckoutHandoff(null);
             setActiveCameraAction(null);
             setReports(prev => prev.map(r => r.id === latest.id ? latest : r));
-            setActionError('Isi laporan telah berubah. Periksa ulang lembar kerja dan minta tanda tangan pelanggan kembali.');
+            setActionError(!hasRequiredWorkPhotos(latest.photos) ? REQUIRED_WORK_PHOTOS_MESSAGE : 'Isi laporan telah berubah. Periksa ulang lembar kerja dan minta tanda tangan pelanggan kembali.');
             return;
           }
           const completed = await checkOut(report.id, fullEvidence);
@@ -942,6 +943,10 @@ const ExecutorHomeSession: React.FC = () => {
     const latest = await fetchWorkReport(basis.id);
     if (identityRef.current !== identity || selectedReportIdRef.current !== basis.id || pageRef.current !== 'worksheet' || handoffRevision.current !== revision) return;
     setReports(prev => prev.map(r => r.id === latest.id ? latest : r));
+    if (!hasRequiredWorkPhotos(latest.photos)) {
+      setActionError(REQUIRED_WORK_PHOTOS_MESSAGE);
+      return;
+    }
     if (!sameCheckoutContent(basis, latest)) {
       setActionError('Isi laporan telah berubah. Periksa lembar kerja sebelum meminta tanda tangan pelanggan.');
       return;
@@ -960,11 +965,11 @@ const ExecutorHomeSession: React.FC = () => {
     const revision = handoffRevision.current;
     const latest = await fetchWorkReport(report.id);
     if (identityRef.current !== identity || selectedReportIdRef.current !== report.id || pageRef.current !== 'worksheet' || handoffRevision.current !== revision) throw new Error('Tugas telah berubah.');
-    if (!sameCheckoutContent(report, latest)) {
+    if (!hasRequiredWorkPhotos(latest.photos) || !sameCheckoutContent(report, latest)) {
       pendingCheckoutRef.current = null;
       setCheckoutHandoff(null);
       setReports(prev => prev.map(r => r.id === latest.id ? latest : r));
-      setActionError('Isi laporan telah berubah. Periksa ulang lembar kerja dan minta tanda tangan pelanggan kembali.');
+      setActionError(!hasRequiredWorkPhotos(latest.photos) ? REQUIRED_WORK_PHOTOS_MESSAGE : 'Isi laporan telah berubah. Periksa ulang lembar kerja dan minta tanda tangan pelanggan kembali.');
       throw new Error('Isi laporan telah berubah.');
     }
     pendingCheckoutRef.current = prepareCheckout({ identity, reportId: report.id, prefill, review });
@@ -976,7 +981,7 @@ const ExecutorHomeSession: React.FC = () => {
     if (checkoutHandoff?.stage !== 'SIGNED' || checkoutCommitLock.current || activeCameraAction || !navigator.onLine) return;
     const { report } = checkoutHandoff;
     if (!matchesPendingCheckout(pendingCheckoutRef.current, identity, report.id) ||
-        activeTaskReport?.id !== report.id || activeTaskReport.status !== 'WORKING' || attendanceNeedsRefresh.current) {
+        activeTaskReport?.id !== report.id || activeTaskReport.status !== 'WORKING' || !hasRequiredWorkPhotos(activeTaskReport.photos) || attendanceNeedsRefresh.current) {
       pendingCheckoutRef.current = null; setCheckoutHandoff(null);
       setActionError('Status tugas telah berubah. Muat ulang tugas sebelum melanjutkan.');
       return;
@@ -988,7 +993,7 @@ const ExecutorHomeSession: React.FC = () => {
     if (checkoutHandoff?.stage !== 'CHECKOUT' || checkoutCommitLock.current || activeCameraAction || !navigator.onLine) return;
     const { report } = checkoutHandoff;
     if (!matchesPendingCheckout(pendingCheckoutRef.current, identity, report.id) ||
-        activeTaskReport?.id !== report.id || activeTaskReport.status !== 'WORKING' || attendanceNeedsRefresh.current) {
+        activeTaskReport?.id !== report.id || activeTaskReport.status !== 'WORKING' || !hasRequiredWorkPhotos(activeTaskReport.photos) || attendanceNeedsRefresh.current) {
       pendingCheckoutRef.current = null;
       setCheckoutHandoff(null);
       setActionError('Status tugas telah berubah. Muat ulang tugas sebelum melanjutkan.');
@@ -2403,7 +2408,7 @@ const ExecutorHomeSession: React.FC = () => {
             onSaveTreatment={handleSaveTreatmentFromWorksheet}
             onReportIssue={() => openIssue(activeTaskReport)}
             onProceedToClientSign={handleProceedToClientSign}
-            checkoutPrepared={Boolean(checkoutHandoff && activeTaskReport.id === checkoutHandoff.report.id &&
+            checkoutPrepared={Boolean(checkoutHandoff && activeTaskReport.id === checkoutHandoff.report.id && hasRequiredWorkPhotos(activeTaskReport.photos) &&
               isCheckoutPrepared(pendingCheckoutRef.current, identity, activeTaskReport.id, activeTaskReport.status,
                 checkoutHandoff.stage, attendanceNeedsRefresh.current))}
             onOpenCheckout={handleShowCheckout}

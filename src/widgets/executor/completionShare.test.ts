@@ -51,3 +51,14 @@ test('share summary never presents createdAt as completion date', () => {
   assert.match(buildCompletionShare({...report, checkOutAt: null}).message, /Tanggal: Belum tercatat/);
   assert.match(buildCompletionShare({...report, checkOutAt: '2026-12-18T17:01:00Z'}).message, /19 Desember 2026/);
 });
+
+test('RUN-AF outward WhatsApp summary counts work documentation only; never counts internal attendance', () => {
+  const photos = [
+    {id:'in',photoType:'CHECK_IN'},
+    ...Array.from({length:6},(_,i)=>({id:'work-'+i,photoType:'PROGRESS'})),
+    {id:'out',photoType:'CHECK_OUT'},
+  ] as WorkReport['photos'];
+  const share = buildCompletionShare({...report, photos});
+  assert.match(share.message,/Dokumentasi: 6 foto pekerjaan/);
+  assert.doesNotMatch(share.message,/8 foto|CHECK_IN|CHECK_OUT/);
+});

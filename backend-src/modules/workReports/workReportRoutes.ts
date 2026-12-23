@@ -1,4 +1,5 @@
 import { creatorAnchorVerification } from '../../../src/shared/utils/reportEvidenceMapping.js';
+import { MAX_PROGRESS_PHOTOS_PER_REPORT, MAX_PROCESS_PHOTOS_PER_REPORT, REQUIRED_WORK_PHOTOS_MESSAGE } from '../../../src/shared/utils/galleryPhoto.js';
 import { normalizePicPhone, PIC_PHONE_ERROR } from '../../../src/shared/utils/picContact.js';
 import type { Request } from 'express';
 import { getCallerClient, readPicFeedbackForCaller } from '../../lib/callerSupabase.js';
@@ -123,7 +124,7 @@ export function resolveProgressPhotoTag(
   tags: (string | null)[], requested: 'BEFORE' | 'AFTER' | 'PROCESS' | null | undefined,
 ): 'BEFORE' | 'AFTER' | null {
   const tag = requested === 'PROCESS' || requested === null ? null : requested ?? 'BEFORE';
-  if (tags.length >= 4 || tags.filter(existing => existing === tag).length >= (tag === null ? 2 : 1)) {
+  if (tags.length >= MAX_PROGRESS_PHOTOS_PER_REPORT || tags.filter(existing => existing === tag).length >= (tag === null ? MAX_PROCESS_PHOTOS_PER_REPORT : 1)) {
     throw new HttpError(409, 'Slot foto dokumentasi sudah terisi. Muat ulang laporan.');
   }
   return tag;
@@ -159,6 +160,9 @@ async function commitAttendanceForCaller(req: Request, action: 'CHECK_IN' | 'CHE
     technicianSignature: evidence.technicianSignature ?? report.technician_signature };
   const { data, error } = await client.rpc('fieldwork_commit_attendance', { p_report_id: id, p_action: action, p_evidence });
   // RPC is atomic and exact-retry safe. No fallback or automatic retry.
+  if (error?.code === '55000' && error.message === 'FIELDWORK_PROGRESS_PHOTOS_REQUIRED') {
+    throw new HttpError(409, REQUIRED_WORK_PHOTOS_MESSAGE);
+  }
   if (error || data !== id) throw new HttpError(error?.code === '42501' ? 403 : error?.code === '22023' ? 400 : 409,
     error?.code === '42501' ? 'Akses presensi ditolak.' : error?.code === '22023' ? 'Bukti presensi atau penilaian PIC tidak valid.' : 'Presensi belum terkonfirmasi. Muat ulang laporan.');
   const updated = await getReportOrThrow(id, req.user!.companyId!);

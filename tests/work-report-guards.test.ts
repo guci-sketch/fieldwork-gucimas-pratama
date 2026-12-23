@@ -57,9 +57,12 @@ test('alternate multipart progress route preserves PROCESS/null, caps slots, and
   assert.equal(resolveProgressPhotoTag([], undefined), 'BEFORE');
   assert.equal(resolveProgressPhotoTag(['BEFORE'], 'PROCESS'), null);
   assert.equal(resolveProgressPhotoTag([null], null), null);
-  assert.throws(() => resolveProgressPhotoTag([null, null], 'PROCESS'), /Slot/);
+  assert.equal(resolveProgressPhotoTag([null, null], 'PROCESS'), null);
+  assert.equal(resolveProgressPhotoTag([null, null, null], 'PROCESS'), null);
+  assert.throws(() => resolveProgressPhotoTag([null, null, null, null], 'PROCESS'), /Slot/);
   assert.throws(() => resolveProgressPhotoTag(['AFTER'], 'AFTER'), /Slot/);
-  assert.throws(() => resolveProgressPhotoTag(['BEFORE', null, null, 'AFTER'], undefined), /Slot/);
+  assert.equal(resolveProgressPhotoTag(['BEFORE', null, null, 'AFTER'], 'PROCESS'), null);
+  assert.throws(() => resolveProgressPhotoTag(['BEFORE', null, null, null, null, 'AFTER'], 'PROCESS'), /Slot/);
   assert.deepEqual(declaredProgressPhotoSource('GALLERY'), { source: 'GALLERY', locationBasis: 'UPLOAD_DEVICE', timestampBasis: 'UPLOAD_TIME' });
   assert.deepEqual(declaredProgressPhotoSource('CAMERA'), {});
   assert.throws(() => validateAttendancePhotoSource('GALLERY'), /kamera/);

@@ -3,7 +3,7 @@
 **Tanggal:** 9 Desember 2026 (WIB)  
 **Lingkup utama:** aplikasi Fieldwork (Admin dan Teknisi), Haversine, penugasan dan laporan kerja. Guci-App tetap menjadi aplikasi terpisah; dampak data bersama tetap diperhitungkan.  
 **Environment:** pengguna menyatakan database dipakai bersama Guci-App operasional dan saat ini masih berisi data dummy. Identitas project dan perubahan sejak jawaban itu belum diverifikasi secara independen.  
-**Status keseluruhan (22 Desember 2026, RUN-AE v65):** RUN-AE-20261222 kandidat final stabilisasi source; AE-R01–05 (AD-S01–05) FIXED LOCAL, R05 defect terbukti via synthetic reproduction (angka staging 4593 belum direkonsiliasi). Regresi 604 total / 597 PASS / 7 SKIP / 0 FAIL masing-masing Asia/Jakarta dan UTC, lint & build PASS. 45/45 SQL baseline byte-identik. Staging RUN-AD terverifikasi sebelumnya, RUN-AE staging/HP belum; AD-02/04 P1 OPEN, clone/runtime/restore belum. **READY FOR STAGING UAT; GO LIVE HOLD / NO-GO data riil.**
+**Status keseluruhan (23 Desember 2026, RUN-AF v67):** kandidat AF01–03 implemented + whitebox 615 total / 608 PASS / 7 SKIP / 0 FAIL masing-masing Asia/Jakarta dan UTC; lint/build PASS, SQL baseline 45 identik. Staging sebelumnya AE verified sampel v66. RUN-AF butuh SQL PREVIEW/clone/APPLY/VERIFY terlebih dahulu (shared ERP impact, no auto-apply); visual UI/HP UAT, DB runtime/RLS/restore, AD-02/04 P1 dan owner signoff pending. **GO LIVE HOLD / NO-GO data riil.**
 
 `[x]` berarti tindakan pada baris dijalankan; lihat status terpisah. `[ ]` berarti belum dijalankan atau belum tuntas.
 
@@ -1093,3 +1093,46 @@ Baseline: RUN-AD ZIP hash 13761d122c874153e946e9867cb363cd0c224dfc1c9718695d29f4
 - [ ] AE-GOLIVE: all runtime gates closed; HOLD. No claim of production readiness or all main flow passing.
 
 Report: FIELDWORK_RUN_AE_FINAL_QA_20261222.md. Scope frozen; source candidate eligible for staging UAT. Shared database, ERP, DIPMS unchanged.
+
+
+### RUN-AE — Final staging blackbox & Go Live gate (22 Desember 2026, v66)
+- [x] AE-ST01 / T15 subset — marker/app health RUN-AE-20261222, ok:true, commit 033d9feccad2c58d3cd3a881ee9ea8c5c1d2a5c0. Full source hash/DB identity belum.
+- [x] AE-ST02–05 — Admin existing auth session reload tanpa GPS, dashboard 12/0/2/1, Selesai drill-down 2, search fixture 1, reset & 30 Hari 7 rows dan 1 checkout. PASS sampel. Fresh Admin login not rerun.
+- [x] AE-ST06 / AE-R01 / AD-S01 / T03 — customer QA card 1, table 1, Excel Total_Kunjungan=1; FLAGGED tetap reviewable, historical READY/quotation excluded. PASS sampel; dedup/multipage edges local.
+- [x] AE-ST07–09 / AE-R02 / AD-S02 / T04 — completed assignment and roster disabled; both signature image loaded, 6/6 photo label thumbnail/viewer consistent, focus returns. PASS sampel.
+- [ ] T05 gallery provenance fresh — BLOCKED HP; no gallery runtime fixture validated.
+- [x] AE-ST10 / AE-R03 / AD-S03 / T06 — Admin rating structured, no raw marker; draft no rating. PASS sampel; malformed/negative role runtime pending T07.
+- [x] AE-ST11 / AE-R04 / AD-S04 / T08 — cross-day WIB check-in 15 Dec, checkout 18 Dec; 3 hari 4 jam 33 menit, draf unknown. PASS sampel.
+- [x] AE-ST12 / AE-R05 / AD-S05 / T10 — period 30d 1 valid checkout; actual CSV duration 275592 s /60=4593.2 min -> 3 hari 4j 33m; second completed outside period, KPI independent filter. PASS sample reconciliation; zero/null edge previous local.
+- [x] AE-ST13–19 / T21 subset — internal draf truthful; final PDF 2 pages (2 signatures, 6 photos), draf 1 page no images, ZIP CRC 6 WEBP + manifest, CSV/XLSX report 1 row, XLSX customer 1 row count 1. Actual downloaded bytes parse; no observed private feedback in sample export. WA pending.
+- [x] AE-ST20 — Tim & Akun form exactly two roles, 5 accounts/5 active UI; no create/suspend. PASS read only.
+- [ ] AE-ST21 — peta last positions 2/stale label and read-only risk config loaded, route tab opened but route data not verified; PARTIAL.
+- [x] AE-ST22 — secure login Teknisi success GPS gate, recovery button attempted, remains blocked without location. PASS negative gate only, positive recovery requires HP.
+- [ ] AE-ST23 / T16–20 — positive GPS recovery actual Android, fresh synthetic only assignment/claim/admin event, temporary pin, PCO + AR, camera/gallery, signatures, PIC required number/custom job, hidden rating, checkout/reload/review. BLOCKED HP.
+- [ ] AE-ST24 / T21 — WA copy/draft recipient no-send; NOT RUN.
+- [ ] AE-ST25 / T07/T22 — negative RLS/role/tenant, private PIC and legacy account/storage runtime. BLOCKED clone + HP.
+- [ ] AE-ST26 / T11–14/T23 — AD-02 and AD-04 P1 persisted; clone backup/restore, atomic signed revision & suspend race tests, AB/AD SQL clone diagnostics and ERP compatibility pending. No apply shared DB.
+- [ ] AE-ST27 / AE-GOLIVE — actual HP end-to-end + clone closure + owner signoff required. HOLD.
+
+Summary: 21 PASS case/subsets, 1 PARTIAL, 3 BLOCKED, 1 NOT RUN, 1 HOLD. No new confirmed failure in five targeted defect samples. Previous regression 597 PASS / 7 SKIP / 0 FAIL not rerun. No DB/source/export of actual customer data, no new fixture, no WhatsApp send, no existing-record mutations. Scope freeze: no new candidate or cosmetic changes. Report: FIELDWORK_RUN_AE_STAGING_BLACKBOX_QA_20261222.md.
+
+
+### RUN-AF — Targeted UI/UX & work-photo evidence (23 Desember 2026, v67)
+- [x] AF01: metadata, client/project/executor long unbroken wrap; no intentional truncation; source/CSS assertions PASS; actual viewport UAT pending.
+- [x] AF02-T01: 6 slot kerja wajib (1 before, 4 process NULL, 1 after); cap 6 progress, total normal 8; check-in/out separate and camera only; gallery remains work only. Unit and alternate backend regression PASS.
+- [x] AF02-T02: incomplete or wrong shape blocks sign/handoff/new checkout, fresh fetch and API guard; old terminal remains readable; local fixture tests PASS. Atomic DB validation runtime pending.
+- [x] AF02-T03: Admin/technician report galleries split, internal visible and no slice; stable labels/ordering. UI wiring PASS; live pending.
+- [x] AF02-T04: actual synthetic PCO/AR PDF work-only, six work photos, both signatures, attendance not fetched; old 4/draft export tests PASS.
+- [x] AF02-T05: ZIP synthetic generated and verified 8 originals + manifest; WA summary work count only. PASS local. Existing retention unchanged.
+- [x] AF03: responsive full width reports + anomalies sharing view, compact padding, no scroll-dependent details; render fixed table >=1100 actual content width, paired cards >=640, single below. CSS compile and wiring PASS, browser layout not verified.
+- [x] AF-REG: final 615 / 608 PASS / 7 SKIP / 0 FAIL each Asia/Jakarta and UTC. Typecheck/build exit 0. Focused UI 14/14, photos/PDF 37/37, checkout/WA 21/21, ZIP 6/6 (overlap).
+- [x] AF-SCOPE: 28 existing code/test/marker changed, 1 new UI test; 45 historical SQL unchanged, dependency/lockfile/ERP/DIPMS unchanged; 4 new SQL manually gated. Static patch hash and reversal PASS; no instance touched.
+- [ ] AF-DB01: owner PREVIEW read-only, correct target, baseline and contract hash.
+- [ ] AF-DB02: clone APPLY/VERIFY, twelve SQL role/runtime/concurrent/legacy/rollback tests; actual PG unavailable locally.
+- [ ] AF-DB03: backup and restore proof; ERP compatibility and owner signoff, maintenance coordination. Shared APPLY manually (default NO) only if gates pass.
+- [ ] AF-DEP: target SQL verified prior to source deployment; release marker/health RUN-AF-20261223.
+- [ ] AF-UAT01: viewport 390/768/1280/1440/1920, sidebar pin/collapse, text wrap, detail/action/filter/pagination keyboard checks.
+- [ ] AF-UAT02: HP dummy PCO + AR GPS recovery, check-in, six work evidence, sign/PIC/rating, checkout/reload and negative cases. Existing HP blocker not closed.
+- [ ] AF-UAT03: actual PDF/ZIP downloadable output (6 vs 8, original active), legacy sample 4 vs 6, WA draft no send, role/tenant privacy.
+- [ ] AF-GOLIVE: AD-02/04 P1 remain OPEN; clone/RLS/restore runtime and signoff pending. HOLD. No release claim based on static QA.
+Report: FIELDWORK_RUN_AF_WHITEBOX_QA_20261223.md. Blueprint: FIELDWORK_RUN_AF_BLUEPRINT_PRD_20261223.md.

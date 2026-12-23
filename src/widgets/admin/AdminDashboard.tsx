@@ -351,6 +351,9 @@ export const AdminDashboard: React.FC = () => {
   const [pdfBusy, setPdfBusy] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const reportPhotoDisplayEntries = useMemo(() => reportPhotoEntries(selectedReport?.photos ?? []), [selectedReport?.photos]);
+  const galleryEntries = useMemo(() => reportPhotoDisplayEntries.map(({ photo, label, isGallery }) => ({
+    photo, label, isGallery, section: photo.photoType === 'PROGRESS' ? 'work' : 'attendance',
+  })), [reportPhotoDisplayEntries]);
   const [viewingPhotoId, setViewingPhotoId] = useState<string | null>(null);
   const viewingPhoto = reportPhotoDisplayEntries.find(entry => entry.photo.id === viewingPhotoId);
   const [adminReviewNotes, setAdminReviewNotes] = useState('');
@@ -1241,7 +1244,9 @@ export const AdminDashboard: React.FC = () => {
         </div>
       }
     >
-      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full mx-auto">
+      <div className={`space-y-6 w-full min-w-0 mx-auto ${activeTab === 'reports' || activeTab === 'anomalies'
+        ? 'max-w-none p-3 sm:p-4 lg:px-5 lg:py-4'
+        : 'p-4 sm:p-6 lg:p-8 max-w-7xl'}`}>
         {isSuper && !activeCompanyId && (
           <div
             role="status"
@@ -1370,7 +1375,7 @@ export const AdminDashboard: React.FC = () => {
               className="space-y-4"
             >
               {(activeTab === 'reports' || activeTab === 'anomalies') && (
-                <div className="space-y-4">
+                <div className="@container/reports min-w-0 space-y-4">
                   {/* Navigasi Kembali & Undo jika pengguna masuk dari klik status di Dashboard */}
                   {cameFromDashboard && (
                     <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
@@ -1531,8 +1536,8 @@ export const AdminDashboard: React.FC = () => {
                   {/* Filter & Action Toolbar (2 Baris Terstruktur) */}
                   <div data-app-tour="reports-toolbar" className="clean-card p-4 sm:p-5 space-y-3 bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
                     {/* Baris 1: Pencarian Lebar di Kiri + Aksi Rekap & Unduh di Kanan */}
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                      <div className="relative flex-1 min-w-[240px]">
+                    <div className="flex flex-col @min-[1100px]/reports:flex-row @min-[1100px]/reports:items-center justify-between gap-3">
+                      <div className="relative flex-1 min-w-0 w-full">
                         <Search
                           size={15}
                           className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
@@ -1901,29 +1906,36 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Desktop Table */}
-                  <div data-app-tour="reports-table" className="hidden md:block clean-card bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)] overflow-hidden">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs text-[var(--text-secondary)] min-w-[960px]">
+                  {/* Render the fixed table only when the report content has enough room
+                      (sidebar pinned or collapsed); otherwise use complete adaptive cards. */}
+                  <div data-app-tour="reports-table" className="min-w-0">
+                    <div data-testid="wide-report-table" className="hidden @min-[1100px]/reports:block clean-card bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
+                      <table className="w-full table-fixed text-left text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+                        <colgroup>
+                          <col style={{width:'9%'}} /><col style={{width:'11%'}} /><col style={{width:'14%'}} />
+                          <col style={{width:'10%'}} /><col style={{width:'12%'}} /><col style={{width:'8%'}} />
+                          <col style={{width:'8%'}} /><col style={{width:'10%'}} /><col style={{width:'9%'}} />
+                          <col style={{width:'9%'}} />
+                        </colgroup>
                         <thead className="bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] text-[var(--text-muted)] font-bold uppercase tracking-wider text-[11px]">
                           <tr>
-                            <th className="px-4 py-3">Tanggal</th>
-                            <th className="px-4 py-3">Pelaksana</th>
-                            <th className="px-4 py-3">Proyek</th>
-                            <th className="px-4 py-3">Layanan</th>
-                            <th className="px-4 py-3">Check-In</th>
-                            <th className="px-4 py-3">Check-Out</th>
-                            <th className="px-4 py-3">Durasi</th>
-                            <th className="px-4 py-3">Status</th>
-                            <th className="px-4 py-3 text-center">Risiko</th>
-                            <th className="px-4 py-3 text-right">Aksi</th>
+                            <th className="px-2 py-3 align-top">Tanggal</th>
+                            <th className="px-2 py-3 align-top">Pelaksana</th>
+                            <th className="px-2 py-3 align-top">Proyek</th>
+                            <th className="px-2 py-3 align-top">Layanan</th>
+                            <th className="px-2 py-3 align-top">Check-In</th>
+                            <th className="px-2 py-3 align-top">Check-Out</th>
+                            <th className="px-2 py-3 align-top">Durasi</th>
+                            <th className="px-2 py-3 align-top">Status</th>
+                            <th className="px-2 py-3 align-top text-center">Risiko</th>
+                            <th className="px-2 py-3 align-top text-right">Aksi</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-subtle)]">
                           {reportsLoading && visibleReports.length === 0 ? (
                             Array.from({ length: 4 }).map((_, idx) => (
                               <tr key={idx}>
-                                <td colSpan={10} className="px-4 py-3">
+                                <td colSpan={10} className="px-2 py-3 align-top">
                                   <Skeleton className="h-8 w-full rounded-lg" />
                                 </td>
                               </tr>
@@ -1960,25 +1972,25 @@ export const AdminDashboard: React.FC = () => {
                                     report.riskScore >= 40 ? 'bg-[var(--status-flagged-bg)]/30' : ''
                                   }`}
                                 >
-                                  <td className="px-4 py-3 font-mono tabular-nums font-medium text-[var(--text-secondary)] whitespace-nowrap">
+                                  <td className="px-2 py-3 align-top font-mono tabular-nums font-medium text-[var(--text-secondary)]">
                                     {formatReportDateWib(report.createdAt)}
                                   </td>
-                                  <td className="px-4 py-3">
+                                  <td className="px-2 py-3 align-top">
                                     <span className="font-bold text-[var(--text-primary)] block">
                                       {report.executor.name}
                                     </span>
                                   </td>
-                                  <td className="px-4 py-3 max-w-xs">
-                                    <span className="font-bold text-[var(--text-primary)] truncate block">
+                                  <td className="px-2 py-3 align-top">
+                                    <span className="font-bold text-[var(--text-primary)] block">
                                       {report.project.name}
                                     </span>
-                                    <span className="text-xs text-[var(--text-muted)] truncate block">
+                                    <span className="text-xs text-[var(--text-muted)] block">
                                       {report.project.clientName}
                                     </span>
                                   </td>
-                                  <td className="px-4 py-3 whitespace-nowrap">
+                                  <td className="px-2 py-3 align-top">
                                     <span
-                                      className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded border ${svcMeta.badgeClass}`}
+                                      className={`inline-flex max-w-full flex-wrap items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded border ${svcMeta.badgeClass}`}
                                     >
                                       {svcMeta.shortLabel}
                                     </span>
@@ -1988,7 +2000,7 @@ export const AdminDashboard: React.FC = () => {
                                       </span>
                                     )}
                                   </td>
-                                  <td className="px-4 py-3 font-mono tabular-nums whitespace-nowrap">
+                                  <td className="px-2 py-3 align-top font-mono tabular-nums">
                                     {report.checkInAt ? (
                                       <div>
                                         <span className="font-semibold text-[var(--text-primary)]">
@@ -2008,7 +2020,7 @@ export const AdminDashboard: React.FC = () => {
                                       <span className="text-[var(--text-muted)]">-</span>
                                     )}
                                   </td>
-                                  <td className="px-4 py-3 font-mono tabular-nums whitespace-nowrap">
+                                  <td className="px-2 py-3 align-top font-mono tabular-nums">
                                     {report.checkOutAt ? (
                                       <span className="font-semibold text-[var(--text-primary)]">
                                         {formatReportClockWib(report.checkOutAt)}
@@ -2019,26 +2031,26 @@ export const AdminDashboard: React.FC = () => {
                                       <span className="text-[var(--text-muted)]">-</span>
                                     )}
                                   </td>
-                                  <td className="px-4 py-3 font-mono tabular-nums whitespace-nowrap">
+                                  <td className="px-2 py-3 align-top font-mono tabular-nums">
                                     {formatAdminRecordedDuration(report.durationSeconds, true)}
                                   </td>
-                                  <td className="px-4 py-3 whitespace-nowrap">
+                                  <td className="px-2 py-3 align-top">
                                     <span
-                                      className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border ${statusMeta.badgeClass}`}
+                                      className={`inline-flex max-w-full flex-wrap items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full border ${statusMeta.badgeClass}`}
                                     >
-                                      <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} aria-hidden="true" />
+                                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`} aria-hidden="true" />
                                       <span>{statusMeta.label}</span>
                                       {checkoutMissing && <span className="text-[var(--status-flagged-text)]"> · Check-out belum tercatat</span>}
                                     </span>
                                   </td>
-                                  <td className="px-4 py-3 text-center whitespace-nowrap">
-                                    <RiskBadge level={report.riskLevel} score={report.riskScore} status={report.status} size="sm" />
+                                  <td className="px-2 py-3 align-top text-center">
+                                    <RiskBadge level={report.riskLevel} score={report.riskScore} status={report.status} size="sm" className="max-w-full flex-wrap [overflow-wrap:anywhere]" />
                                   </td>
-                                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                                  <td className="px-2 py-3 align-top text-right">
                                     <button
                                       type="button"
                                       onClick={() => setSelectedReportId(report.id)}
-                                      className="px-3 py-1.5 rounded-lg bg-[var(--bg-tertiary)] hover:bg-[var(--accent-glow)] text-[var(--text-primary)] font-semibold text-xs transition-colors cursor-pointer"
+                                      className="w-full min-h-11 px-2 py-1.5 rounded-lg bg-[var(--bg-tertiary)] hover:bg-[var(--accent-glow)] text-[var(--text-primary)] font-semibold text-xs leading-snug transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                                     >
                                       Buka Detail
                                     </button>
@@ -2050,12 +2062,13 @@ export const AdminDashboard: React.FC = () => {
                         </tbody>
                       </table>
                     </div>
-                  </div>
 
-                  {/* Mobile Cards */}
-                  <div className="md:hidden space-y-3">
-                    {visibleReports.length === 0 ? (
-                      <div className="clean-card bg-[var(--bg-card)] p-6 rounded-xl text-center text-xs text-[var(--text-muted)] space-y-2">
+                  {/* All report information and actions at smaller content widths. */}
+                  <div data-testid="compact-report-cards" className="grid gap-3 @min-[640px]/reports:grid-cols-2 @min-[1100px]/reports:hidden">
+                    {reportsLoading && visibleReports.length === 0 ? (
+                      Array.from({length: 4}).map((_, idx) => <div key={idx} className="clean-card p-4 rounded-xl"><Skeleton className="h-32 w-full rounded-lg" /></div>)
+                    ) : visibleReports.length === 0 ? (
+                      <div className="clean-card bg-[var(--bg-card)] p-6 rounded-xl text-center text-xs text-[var(--text-muted)] space-y-2 col-span-full">
                         <p>Tidak ada laporan yang sesuai dengan filter.</p>
                         {hasActiveReportFilters && (
                           <button
@@ -2076,7 +2089,7 @@ export const AdminDashboard: React.FC = () => {
                         return (
                           <div
                             key={report.id}
-                            className={`clean-card bg-[var(--bg-card)] p-4 rounded-xl border space-y-2.5 ${
+                            className={`min-w-0 flex flex-col gap-3 clean-card bg-[var(--bg-card)] p-4 rounded-xl border [overflow-wrap:anywhere] ${
                               report.riskScore >= 40
                                 ? 'border-[var(--status-flagged-border)]'
                                 : 'border-[var(--border-subtle)]'
@@ -2090,24 +2103,26 @@ export const AdminDashboard: React.FC = () => {
                                   {statusMeta.label}
                                 </span>
                                 {checkoutMissing && <span className="text-xs text-[var(--status-flagged-text)]">Check-out belum tercatat</span>}
-                                <RiskBadge level={report.riskLevel} score={report.riskScore} status={report.status} size="sm" />
+                                <RiskBadge level={report.riskLevel} score={report.riskScore} status={report.status} size="sm" className="max-w-full flex-wrap [overflow-wrap:anywhere]" />
                               </div>
                               <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
                                 {formatReportDateWib(report.createdAt)}
                               </span>
                             </div>
-                            <div>
+                            <div className="min-w-0">
                               <span
                                 className={`inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded border mb-1 ${svcMeta.badgeClass}`}
                               >
                                 {svcMeta.shortLabel}
                               </span>
+                              {report.treatmentSummary && <p className="text-xs text-[var(--text-muted)] mb-1">Bahan: {report.treatmentSummary.chemicalName}</p>}
                               <h4 className="font-bold text-sm text-[var(--text-primary)]">{report.executor.name}</h4>
                               <p className="text-xs text-[var(--text-secondary)] font-semibold mt-0.5">
                                 {report.project.name}
                               </p>
+                              <p className="text-xs text-[var(--text-muted)] mt-0.5">{report.project.clientName}</p>
                             </div>
-                            <div className="grid grid-cols-2 gap-2 text-xs bg-[var(--bg-tertiary)] p-2.5 rounded-lg border border-[var(--border-subtle)] font-mono tabular-nums">
+                            <div className="grid grid-cols-2 gap-2 text-xs bg-[var(--bg-tertiary)] p-2.5 rounded-lg border border-[var(--border-subtle)] font-mono tabular-nums [&>*]:min-w-0">
                               <div>
                                 <span className="text-xs text-[var(--text-muted)] block font-sans">CHECK-IN</span>
                                 <span className="font-semibold text-[var(--text-primary)]">
@@ -2115,6 +2130,9 @@ export const AdminDashboard: React.FC = () => {
                                     ? formatReportClockWib(report.checkInAt)
                                     : '-'}
                                 </span>
+                                {report.checkInAt && <span className={`block text-xs font-sans ${report.checkInValid === false ? 'text-[var(--status-flagged-text)] font-bold' : 'text-[var(--text-muted)]'}`}>
+                                  {attendanceValidationLabel(report.checkInValid)} · {formatRecordedMeters(report.checkInDistance)}
+                                </span>}
                               </div>
                               <div>
                                 <span className="text-xs text-[var(--text-muted)] block font-sans">CHECK-OUT</span>
@@ -2126,9 +2144,9 @@ export const AdminDashboard: React.FC = () => {
                                     : '-'}
                                 </span>
                               </div>
-                              <div className="col-span-2 pt-1 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
+                              <div className="col-span-2 pt-1 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-1 text-xs">
                                 <span className="text-[var(--text-muted)] font-sans">Durasi: {formatAdminRecordedDuration(report.durationSeconds)}</span>
-                                {report.checkInValid === false && (
+                                {!report.checkInAt && report.checkInValid === false && (
                                   <span className="text-[var(--status-flagged-text)] font-bold font-sans">
                                     Perlu tinjauan GPS
                                   </span>
@@ -2138,7 +2156,7 @@ export const AdminDashboard: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setSelectedReportId(report.id)}
-                              className="w-full min-h-[44px] py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="mt-auto w-full min-h-[44px] py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               Lihat Detail Laporan
                             </button>
@@ -2146,6 +2164,7 @@ export const AdminDashboard: React.FC = () => {
                         );
                       })
                     )}
+                  </div>
                   </div>
 
                   {/* Pagination Controls */}
@@ -3407,11 +3426,11 @@ export const AdminDashboard: React.FC = () => {
                 <RiskBadge level={selectedReport.riskLevel} score={selectedReport.riskScore} status={selectedReport.status} size="lg" />
               )}
               <div className="min-w-0">
-                <h2 className="text-base font-bold text-[var(--text-primary)] truncate">
+                <h2 className="text-base font-bold text-[var(--text-primary)] [overflow-wrap:anywhere]">
                   {selectedReport?.projectName || 'Detail Laporan Pekerjaan'}
                 </h2>
                 {selectedReport && (
-                  <p className="text-xs text-[var(--text-muted)] truncate">
+                  <p className="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">
                     Pelaksana: <span className="font-semibold text-[var(--text-secondary)]">{selectedReport.executorName}</span>
                     {' '}• {formatReportDateWib(selectedReport.createdAt)}
                   </p>
@@ -3473,10 +3492,10 @@ export const AdminDashboard: React.FC = () => {
               <>
                 <div className="min-h-0 p-4 sm:p-5 space-y-4 overflow-y-auto">
                   {!hasActualCheckout(selectedReport) && <p role="status" className="p-3 rounded-xl border border-[var(--status-draft-border)] bg-[var(--status-draft-bg)] text-xs text-[var(--status-draft-text)]">Draf internal — belum ada bukti penyelesaian check-out. Jangan gunakan sebagai laporan kunjungan final.</p>}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[var(--bg-tertiary)] p-4 rounded-xl border border-[var(--border-subtle)] text-xs">
+                  <div data-testid="report-detail-metadata" className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[var(--bg-tertiary)] p-3 sm:p-4 rounded-xl border border-[var(--border-subtle)] text-xs min-w-0 [overflow-wrap:anywhere] [&>*]:min-w-0">
                     <div>
                       <span className="text-[var(--text-muted)] block text-[11px]">KLIEN</span>
-                      <span className="font-bold text-[var(--text-primary)]">{selectedReport.clientName}</span>
+                      <span className="block min-w-0 font-bold text-[var(--text-primary)] [overflow-wrap:anywhere]">{selectedReport.clientName}</span>
                     </div>
                     <div>
                       <span className="text-[var(--text-muted)] block text-[11px]">LAYANAN</span>
@@ -3541,7 +3560,7 @@ export const AdminDashboard: React.FC = () => {
                           {selectedReport.teamMembers.map((tm, idx) => (
                             <span
                               key={idx}
-                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--status-completed-bg)] text-[var(--status-completed-text)] border border-[var(--status-completed-border)] text-xs font-bold"
+                              className="inline-flex max-w-full items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--status-completed-bg)] text-[var(--status-completed-text)] border border-[var(--status-completed-border)] text-xs font-bold"
                             >
                               {tm.name} {tm.isManual ? '(Input Manual)' : ''}
                             </span>
@@ -3789,7 +3808,7 @@ export const AdminDashboard: React.FC = () => {
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                       <h4 className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">
-                        Bukti Foto Pekerjaan ({selectedReport.photos.length} foto)
+                        Dokumentasi Foto ({selectedReport.photos.length} foto)
                       </h4>
                       {selectedReport.photos.some(p => !p.purgedAt && Boolean(p.url)) ? (
                         <button
@@ -3798,7 +3817,7 @@ export const AdminDashboard: React.FC = () => {
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition-colors cursor-pointer"
                         >
                           <Download size={12} />
-                          <span>Unduh Foto (ZIP)</span>
+                          <span>Unduh Semua Foto Internal (ZIP)</span>
                         </button>
                       ) : selectedReport.photos.length > 0 ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
@@ -3806,35 +3825,45 @@ export const AdminDashboard: React.FC = () => {
                         </span>
                       ) : null}
                     </div>
-                    {selectedReport.photos.length === 0 ? (
-                      <p className="text-xs text-[var(--text-muted)]">Belum ada foto dokumentasi.</p>
-                    ) : (
+                    {[
+                      {id: 'work', title: 'Bukti Foto Pekerjaan', empty: 'Belum ada bukti foto pekerjaan.', entries: galleryEntries.filter(entry => entry.section === 'work')},
+                      {id: 'attendance', title: 'Foto Presensi (Internal)', empty: 'Belum ada foto presensi.', entries: galleryEntries.filter(entry => entry.section === 'attendance')},
+                    ].map(group => (
+                      <section key={group.id} aria-labelledby={`report-photo-heading-${group.id}`} data-testid={`report-photo-group-${group.id}`} className="min-w-0 mt-4">
+                        <h5 id={`report-photo-heading-${group.id}`} className="font-semibold text-xs text-[var(--text-primary)] mb-2">{group.title} ({group.entries.length} foto)</h5>
+                        {group.entries.length === 0 ? (
+                          <p className="text-xs text-[var(--text-muted)]">{group.empty}</p>
+                        ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        {reportPhotoDisplayEntries.map(({ photo, label, isGallery }) => (
+                        {group.entries.map(({ photo, label, isGallery }) => (
                           <button
                             key={photo.id}
                             type="button"
                             onClick={() => setViewingPhotoId(photo.id)}
-                            className="group relative rounded-xl overflow-hidden border border-[var(--border-subtle)] cursor-pointer hover:border-[var(--accent)] transition-all aspect-video bg-black text-left"
+                            className="group min-w-0 flex flex-col rounded-xl overflow-hidden border border-[var(--border-subtle)] cursor-pointer hover:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] bg-[var(--bg-tertiary)] text-left"
                           >
-                            <AuthedImage
-                              path={photo.url}
-                              alt={label}
-                              purged={!!photo.purgedAt}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                            />
-                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-2 text-white pointer-events-none">
-                              <span className="text-xs font-bold block uppercase tracking-wide">
+                            <div className="w-full aspect-video overflow-hidden bg-black">
+                              <AuthedImage
+                                path={photo.url}
+                                alt={label}
+                                purged={!!photo.purgedAt}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              />
+                            </div>
+                            <div className="flex-1 w-full min-w-0 p-2 text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                              <span className="text-xs font-bold block">
                                 {label}
                               </span>
-                              <span className="text-[11px] text-slate-300 font-mono block">
+                              <span className="text-[11px] text-[var(--text-secondary)] font-mono block mt-1">
                                 {isGallery ? 'Unggah galeri · ' : ''}{formatAdminReportDateTimeWib(photo.capturedAt)}
                               </span>
                             </div>
                           </button>
                         ))}
                       </div>
-                    )}
+                        )}
+                      </section>
+                    ))}
                   </div>
 
                   <div>

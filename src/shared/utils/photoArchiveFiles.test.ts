@@ -129,3 +129,23 @@ test('scope switch cancels archive assembly before reading any more evidence', a
   }, () => current), /Sesi atau perusahaan aktif berubah/);
   assert.deepEqual(requested, ['first']);
 });
+
+test('RUN-AF internal archive preserves all eight original photo entries and manifest', async () => {
+  const photos = [
+    photo('check-in','CHECK_IN'),
+    ...(['BEFORE',null,null,null,null,'AFTER'] as const).map((photoTag,i)=>photo('work-'+i,'PROGRESS',{photoTag})),
+    photo('check-out','CHECK_OUT'),
+  ];
+  const entries=buildArchivePhotoEntries([report('af-eight',photos)]);
+  assert.equal(entries.length,8);
+  assert.equal(entries.filter(e=>e.photo.photoType==='PROGRESS').length,6);
+  const bytesById=new Map(photos.map((p,i)=>[p.id,Uint8Array.from([...PNG,i])]));
+  const archive=await prepareRawPhotoArchive(entries,async p=>new Blob([bytesById.get(p.id)!]));
+  assert.equal(archive.totalPhotos,8);
+  const records=await readLocalZipRecords(archive.blob);
+  assert.equal(records.size,9);
+  for(const e of entries) assert.deepEqual(records.get(e.baseFilename+'.png'),Buffer.from(bytesById.get(e.photo.id)!));
+  assert.ok([...records.keys()].some(name=>name.includes('CHECK-IN')));
+  assert.ok([...records.keys()].some(name=>name.includes('CHECK-OUT')));
+  assert.ok(records.has('_DAFTAR_FOTO_LAPORAN.txt'));
+});

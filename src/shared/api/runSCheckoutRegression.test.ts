@@ -19,7 +19,8 @@ const evidence: EvidencePayload = {
 };
 const working = {
   id: 'run-s-regression', status: 'WORKING', checkInAt: '2026-12-15T00:00:00.000Z',
-  checkOutAt: null, photos: [{ id: 'p1', photoType: 'CHECK_IN' }],
+  checkOutAt: null, photos: [{ id: 'p1', photoType: 'CHECK_IN' },
+    ...(['BEFORE', null, null, null, null, 'AFTER'] as const).map((photoTag,i)=>({ id:'work-'+i,photoType:'PROGRESS',photoTag }))],
   customerFeedback: null,
 } as unknown as WorkReport;
 const completed = {
