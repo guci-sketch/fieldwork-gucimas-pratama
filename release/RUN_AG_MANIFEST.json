@@ -1,0 +1,24 @@
+{
+  "release": "RUN-AG-20261228",
+  "baseline_release": "RUN-AF-20261223",
+  "baseline_sha256": "37f9e3ca0b33af83ab81eee85a061b5136067681597398d1b78407ab742a830a",
+  "status": "LOCAL_TESTS_PASS_STAGING_VISUAL_PENDING",
+  "new_sql": false,
+  "migration_required": false,
+  "baseline_sql_unchanged": 49,
+  "whitebox": {
+    "total": 617,
+    "pass": 610,
+    "fail": 0,
+    "skip": 7,
+    "timezones": [
+      "Asia/Jakarta",
+      "UTC"
+    ]
+  },
+  "lint_exit": 0,
+  "build_exit": 0,
+  "computed_layout_probe": "BLOCKED_LOCAL_CHROMIUM_BINARY_ABSENT",
+  "staging_deployed": false,
+  "source_logic_changes": "Admin content shell and Header layout; release markers only"
+}

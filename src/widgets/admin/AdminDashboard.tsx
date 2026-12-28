@@ -1244,9 +1244,7 @@ export const AdminDashboard: React.FC = () => {
         </div>
       }
     >
-      <div className={`space-y-6 w-full min-w-0 mx-auto ${activeTab === 'reports' || activeTab === 'anomalies'
-        ? 'max-w-none p-3 sm:p-4 lg:px-5 lg:py-4'
-        : 'p-4 sm:p-6 lg:p-8 max-w-7xl'}`}>
+      <div data-testid="admin-content-shell" className="space-y-6 w-full min-w-0 max-w-none p-3 sm:p-4 lg:px-5 lg:py-4">
         {isSuper && !activeCompanyId && (
           <div
             role="status"
@@ -3307,7 +3305,7 @@ export const AdminDashboard: React.FC = () => {
               )}
 
               {activeTab === 'profile' && user && (
-                <div className="clean-card bg-[var(--bg-card)] max-w-2xl mx-auto p-6 space-y-6">
+                <div className="clean-card bg-[var(--bg-card)] w-full max-w-2xl p-6 space-y-6">
                   <h2 className="text-lg font-bold border-b border-[var(--border-subtle)] pb-3 text-[var(--text-primary)]">
                     Profil &amp; Preferensi Anda
                   </h2>

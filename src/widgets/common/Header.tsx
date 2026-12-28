@@ -130,8 +130,8 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="min-h-[60px] bg-[var(--bg-card)] border-b border-[var(--border-subtle)] text-[var(--text-primary)] sticky top-0 z-40 px-4 sm:px-7 flex items-center">
-        <div className="w-full max-w-[1510px] mx-auto flex items-center justify-between gap-4">
+      <header className="min-h-[60px] bg-[var(--bg-card)] border-b border-[var(--border-subtle)] text-[var(--text-primary)] sticky top-0 z-40 px-3 sm:px-4 lg:px-5 flex items-center">
+        <div className="w-full min-w-0 flex items-center justify-between gap-4">
           {/* Left: Hamburger + Clean Page Title */}
           <div className="flex items-center gap-3 min-w-0">
             {!hideMobileMenu && (

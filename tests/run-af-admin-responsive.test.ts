@@ -21,8 +21,8 @@ test('AF01 metadata and header allow unbroken names to wrap without truncation',
   assert.doesNotMatch(modalHeader, /truncate/);
 });
 
-test('AF03 report-only wrapper and content-width responsive table/cards, no horizontal scrolling table', () => {
-  assert.match(source, /activeTab === 'reports' \|\| activeTab === 'anomalies'\s*\? 'max-w-none p-3 sm:p-4 lg:px-5 lg:py-4'\s*: 'p-4 sm:p-6 lg:p-8 max-w-7xl'/);
+test('AF03/AG01 shared admin wrapper and content-width responsive table/cards, no horizontal scrolling table', () => {
+  assert.match(source, /data-testid="admin-content-shell" className="space-y-6 w-full min-w-0 max-w-none p-3 sm:p-4 lg:px-5 lg:py-4"/);
   assert.match(source, /@container\/reports min-w-0/);
   assert.match(table, /hidden @min-\[1100px\]\/reports:block/);
   assert.match(table, /w-full table-fixed[^"]*\[overflow-wrap:anywhere\]/);
