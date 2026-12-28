@@ -252,7 +252,7 @@ let actorEpoch = 0;
 useAuthStore.subscribe((next, prev) => {
   if (actorScope(next) !== actorScope(prev)) actorEpoch++;
 });
-async function getActor() {
+export async function getActor() {
   const st = useAuthStore.getState();
   const user = st.user;
   const epoch = actorEpoch;
@@ -426,6 +426,7 @@ async function attendance(reportId: string, action: AttendanceAction, evidence: 
     fetchReport: id => loadReport(id, actor),
     compress: compressBlobToDataUrl,
     ensureActor: actor.ensureActor,
+    challenge: args => actor.client.rpc('fieldwork_ah_issue_challenge', args),
     rpc: args => actor.client.rpc('fieldwork_commit_attendance', args),
   });
 }

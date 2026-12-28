@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requireProjectPin, resolveProgressAnchor, requireCompletionSignatures, requireOnlineServerEvidence } from '../backend-src/modules/workReports/workReportRoutes';
+import { requireProjectPin, resolveProgressAnchor, requireCompletionSignatures, requireOnlineServerEvidence, hasPersistedAttendance } from '../backend-src/modules/workReports/workReportRoutes';
 
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';
 
@@ -67,4 +67,17 @@ test('alternate multipart progress route preserves PROCESS/null, caps slots, and
   assert.deepEqual(declaredProgressPhotoSource('CAMERA'), {});
   assert.throws(() => validateAttendancePhotoSource('GALLERY'), /kamera/);
   assert.doesNotThrow(() => validateAttendancePhotoSource(undefined));
+});
+
+test('alternate HTTP skips challenge only for the matching already committed action from authorized report', () => {
+  const ready = { check_in_at: null, check_out_at: null };
+  const working = { check_in_at: new Date('2026-12-28T00:00:00.000Z'), check_out_at: null };
+  const completed = { ...working, check_out_at: new Date('2026-12-28T01:00:00.000Z') };
+  for (const action of ['CHECK_IN','CHECK_OUT'] as const) {
+    assert.equal(hasPersistedAttendance(ready,action),false);
+    assert.equal(hasPersistedAttendance({},action),false);
+    assert.equal(hasPersistedAttendance(completed,action),true);
+  }
+  assert.equal(hasPersistedAttendance(working,'CHECK_IN'),true);
+  assert.equal(hasPersistedAttendance(working,'CHECK_OUT'),false);
 });

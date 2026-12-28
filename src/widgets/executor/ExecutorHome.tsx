@@ -36,6 +36,7 @@ import {
   AttendanceStateUnknownError,
   reportFieldIssueToDb,
 } from '@/shared/api/workReports';
+import { AttendanceChallengeUnavailableError } from '@/shared/api/attendanceChallenge';
 import { createProject, CreateProjectInput } from '@/shared/api/projects';
 import { taskSyncError } from '@/shared/api/taskSync';
 import {
@@ -877,6 +878,12 @@ const ExecutorHomeSession: React.FC = () => {
         }
       }
     } catch (err) {
+      // Challenge preparation failed before any attendance mutation. Keep the
+      // signed worksheet and existing handoff; CameraCaptureModal can recapture.
+      if (err instanceof AttendanceChallengeUnavailableError) {
+        if (identityRef.current !== identity) return;
+        throw err;
+      }
       if (err instanceof AttendanceStateUnknownError || isNetworkOfflineError(err)) {
         if (identityRef.current !== identity) return;
         reportFailure('ATTENDANCE_RECONCILE',err,'Presensi belum dapat dipastikan.');

@@ -5,6 +5,7 @@ import type { WorkReport } from '@/entities/types';
 import type { EvidencePayload } from './workReports';
 import { hasRequiredWorkPhotos, REQUIRED_WORK_PHOTOS_MESSAGE } from '@/shared/utils/galleryPhoto';
 import { requireUsableLocation } from '@/shared/utils/locationEvidence';
+import { prepareAttendancePayload, type AttendanceChallengeRpc } from './attendanceChallenge';
 
 export type AttendanceAction = 'CHECK_IN' | 'CHECK_OUT';
 export const MAX_EVIDENCE_DATA_URL = 8_000_000;
@@ -40,6 +41,7 @@ type AttendanceDeps = {
   fetchReport: (id: string) => Promise<WorkReport>;
   compress: (blob: Blob) => Promise<string>;
   ensureActor: () => void;
+  challenge?: AttendanceChallengeRpc;
   rpc: (args: {
     p_report_id: string;
     p_action: AttendanceAction;
@@ -108,11 +110,14 @@ export async function commitAttendance(
     } : {}),
   };
 
+  const rpcPayload = await prepareAttendancePayload(id, action, payload, deps.challenge, deps.ensureActor);
+  deps.ensureActor();
+  requireOnlineEvidence(evidence);
   debugStep('ATTENDANCE_' + action, 'start');
   let receipt: Receipt | undefined;
   let failed = false;
   try {
-    receipt = await deps.rpc({ p_report_id: id, p_action: action, p_evidence: payload });
+    receipt = await deps.rpc({ p_report_id: id, p_action: action, p_evidence: rpcPayload });
   } catch (error) {
     reportFailure('ATTENDANCE_' + action + '_RPC', error, 'Presensi belum terkonfirmasi.');
     failed = true; // Response lost: reconcile safely instead of blindly repeating mutation.

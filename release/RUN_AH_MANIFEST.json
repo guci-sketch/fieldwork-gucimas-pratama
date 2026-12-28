@@ -1,0 +1,75 @@
+{
+  "release": "RUN-AH-20261228",
+  "status": "LOCAL_CANDIDATE_DB_RUNTIME_AND_BROWSER_BLOCKED",
+  "baseline_archive": "FIELDWORK_KANDIDAT_RUN_AG_UI_PADDING_20261228.zip",
+  "baseline_sha256": "c38b5f5af3eab2ca2396ff7bfd1e0a88b86c3e4ae2720c390a38c4aca4094f71",
+  "baseline_files": 535,
+  "baseline_sql_unchanged": 49,
+  "changed_files": {
+    "backend-src/app.ts": "cc2d278c577b752237bba3e0d53ddf6e9219672aa53da1609ae2572feb0cedb9",
+    "backend-src/modules/workReports/workReportRoutes.ts": "10f7d5ad004cccd57d1d6bc42faeb78c51d6aac28dd28a112377398daba73111",
+    "index.html": "34750fb0e6c9aeb98faa154bf1098e333c2f725bbd4f1c6e4ce11ff14db82de5",
+    "public/fieldwork-release.json": "0438692de5941d49623787c804292db3387d58ebb452e215ff890e5d5456afb8",
+    "src/shared/api/attendanceCommit.test.ts": "49b54c8e3349cdcb763c76b893b08a0c51e8d4c309b4f120485798fea81a345f",
+    "src/shared/api/attendanceCommit.ts": "b0a356e24c9b262cffd078f85e7d4ec9071ff0a49520e8ef8b070fcab48dbc41",
+    "src/shared/api/workReports.ts": "f5bafaeab06ca84f289d20d0d0bb068ce9587d40061ae36e4cc106815aac6444",
+    "src/widgets/admin/AdminDashboard.tsx": "fdcb5be6765e5caa6b24b75c8b517898bb6fc61f160ca52643b564ca7d2f63ca",
+    "src/widgets/executor/ExecutorHome.tsx": "39f8f27fc3387ae9f669ad40fc2c056a037a9ca149e57c718b880a9970986846",
+    "tests/release-marker.test.ts": "38b16b9c0f134a35f5c1bb27baff498ffc7b2274f2a99e3a4966ad0c72d1178a",
+    "tests/run-ab-http-boundary.test.ts": "c697c1175db6470a18214b360c909f2269c6b6acb7019368b3020c0a89b7e684",
+    "tests/work-report-guards.test.ts": "e8bdf4e0613367c0b6b78f86cae93547c23f5228248a4810de9f76b393db224a"
+  },
+  "added_files": {
+    "FIELDWORK_RUN_AH_IMPLEMENTATION_QA_20261228.md": "a69760a67662d04458f986754bd58d90bbe9bc59933a3061e986f0bad4c4be2a",
+    "RUN_AH_DEPLOYMENT_README.md": "1fc6a15c08fe19ac32a223f1223fa0bf1dc3b40c616e11c192ae59ca438a829b",
+    "qa/run-ah-admin-browser.py": "59afaccaed18c6e96654cede34aae15d1df7e24b7c85fe6dea5ee6bef58ac835",
+    "release/RUN-AH/01_RUN_AH_PREVIEW_READONLY.sql": "feba082606dd506e5db18d6058b47c539a515a0ad8aed12f3c0387ca782f67ee",
+    "release/RUN-AH/02_RUN_AH_APPLY_CLONE_ONLY.sql": "2ae9e9e1bd556637cc0fe552b717bcc3e9007c6e6f40df4ba17e7ebb9cf1abb4",
+    "release/RUN-AH/03_RUN_AH_VERIFY_READONLY.sql": "c1541476136d225fe778a37e8c4006bd41e8b18c0478c109d5d8f09a353d84cc",
+    "release/RUN-AH/04_RUN_AH_REVERT_CLONE_ONLY.sql": "d7b6e809fa1fa20808f66008fa35e47f00b8c665e339050b95e03c5131388612",
+    "release/RUN-AH/05_RUN_AH_SET_OBSERVE_MODE_CLONE_ONLY.sql": "940669059c7e514e7a70163b851e416586771604d25da9053d50e21d2104edbe",
+    "release/RUN-AH/06_RUN_AH_OWNER_STATUS_READONLY.sql": "c074a6d8e8f777a89cd6629ec46f12ced6a1f7ebd942d9cc86dd8a07a939656f",
+    "release/RUN-AH/FIELDWORK_RUN_AH_AGENT_HANDOFF_20261228.md": "98085bc58180d94d0c90348800e8a2921a4aee74717e9d0e88313eda2cd958a0",
+    "release/RUN-AH/FIELDWORK_RUN_AH_PRD_BLUEPRINT_20261228.md": "2b3c8d09e15fa27895e4dc39e4fd98a01e611e601e95b6691102769cd2002a47",
+    "release/RUN-AH/FIELDWORK_RUN_AH_WBS_CHECKLIST_20261228.md": "88244515b289f133a16d156a8b34f59c340e418093ad009ebccfb3c766227532",
+    "release/RUN-AH/QA_CLONE_RUNTIME_SCENARIOS.md": "f02f348b5cf8bf1c44bdc5d3768f4f6c12333ead193b96df68eb13cd2bbd9819",
+    "release/RUN-AH/QA_KEI_STATIC_REVIEW.md": "8d2a65d1cd04388ae1398353b09487c1f17d9b46c563fffb1a3061c8fb554492",
+    "release/RUN-AH/README_RUN_AH_SQL.md": "85817278ab8b40f7b136ffa7d1a9ba40e96a75207b5c8f5e19b2b1cb3a695421",
+    "src/shared/api/attendanceChallenge.test.ts": "d30733c2d81d8fb13bb3c0bbeb1aae21f0ec04c1afe8b5b5906fbfdb966425d4",
+    "src/shared/api/attendanceChallenge.ts": "d47af39c9f3bed17740201061f4e1857467a826a827c67a6872493840ed55c9d",
+    "src/shared/api/locationAssessment.ts": "f50bdb404085e5e47613544d0252fcd3014234a05a8d23e1b2f5b83b0593dc84",
+    "src/shared/utils/locationIntegrityTravel.test.ts": "889371a4d731e4385d01d37afb4d666e15f06aec84ed00376e5fc9a692f43199",
+    "src/shared/utils/locationIntegrityTravel.ts": "e4439cfc0f1e2b1063318ef86d6112469139ddf0b4fde691b2eb8ed6d4693bde",
+    "src/widgets/admin/AdminLocationAssessment.test.tsx": "16e02e072963a7b92ef4c8ca43819c711bb274e7751150c6a59c52c2abe47834",
+    "src/widgets/admin/AdminLocationAssessment.tsx": "e42061ebc39003e674208bb137591dfc8361982c40175a6842c4bedce5082c5d",
+    "tests/run-ah-security-contract.test.ts": "7d632bcc4a9c0fd16f468d0ffe9eb2e88094ea211f2ee29bc829850869a5a4ed"
+  },
+  "manifest_excludes_self": true,
+  "local_tests": {
+    "jakarta": {
+      "total": 650,
+      "pass": 643,
+      "fail": 0,
+      "skip": 7
+    },
+    "utc": {
+      "total": 650,
+      "pass": 643,
+      "fail": 0,
+      "skip": 7
+    },
+    "lint_exit": 0,
+    "build_exit": 0,
+    "clean_install": false
+  },
+  "runtime": {
+    "database": "NOT RUN",
+    "browser": "BLOCKED",
+    "native": "DEFERRED",
+    "staging_deployed": false,
+    "shared_db_changed": false,
+    "go_live": false
+  },
+  "default_policy": "OFF",
+  "observe_enforcement": false
+}

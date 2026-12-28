@@ -58,6 +58,7 @@ import { ApiError } from '@/shared/api/client';
 import { allPeriodReportFilters, FINISHED_STATUS_FILTER, isReviewableStatus, reportDatePreset } from '@/shared/api/adminReportFilters';
 import { createReportSelection, isCurrentReportSelection, type ReportSelectionTicket } from './reportSelectionGuard';
 import { RiskBadge } from '../common/RiskBadge';
+import { AdminLocationAssessment } from './AdminLocationAssessment';
 import { hasProvisionalReportAnchor, isReportAnchorUnverified, isUsableLocation } from '@/shared/utils/locationEvidence';
 import { MAX_REVIEW_NOTES, normalizedReviewNotes } from '@/shared/api/adminReviewReceipt';
 import { RiskConfigPanel } from './RiskConfigPanel';
@@ -3909,6 +3910,10 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     )}
                   </div>
+
+                  {isAdmin && (isSuper ? activeCompanyId : user?.companyId) && (
+                    <AdminLocationAssessment reportId={selectedReport.id} companyId={(isSuper ? activeCompanyId : user?.companyId)!} scope={dashboardScope} revision={selectedReport.updatedAt} />
+                  )}
 
                   {selectedReport.status === 'REVIEWED' && (
                     <div className="bg-[var(--status-reviewed-bg)] border border-[var(--status-reviewed-border)] p-4 rounded-xl text-xs space-y-1">

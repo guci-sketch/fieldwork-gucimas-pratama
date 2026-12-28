@@ -1,6 +1,7 @@
 import { creatorAnchorVerification } from '../../../src/shared/utils/reportEvidenceMapping.js';
 import { MAX_PROGRESS_PHOTOS_PER_REPORT, MAX_PROCESS_PHOTOS_PER_REPORT, REQUIRED_WORK_PHOTOS_MESSAGE } from '../../../src/shared/utils/galleryPhoto.js';
 import { normalizePicPhone, PIC_PHONE_ERROR } from '../../../src/shared/utils/picContact.js';
+import { prepareAttendancePayload } from '../../../src/shared/api/attendanceChallenge.js';
 import type { Request } from 'express';
 import { getCallerClient, readPicFeedbackForCaller } from '../../lib/callerSupabase.js';
 import { Router } from 'express';
@@ -134,6 +135,16 @@ export function declaredProgressPhotoSource(source: 'CAMERA' | 'GALLERY' | undef
   return source === 'GALLERY' ? { source: 'GALLERY', locationBasis: 'UPLOAD_DEVICE', timestampBasis: 'UPLOAD_TIME' } : {};
 }
 
+/** Only an authorized report snapshot from the database can select the legacy
+ * exact-retry path. The SQL wrapper still validates action, actor, evidence
+ * fingerprint and committed timestamp under lock; this is not authorization. */
+export function hasPersistedAttendance(
+  report: { check_in_at?: unknown; check_out_at?: unknown },
+  action: 'CHECK_IN' | 'CHECK_OUT',
+): boolean {
+  return action === 'CHECK_IN' ? report.check_in_at != null : report.check_out_at != null;
+}
+
 async function commitAttendanceForCaller(req: Request, action: 'CHECK_IN' | 'CHECK_OUT') {
   const evidence = readEvidence(req);
   validateAttendancePhotoSource(evidence.photoSource);
@@ -158,7 +169,22 @@ async function commitAttendanceForCaller(req: Request, action: 'CHECK_IN' | 'CHE
     photoDataUrl: evidence.photoDataUrl, photoTag: expectedTag, notes: evidence.notes,
   } : { ...attendanceEvidence, photoTag: expectedTag, customerSignature: evidence.customerSignature ?? report.customer_signature,
     technicianSignature: evidence.technicianSignature ?? report.technician_signature };
-  const { data, error } = await client.rpc('fieldwork_commit_attendance', { p_report_id: id, p_action: action, p_evidence });
+  // Authenticate the same caller on both RPCs; no service role or direct write fallback.
+  // An old SQL deployment may lack the challenge RPC. An enabled server will
+  // reject a direct unbound payload, even if an older client uses this path.
+  // A previously committed action needs the unchanged legacy retry payload;
+  // issue_challenge correctly refuses already committed actions. Never fallback
+  // to raw evidence after a failed challenge for a new action.
+  let rpcEvidence: Record<string, unknown> = p_evidence;
+  if (!hasPersistedAttendance(report, action)) {
+    try {
+      rpcEvidence = await prepareAttendancePayload(id, action, p_evidence,
+        args => client.rpc('fieldwork_ah_issue_challenge', args));
+    } catch {
+      throw new HttpError(503, 'Pemeriksaan keamanan presensi belum tersedia. Ambil bukti baru atau hubungi Admin.');
+    }
+  }
+  const { data, error } = await client.rpc('fieldwork_commit_attendance', { p_report_id: id, p_action: action, p_evidence: rpcEvidence });
   // RPC is atomic and exact-retry safe. No fallback or automatic retry.
   if (error?.code === '55000' && error.message === 'FIELDWORK_PROGRESS_PHOTOS_REQUIRED') {
     throw new HttpError(409, REQUIRED_WORK_PHOTOS_MESSAGE);

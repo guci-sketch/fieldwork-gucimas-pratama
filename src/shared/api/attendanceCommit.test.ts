@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { commitAttendance, isEvidenceImage } from './attendanceCommit';
+import { AttendanceChallengeUnavailableError, hashAttendancePayload, type AttendanceChallengeRpc } from './attendanceChallenge';
 import type { EvidencePayload } from './workReports';
 import type { WorkReport } from '@/entities/types';
 
@@ -142,4 +143,79 @@ test('RUN-AF checkout requires exactly six persisted work photos; attendance doe
   const h=harness(old,old);
   await assert.rejects(commitAttendance('task','CHECK_OUT',proof,h.deps),/sudah tercatat/);
   assert.equal(h.writes.length,0);
+});
+
+const ahChallengeId = '1d1a380a-0858-4b93-841d-5c69aa5f55b1';
+const checkoutProof = {...evidence,customerSignature:photo,technicianSignature:photo,customerName:'QA fixture – synthetic',
+  customerPhone:'081234567890',customerFeedback:'[STRICT_BLIND_PIC_REVIEW] [Rating: 5/5]'};
+
+test('RUN-AH checkout validates six work photos first and submits one challenge-bound exact evidence envelope', async () => {
+  const h = harness(workingWithSix,completed);
+  let digest = '';
+  const challenge: AttendanceChallengeRpc = async args => {
+    assert.equal(h.writes.length,0);
+    assert.equal(args.p_report_id,'task');
+    assert.equal(args.p_action,'CHECK_OUT');
+    digest = args.p_payload_sha256;
+    return {data:{mode:'OBSERVE',challengeId:ahChallengeId},error:null};
+  };
+  await commitAttendance('task','CHECK_OUT',checkoutProof,{...h.deps,challenge});
+  assert.equal(h.writes.length,1);
+  const envelope = h.writes[0].p_evidence;
+  assert.deepEqual(Object.keys(envelope),['ahChallengeId','ahPayload']);
+  assert.equal(envelope.ahChallengeId,ahChallengeId);
+  assert.equal(await hashAttendancePayload(envelope.ahPayload),digest);
+  const proof = JSON.parse(envelope.ahPayload);
+  assert.equal(proof.photoDataUrl,photo);
+  assert.equal(proof.customerPhone,'+6281234567890');
+  assert.equal(proof.customerSignature,photo);
+  assert.equal(proof.technicianSignature,photo);
+  assert.equal(proof.customerFeedback,checkoutProof.customerFeedback);
+  assert.equal(proof.photoTag,'AFTER');
+  assert.equal('capturedAt' in proof,false);
+  assert.equal('offlineReplay' in proof,false);
+  const missing = harness(working,completed);
+  let calls = 0;
+  await assert.rejects(commitAttendance('task','CHECK_OUT',checkoutProof,{...missing.deps,challenge:async args => {
+    calls++;
+    return challenge(args);
+  }}),/Lengkapi 6 foto pekerjaan/);
+  assert.equal(calls,0);
+  assert.equal(missing.writes.length,0);
+});
+
+test('challenge outage denies write, preserves evidence, and does not mark attendance state uncertain',async()=>{
+  const h=harness(workingWithSix,completed);
+  const original={...checkoutProof};
+  await assert.rejects(commitAttendance('task','CHECK_OUT',original,{...h.deps,challenge:async()=>({
+    data:null,error:{code:'42501',message:'do not display private values'},
+  })}),AttendanceChallengeUnavailableError);
+  assert.equal(h.writes.length,0);
+  assert.deepEqual(original,checkoutProof);
+});
+
+test('actor change while challenge resolves prevents commit; a lost commit response never retries',async()=>{
+  const h=harness(ready,working);
+  let changed=false;
+  await assert.rejects(commitAttendance('task','CHECK_IN',evidence,{...h.deps,
+    ensureActor:()=>{if(changed)throw new Error('actor changed')},
+    challenge:async()=>{changed=true;return {data:{mode:'REVIEW',challengeId:ahChallengeId},error:null}},
+  }),/actor changed/);
+  assert.equal(h.writes.length,0);
+  const lost=harness(ready,working,{data:null,error:{message:'Connection lost'}});
+  let issued=0;
+  await assert.rejects(commitAttendance('task','CHECK_IN',evidence,{...lost.deps,
+    challenge:async()=>{issued++;return {data:{mode:'REVIEW',challengeId:ahChallengeId},error:null}},
+  }),/sudah tercatat.*jangan kirim ulang/);
+  assert.equal(issued,1);
+  assert.equal(lost.writes.length,1);
+});
+
+test('installed OFF challenge RPC preserves original evidence contract and one attendance write',async()=>{
+  const h=harness(ready,working);
+  await commitAttendance('task','CHECK_IN',evidence,{...h.deps,challenge:async()=>({data:{mode:'OFF'},error:null})});
+  assert.equal(h.writes.length,1);
+  assert.equal(h.writes[0].p_evidence.photoDataUrl,photo);
+  assert.equal('ahChallengeId' in h.writes[0].p_evidence,false);
+  assert.equal('ahPayload' in h.writes[0].p_evidence,false);
 });
