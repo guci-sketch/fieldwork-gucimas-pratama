@@ -1,0 +1,12 @@
+# RUN-AI — Admin UI and customer directory
+Default build: UI refinements only, existing DB contract, directory feature OFF.
+New directory: `VITE_FIELDWORK_CUSTOMER_DIRECTORY_V1=true` only after an independently verified isolated QA clone (not ERP shared), schema restore, review of migration and successful metadata/role-runtime checks. Vite environment flag is not a security boundary: RPCs independently enforce active ADMIN in the same company. Do not enable in shared staging.
+
+1. Use schema inventory and clone runbook from RUN-AH; backup and restore proof still required.
+2. Read 01_CUSTOMER_DIRECTORY_CLONE_ONLY.sql and verify clone project identity. Owner must explicitly replace the NO acknowledgement only on disposable clone.
+3. Run 01 once, then 02 read-only verify. Expect two RLS tables, no private schema/table browser grants, two SECURITY DEFINER RPCs with empty search path, anon denied, authenticated execute allowed, service role denied (metadata only).
+4. Build/redeploy isolated QA with feature flag true. Test real Admin A/B, technician, anon, inactive; duplicate names, adopt, rename, archive, restore, stale revision, invalid data, concurrent mutation, scope change, API denial, read error and lost response.
+5. Test full report lifecycle and historical data intact, compare ERP counts and test old contract. Retain existing RUN-AH release gates. No production readiness inferred from build.
+6. Rollback UI: set flag false and redeploy. Preserve private directory rows; do not drop tables or rewrite ERP. Archive visibility/new manual directory unavailable when flag OFF; this is not a data migration back to ERP. Freeze directory changes and review recovery before enabling. No destructive down migration supplied.
+
+Manual profiles are not quotations and cannot fabricate revenue or visits. Existing name-based legacy grouping still has limitations (same-name sites, future quotations matching old aliases, upstream records absent from existing bounded reads); verify real dataset before activation. Archive excludes from the new directory's active list and scheduling action, not from report history or external ERP/project workflows. Legacy Excel import is kept in OFF mode but deliberately unavailable in new master mode, because it generates deal quotations; a safe master-only bulk import needs separate scope and approval. GARANSI and map location modules otherwise remain existing read models; no global archive or manual-pin projection is added there. 

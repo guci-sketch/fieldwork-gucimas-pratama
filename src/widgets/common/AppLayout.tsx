@@ -201,7 +201,7 @@ export function AppLayout({
     }, [sidebarItems]);
 
     return (
-        <div className="flex flex-col h-screen h-dvh min-h-[100dvh] bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans overflow-hidden">
+        <div className="fw-admin-workspace flex flex-col h-screen h-dvh min-h-[100dvh] bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans overflow-hidden">
             <div
                 className={cn(
                     'transition-[padding] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] shrink-0',

@@ -1,0 +1,51 @@
+{
+  "release": "RUN-AI-20261229",
+  "status": "LOCAL_CANDIDATE_NOT_GO_LIVE",
+  "baseline": "FIELDWORK_KANDIDAT_RUN_AH_20261228.zip",
+  "baseline_sha256": "d069d9531edd15664d52f483180bc20c006fbd37c323bd48d59c5f6f709810c0",
+  "changed_files": {
+    ".env.example": "4ca77680ab314c38fc447a4a8a05f92db803e6eaba158fd35e0293da2515ec0b",
+    "backend-src/app.ts": "3aaf12938b01f602b5ddda7d9114a610281fbc7a3444f2099711f22dae86519e",
+    "index.html": "9cb49919b01f5ed6c91a54a348e626a979a75d4058f185be3d5d328beac875bf",
+    "public/fieldwork-release.json": "f165a951dfa7aa877ee19a394a48bcc82e23f8a0f53ce258c7abe591ceb13460",
+    "src/app/index.css": "f6eb13414ea78f235fec43b713466e94acd913acf0b3c36f8152b0c8accfc519",
+    "src/pages/customers/CustomersPage.tsx": "3d0163f79494ab2082e5b9d2a53ddff179262280cafac1550b9e85a4e53c1f63",
+    "src/widgets/admin/OperationsAnalyticsBento.tsx": "5b93fcf87968504ff3e82961e9d72dc6ccb2947b67af5f08a31c5af32ad66b30",
+    "src/widgets/common/AppLayout.tsx": "761f20b83bf9d4097078a0ae1d43f4a6488277690626370bd905aaa8c0626e45",
+    "tests/release-marker.test.ts": "5e330cf124c4df2239ddffe7757c2e1dd360cfaf635c8c372d5174c506808fca",
+    "tests/run-ab-http-boundary.test.ts": "f6d5639fa8b66e588b7cec18958839b6759f24d5f9a7e3bab0def836b77996bc"
+  },
+  "added_files": {
+    "FIELDWORK_RUN_AI_UI_CUSTOMER_QA_20261229.md": "3ca1a66d238920188af4ee5e5c5eb4e85af01147c98c5883b4c0ca622cc6e1da",
+    "release/RUN-AI/01_CUSTOMER_DIRECTORY_CLONE_ONLY.sql": "63b02b0c0b112a25e7a1fbc90375443f4289036081c0549616a6798c9e94825e",
+    "release/RUN-AI/02_CUSTOMER_DIRECTORY_VERIFY_READONLY.sql": "27273baabec098e3379bcd8d2bf87cebbdac958fc9c934dc503c0a5208915866",
+    "release/RUN-AI/README.md": "2dd07f8780732af168d6c7efd13b48d2cba7295725ec1ed064618d3a2eb958cf",
+    "src/pages/customers/CustomerDirectoryModal.tsx": "2c65288b20a3f02a926fa25cb5ca59b1ab6f9ccbfa197c66f8b4044f25c0490f",
+    "src/pages/customers/customerDirectoryApi.ts": "d94096dc7573fdf0c11a4ff28f8fdc4055e538320b9eb00311b16fd077588d14",
+    "src/pages/customers/customerDirectoryModel.test.ts": "7a234e352c786ddb7b69db20bba7d7c18408c47749cf42337777ec2e0059f6c4",
+    "src/pages/customers/customerDirectoryModel.ts": "8d5a80497a2f6384343b53e22f8c921102984f333138371aad2d8aa8e5d3ff2b",
+    "tests/run-ai-directory-contract.test.ts": "9ef5fb8ca0a2b0c5bdc49de9a3e7fbca0737535ba2bbfd44eda483d21fad519f"
+  },
+  "baseline_sql_unchanged": 55,
+  "manifest_excludes_self": true,
+  "qa": {
+    "utc": {
+      "total": 660,
+      "passed": 653,
+      "failed": 0,
+      "skipped": 7
+    },
+    "jakarta": {
+      "total": 660,
+      "passed": 653,
+      "failed": 0,
+      "skipped": 7
+    },
+    "lint_exit": 0,
+    "default_build_exit": 0,
+    "enabled_build_prior_exit": 0,
+    "enabled_build_final_exit": 0,
+    "db_runtime": "NOT_RUN",
+    "browser_candidate": "BLOCKED_NO_BINARY"
+  }
+}

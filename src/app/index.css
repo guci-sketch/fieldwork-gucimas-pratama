@@ -1078,3 +1078,33 @@ details > summary::-webkit-details-marker {
   color: #475569;
   color-scheme: light;
 }
+
+
+/* RUN-AI: Admin typography only. Keep Fieldwork's existing green identity and technician/PDF fonts. */
+.fw-admin-workspace {
+  font-family: "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --fw-admin-heading: "Outfit", "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+}
+.fw-admin-workspace h1,
+.fw-admin-workspace h2,
+.fw-admin-workspace h3,
+.fw-admin-workspace header > div > div > strong {
+  font-family: var(--fw-admin-heading);
+  letter-spacing: -0.015em;
+}
+.fw-admin-workspace table { font-variant-numeric: tabular-nums; }
+.fw-admin-workspace .fw-data-cell { overflow-wrap: anywhere; min-width: 0; }
+.fw-recent-container { container-type: inline-size; }
+.fw-recent-compact { display: none; }
+@container (max-width: 620px) {
+  .fw-recent-table { display: none; }
+  .fw-recent-compact { display: block; }
+}
+.fw-customer-list { container-type: inline-size; }
+.fw-customer-table-fallback { display: none; }
+@container (max-width: 760px) {
+  .fw-customer-list-table { display:none; }
+  .fw-customer-table-fallback { display:block; }
+}
+.fw-customer-directory-modal { font-family: "Inter", "Segoe UI", system-ui, sans-serif; }
+.fw-customer-directory-modal h2 { font-family: "Outfit", "Inter", system-ui, sans-serif; }
