@@ -127,6 +127,7 @@ import { fetchDashboardReportData, type DashboardReportData } from './dashboardR
 import { AdminTaskAssignment } from '@/widgets/admin/AdminTaskAssignment';
 import { AdminReportSignatures } from './AdminReportSignatures';
 import { AdminPicFeedback } from './AdminPicFeedback';
+import { TechnicianPerformancePanel } from './TechnicianPerformancePanel';
 import { isDirectorUser } from '@/shared/lib/roles';
 import { useAuthStore } from '@/app/store/authStore';
 import { supabase } from '@/shared/lib/supabase';
@@ -247,6 +248,16 @@ export const AdminDashboard: React.FC = () => {
   const initialOverviewRequestRef = useRef(0);
   const refreshOverviewRequestRef = useRef(0);
   const dashboardScope = `${user?.uid ?? ''}:${(isSuper ? activeCompanyId : user?.companyId) ?? ''}`;
+  // RUN-AM: the original accounts screen remains the default. Evaluation is
+  // read-only and restricted to the active Fieldwork ADMIN's own company.
+  const [performanceScope, setPerformanceScope] = useState<string | null>(null);
+  const [performanceRefresh, setPerformanceRefresh] = useState(0);
+  const canOpenPerformance = user?.role === 'ADMIN' && user.isActive && Boolean(user.companyId);
+  const showPerformance = canOpenPerformance && activeTab === 'approval' && performanceScope === dashboardScope;
+  useEffect(() => {
+    if (!canOpenPerformance || activeTab !== 'approval') setPerformanceScope(null);
+    else setPerformanceScope(previous => previous === dashboardScope ? previous : null);
+  }, [canOpenPerformance, activeTab, dashboardScope]);
   const dashboardDataScopeRef = useRef('');
   const dashboardScopeRef = useRef(dashboardScope);
   dashboardScopeRef.current = dashboardScope;
@@ -1225,12 +1236,16 @@ export const AdminDashboard: React.FC = () => {
       void loadTracking();
       return;
     }
+    if (showPerformance) {
+      setPerformanceRefresh(value => value + 1);
+      return;
+    }
     if (activeTab === 'approval' || activeTab === 'executors') {
       void loadAdminUsers();
       return;
     }
     void refreshSummaryAndReports();
-  }, [activeTab, loadProjects, loadReports, refreshSummaryAndReports, loadTracking, loadAdminUsers]);
+  }, [activeTab, showPerformance, loadProjects, loadReports, refreshSummaryAndReports, loadTracking, loadAdminUsers]);
 
   // Konfigurasi kompatibilitas indikator mobile bottom navigation (dipertahankan untuk invariant showFloatingBottom = true)
   const showFloatingBottom = true;
@@ -1241,6 +1256,7 @@ export const AdminDashboard: React.FC = () => {
       activeTab={sidebarActiveTabId}
       onTabChange={id => {
         setCameFromDashboard(false);
+        setPerformanceScope(null);
         setActiveTab(id as Tab);
       }}
       isSidebarOpen={mobileMenuOpen}
@@ -1258,6 +1274,7 @@ export const AdminDashboard: React.FC = () => {
           activeModuleId={sidebarActiveTabId}
           onSelectModule={id => {
             setCameFromDashboard(false);
+            setPerformanceScope(null);
             setActiveTab(id as Tab);
           }}
           onOpenAppGuide={() => {
@@ -2788,7 +2805,25 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               )}
 
-              {activeTab === 'approval' && (
+              {activeTab === 'approval' && canOpenPerformance && (
+                <nav aria-label="Bagian Tim dan Akun" className="flex flex-wrap gap-2">
+                  <button type="button" aria-pressed={!showPerformance}
+                    onClick={() => setPerformanceScope(null)}
+                    className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${!showPerformance ? 'bg-[var(--accent)] text-white border-[var(--accent)]' : 'bg-[var(--bg-card)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-tertiary)]'}`}>
+                    Kelola Akun
+                  </button>
+                  <button type="button" aria-pressed={showPerformance}
+                    onClick={() => setPerformanceScope(dashboardScope)}
+                    className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${showPerformance ? 'bg-[var(--accent)] text-white border-[var(--accent)]' : 'bg-[var(--bg-card)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-tertiary)]'}`}>
+                    Evaluasi Kinerja
+                  </button>
+                </nav>
+              )}
+              {showPerformance && user?.companyId && (
+                <TechnicianPerformancePanel key={dashboardScope} companyId={user.companyId}
+                  actorId={user.uid} refreshKey={performanceRefresh} />
+              )}
+              {activeTab === 'approval' && !showPerformance && (
                 <div className="clean-card p-5 sm:p-6 lg:p-7 space-y-6">
                   {/* Header Halaman (Clean tanpa ikon dekoratif) */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
@@ -4350,9 +4385,11 @@ export const AdminDashboard: React.FC = () => {
         availableModuleIds={sidebarItems.map(item => item.id)}
         onNavigateTab={tabId => {
           setCameFromDashboard(false);
+          setPerformanceScope(null);
           setActiveTab(tabId as Tab);
         }}
         onStartTour={() => {
+          setPerformanceScope(null);
           setMobileMenuOpen(false);
           setAppGuideMode('tour');
         }}

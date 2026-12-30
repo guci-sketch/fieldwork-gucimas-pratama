@@ -1,0 +1,81 @@
+{
+  "release": "RUN-AM-20261230",
+  "baseline": "RUN-AL-20261230",
+  "baseline_zip_sha256": "610b6303cd3a451e8c97101d87036c7a189e36cfa508ac754a89ef1e92566238",
+  "prior_sql_files_preserved": 70,
+  "new_sql_files": 0,
+  "changes": [
+    {
+      "path": "RUN_AM_DEPLOYMENT_README.md",
+      "status": "added",
+      "sha256": "ad5f177c5dcebd4abf1e7fd7947502c0985afa72f07710d99827377b90843272"
+    },
+    {
+      "path": "backend-src/app.ts",
+      "status": "modified",
+      "sha256": "ae29ab66e537e161f8a4472b6455965987c714d27053de2de891a9a7b80cd3d7"
+    },
+    {
+      "path": "index.html",
+      "status": "modified",
+      "sha256": "96eff9dad3cf29c9ef665250537b3a42700a37c2dd7c9a1e3adba72ac1d8eb1f"
+    },
+    {
+      "path": "public/fieldwork-release.json",
+      "status": "modified",
+      "sha256": "2e25cd2df73ca283a6f8140836511cb2326fa7d9f5b423f3f609ef50bcca1d69"
+    },
+    {
+      "path": "src/shared/api/technicianPerformance.test.ts",
+      "status": "added",
+      "sha256": "695f868fd7c889222859ab47df6210f0a59ca5eca7828223cf9bfd23a3428229"
+    },
+    {
+      "path": "src/shared/api/technicianPerformance.ts",
+      "status": "added",
+      "sha256": "34ebdfff3523fc1bd3eccf7be96833420760946f5c8206d77a8a33e22a50792f"
+    },
+    {
+      "path": "src/shared/lib/technicianPerformance.test.ts",
+      "status": "added",
+      "sha256": "4f14adca893e44dafa469ac0c64ee7614b7ade85147456fbfad69c5daa0e4964"
+    },
+    {
+      "path": "src/shared/lib/technicianPerformance.ts",
+      "status": "added",
+      "sha256": "9ded594c27c245b94967191ea32163feffb91984448c075ae3c1481a4fafff31"
+    },
+    {
+      "path": "src/widgets/admin/AdminDashboard.tsx",
+      "status": "modified",
+      "sha256": "39bbbcefc9b10036767f1aa6d1a9be56742e4136a29254768ad3a4507c312d41"
+    },
+    {
+      "path": "src/widgets/admin/TechnicianPerformancePanel.test.tsx",
+      "status": "added",
+      "sha256": "8af7ba593e8544ced2dcc5102fb174f067775227b7e8e4c5208571f46f596977"
+    },
+    {
+      "path": "src/widgets/admin/TechnicianPerformancePanel.tsx",
+      "status": "added",
+      "sha256": "345c80ef865303b8d47f74ac523576684c3f7a13045eeb96c1fc165f372eb6a8"
+    },
+    {
+      "path": "tests/release-marker.test.ts",
+      "status": "modified",
+      "sha256": "45d5db376403ee7681780a1aa0311c3ef2044fd066adb528348c20194cf5a257"
+    },
+    {
+      "path": "tests/run-ab-http-boundary.test.ts",
+      "status": "modified",
+      "sha256": "c1e63fdc308fb0a292bea369d57fbd1e6bbfc44d8f3ead7d363137071a58c44f"
+    },
+    {
+      "path": "tests/run-am-admin-boundary.test.ts",
+      "status": "added",
+      "sha256": "96b8a819a7ae81546e63244ac42e05762a14eef99fceec21e1742ef4f86b18d4"
+    }
+  ],
+  "manifest_self_excluded_from_changes": true,
+  "deployment_scope": "staging_candidate_admin_read_only"
+}
