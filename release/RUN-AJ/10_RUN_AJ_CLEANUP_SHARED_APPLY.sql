@@ -345,7 +345,7 @@ BEGIN
    SELECT * INTO r FROM fieldwork_aj_cleanup_private.registry t WHERE t.company_id=p_company
      AND t.entity_type=x->>'entityType' AND t.entity_id=(x->>'entityId')::uuid FOR UPDATE;
    IF NOT FOUND OR r.revision<>(x->>'revision')::integer OR
-     r.state IS DISTINCT FROM CASE WHEN q.action='archive' THEN 'ACTIVE' ELSE 'ARCHIVED' END THEN
+     r.state IS DISTINCT FROM (CASE WHEN q.action='archive' THEN 'ACTIVE' ELSE 'ARCHIVED' END) THEN
      RAISE EXCEPTION 'QA selection has changed' USING ERRCODE='40001';
    END IF;
    IF r.entity_type='USER' THEN

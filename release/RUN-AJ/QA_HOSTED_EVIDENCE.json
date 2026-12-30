@@ -1,0 +1,476 @@
+{
+  "runtime": {
+    "total": 30,
+    "details": [
+      {
+        "pass": true,
+        "test": "01_ledger_owner_write"
+      },
+      {
+        "pass": true,
+        "test": "02_ledger_service_write"
+      },
+      {
+        "pass": true,
+        "test": "03_anon_ledger_denied"
+      },
+      {
+        "pass": true,
+        "test": "04_anon_directory_denied"
+      },
+      {
+        "pass": true,
+        "test": "05_anon_cleanup_denied"
+      },
+      {
+        "pass": true,
+        "test": "06_auth_ledger_denied"
+      },
+      {
+        "pass": true,
+        "test": "07_admin_manual_customer_create_list"
+      },
+      {
+        "pass": true,
+        "test": "08_update_alias_preserved"
+      },
+      {
+        "pass": true,
+        "test": "09_stale_revision_rejected"
+      },
+      {
+        "pass": true,
+        "test": "10_duplicate_customer_rejected"
+      },
+      {
+        "pass": true,
+        "test": "11_zero_pin_rejected"
+      },
+      {
+        "pass": true,
+        "test": "12_cross_tenant_denied"
+      },
+      {
+        "pass": true,
+        "test": "13_bulk_archive_two"
+      },
+      {
+        "pass": true,
+        "test": "14_bulk_apply_idempotent"
+      },
+      {
+        "pass": true,
+        "test": "15_archived_customer_retained"
+      },
+      {
+        "pass": true,
+        "test": "16_bulk_restore_two"
+      },
+      {
+        "pass": true,
+        "test": "17_open_assignment_cleanup_blocked"
+      },
+      {
+        "pass": true,
+        "test": "18_user_restore_preserves_auth"
+      },
+      {
+        "pass": true,
+        "test": "19_inactive_admin_denied"
+      },
+      {
+        "pass": true,
+        "test": "20_technician_directory_denied"
+      },
+      {
+        "pass": true,
+        "test": "21_technician_cleanup_denied"
+      },
+      {
+        "pass": true,
+        "test": "22_gps_off_checkin"
+      },
+      {
+        "pass": true,
+        "test": "23_checkin_retry"
+      },
+      {
+        "pass": true,
+        "test": "24_five_work_photos_rejected"
+      },
+      {
+        "pass": true,
+        "test": "25_seventh_work_photo_rejected"
+      },
+      {
+        "pass": true,
+        "test": "26_six_work_photos_checkout"
+      },
+      {
+        "pass": true,
+        "test": "27_checkout_retry"
+      },
+      {
+        "pass": true,
+        "test": "28_exact_six_plus_two_photos"
+      },
+      {
+        "pass": true,
+        "test": "29_private_pic_feedback"
+      },
+      {
+        "pass": true,
+        "test": "30_gps_off_no_assessment"
+      }
+    ],
+    "evidence": "SQL_ROLE_SIMULATION_SYNTHETIC_ROLLBACK_NOT_REAL_DEVICE_OR_AUTH_SIGNIN",
+    "pass_count": 30
+  },
+  "metadata": [
+    {
+      "file": "05_SHARED_VERIFY_READONLY.sql",
+      "result": {
+        "run_aj_verify": {
+          "gps": {
+            "mode": "RUN_AJ_GPS_VERIFY_READONLY_METADATA_NOT_RUNTIME_PROOF",
+            "note": "Do not infer role execution, real GPS, session JWT claims, tenant isolation or native attestation from catalog matches.",
+            "functions": [
+              {
+                "ok": true,
+                "signature": "fieldwork_ah_private.commit_attendance_af(uuid,text,jsonb)",
+                "actual_hash": "3316d969e68d5198e3eacba1c0397222",
+                "anon_denied": true,
+                "expected_hash": "3316d969e68d5198e3eacba1c0397222",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_ah_issue_challenge(uuid,text,text)",
+                "actual_hash": "ec9f9fcdf62573731f8a98abee257874",
+                "anon_denied": true,
+                "expected_hash": "ec9f9fcdf62573731f8a98abee257874",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_ah_read_assessment(uuid)",
+                "actual_hash": "9b78f378b24f326170929c2452046f96",
+                "anon_denied": true,
+                "expected_hash": "9b78f378b24f326170929c2452046f96",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_commit_attendance(uuid,text,jsonb)",
+                "actual_hash": "315279c97398f930742f18772f9c2b01",
+                "anon_denied": true,
+                "expected_hash": "315279c97398f930742f18772f9c2b01",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_guard_report_assignment()",
+                "actual_hash": "af81b27757510245baa1fd9a6692e883",
+                "anon_denied": true,
+                "expected_hash": "af81b27757510245baa1fd9a6692e883",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_k_admin(uuid)",
+                "actual_hash": "36416d3d44a8644ba7a9cccf39001eeb",
+                "anon_denied": true,
+                "expected_hash": "36416d3d44a8644ba7a9cccf39001eeb",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_k_distance(double precision,double precision,double precision,double precision)",
+                "actual_hash": "ea12763ec8715d1a19e037c541707e31",
+                "anon_denied": true,
+                "expected_hash": "ea12763ec8715d1a19e037c541707e31",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_k_guard_child()",
+                "actual_hash": "f0df2b34cc7c9b60678c11338025d502",
+                "anon_denied": true,
+                "expected_hash": "f0df2b34cc7c9b60678c11338025d502",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_k_guard_report()",
+                "actual_hash": "666ff6833038baaf5a40482c3c115566",
+                "anon_denied": true,
+                "expected_hash": "666ff6833038baaf5a40482c3c115566",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_k_lock_child(uuid)",
+                "actual_hash": "d1b72c15d43b366915f413b69495a69c",
+                "anon_denied": true,
+                "expected_hash": "d1b72c15d43b366915f413b69495a69c",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_k_report_scope(uuid,text)",
+                "actual_hash": "119212180b0c5393052688f1edc96a1e",
+                "anon_denied": true,
+                "expected_hash": "119212180b0c5393052688f1edc96a1e",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_k_technician(uuid,uuid,jsonb)",
+                "actual_hash": "38ceb42140340cf0dc65b04c448457e3",
+                "anon_denied": true,
+                "expected_hash": "38ceb42140340cf0dc65b04c448457e3",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_k_valid_point(double precision,double precision)",
+                "actual_hash": "6d193843bfbb37713df98fa6385c8e40",
+                "anon_denied": true,
+                "expected_hash": "6d193843bfbb37713df98fa6385c8e40",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              },
+              {
+                "ok": true,
+                "signature": "public.fieldwork_read_pic_feedback(uuid)",
+                "actual_hash": "3e6760ce581b9bbe09fba2a89815bab0",
+                "anon_denied": true,
+                "expected_hash": "3e6760ce581b9bbe09fba2a89815bab0",
+                "definer_matches": true,
+                "function_exists": true,
+                "pinned_empty_path": true,
+                "signature_contract": true,
+                "auth_execute_matches": true,
+                "service_execute_matches": true
+              }
+            ],
+            "integrity": {
+              "child_triggers_ok": true,
+              "photo_tag_nullable": true,
+              "report_triggers_ok": true,
+              "all_tables_have_rls": true,
+              "new_no_public_grants": true,
+              "legacy_feedback_guard": true,
+              "auth_jwt_helper_exists": true,
+              "new_functions_same_owner": true,
+              "new_private_not_realtime": true,
+              "no_all_tables_publication": true,
+              "baseline_no_browser_bypass": true,
+              "run_k_restrictive_count_15": true,
+              "private_rating_inaccessible": true,
+              "new_private_schema_no_api_access": true,
+              "new_private_direct_acl_owner_only": true,
+              "new_private_tables_rls_no_api_access": true
+            },
+            "runtime_proved": false,
+            "observer_privileged": true,
+            "project_identity_proved": false,
+            "all_catalog_checks_match": true
+          },
+          "ledger": {
+            "mode": "RUN_AJ_LEDGER_VERIFY_METADATA_ONLY",
+            "runtime_proved": false,
+            "ledger_protected": true,
+            "owner_select_insert": true,
+            "service_role_select_insert": true
+          },
+          "directory": {
+            "mode": "RUN_AJ_CUSTOMER_VERIFY_METADATA_ONLY",
+            "rpcs": [
+              {
+                "pinned": true,
+                "signature": "public.fieldwork_customer_directory_list(uuid)",
+                "anon_execute": false,
+                "service_execute": false,
+                "security_definer": true,
+                "authenticated_execute": true
+              },
+              {
+                "pinned": true,
+                "signature": "public.fieldwork_customer_directory_mutate(uuid,text,uuid,integer,jsonb)",
+                "anon_execute": false,
+                "service_execute": false,
+                "security_definer": true,
+                "authenticated_execute": true
+              }
+            ],
+            "tables": [
+              {
+                "rls": true,
+                "table": "customer_profiles",
+                "browser_table_privileges": false
+              },
+              {
+                "rls": true,
+                "table": "customer_aliases",
+                "browser_table_privileges": false
+              }
+            ],
+            "schema_exists": true,
+            "schema_browser_usage": false,
+            "all_function_hashes_match": true,
+            "private_publication_absent": true,
+            "private_schema_create_denied": true
+          }
+        }
+      }
+    },
+    {
+      "file": "08_GPS_STATUS_READONLY.sql",
+      "result": {
+        "run_ah_owner_status": {
+          "policy_rows": 0,
+          "review_rows": 0,
+          "observe_rows": 0,
+          "enforced_rows": 0,
+          "challenge_rows": 0,
+          "runtime_proved": false,
+          "assessment_rows": 0,
+          "checkpoint_matches": true,
+          "bound_assessment_rows": 0,
+          "unbound_assessment_rows": 0,
+          "unconsumed_expired_rows": 0
+        }
+      }
+    },
+    {
+      "file": "11_RUN_AJ_CLEANUP_VERIFY_READONLY.sql",
+      "result": {
+        "run_aj_cleanup_verify": {
+          "rpcs": [
+            {
+              "signature": "fieldwork_qa_cleanup_apply(uuid,uuid)",
+              "anon_execute": false,
+              "auth_execute": true,
+              "public_execute": false,
+              "service_execute": false,
+              "security_definer": true,
+              "empty_search_path": true
+            },
+            {
+              "signature": "fieldwork_qa_cleanup_hidden(uuid)",
+              "anon_execute": false,
+              "auth_execute": true,
+              "public_execute": false,
+              "service_execute": false,
+              "security_definer": true,
+              "empty_search_path": true
+            },
+            {
+              "signature": "fieldwork_qa_cleanup_list(uuid,text,text,integer,integer)",
+              "anon_execute": false,
+              "auth_execute": true,
+              "public_execute": false,
+              "service_execute": false,
+              "security_definer": true,
+              "empty_search_path": true
+            },
+            {
+              "signature": "fieldwork_qa_cleanup_preview(uuid,text,jsonb)",
+              "anon_execute": false,
+              "auth_execute": true,
+              "public_execute": false,
+              "service_execute": false,
+              "security_definer": true,
+              "empty_search_path": true
+            }
+          ],
+          "tables": [
+            {
+              "rls": true,
+              "table": "plans",
+              "public_grant": false,
+              "client_table_access": false
+            },
+            {
+              "rls": true,
+              "table": "registry",
+              "public_grant": false,
+              "client_table_access": false
+            }
+          ],
+          "schema_exists": true,
+          "evidence_class": "metadata_owner_only_not_role_runtime",
+          "schema_client_access": false,
+          "private_publication_count": 0,
+          "private_function_client_execute": false,
+          "private_function_public_execute": false
+        }
+      }
+    }
+  ]
+}

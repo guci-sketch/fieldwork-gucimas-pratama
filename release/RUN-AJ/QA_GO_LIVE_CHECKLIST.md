@@ -1,3 +1,79 @@
+# RUN-AJ V2 — QA hosted, backup gate dan checklist Go Live
+**30 Desember 2026 WIB | Fieldwork Skripsi / Gucimas Admin Account**
+
+## Release decision
+**GO: pengujian terisolasi dan deployment staging ke QA dengan flags OFF. NO-GO: shared ERP apply dan produksi.**
+User mengizinkan project sementara Rp0 dan migrasi shared hanya setelah backup, restore, dan verifikasi aman. Project QA telah dibuat, tetapi full backup/restore actual data belum selesai. Jangan membuat acknowledgement backup/restore palsu atau menjalankan semua SQL sekaligus. Tidak ada schema/data/konfigurasi shared ERP atau Inventory yang diubah pada sesi ini.
+
+## Evidence hosted Supabase
+- Organization guci-sketch's, Free. Quoted incremental project cost USD 0/month sebelum create (bukan konfirmasi invoice masa depan).
+- Shared source: FieldWork, hdvrncdhxdlgmnhfzfwu, PostgreSQL 17.11. QA: FieldWork-QA-RUN-AJ, vetulrmhalclmfbbzxrb, region Sydney, PostgreSQL 17.12, ACTIVE_HEALTHY. Inventory tidak disentuh.
+- Source hanya SELECT catalog/counts. Source preflight ulang setelah QA: 11/11 target baseline functions + 14/14 integrity checks match, ledger RLS false / browser grants masih luas, directory absent; migration belum diterapkan.
+- QA schema reconstruction dari catalog: 24 application tables, 47 app routines, 8 enum, 71 policies, 64 constraints, 27 indexes, 9 custom triggers (2 Auth), 1 view. pg_trgm recreated 31 extension routines. QA preflight 11/11 functions dan 14/14 integrity. Vault extension minor differs. Ini bukan full data restore.
+- Source inventory 10 Auth accounts, 1 bucket / 0 storage objects, 0 Vault rows pada waktu inspeksi. Tidak ada data Auth/sessions bisnis disalin keluar. Free tidak menyediakan full native restore-to-new-project; connector tidak menyediakan full backup export yang dapat diunduh secara aman; CLI/psql/Docker tidak tersedia. Percobaan proof-of-concept backup terenkripsi dengan data sintetis dihentikan sebelum ekspor bisnis karena jalur key injection SQL tidak aman. Full data backup dan restore harus tetap pending.
+- QA migrations via Supabase apply_migration: 02 ledger PASS; 03 customer directory PASS; 04 GPS sidecar OFF PASS; 10 awal FAIL (SQL parser 42601) dan rollback terkonfirmasi; 10 V2 PASS.
+- Defect V2: ekspresi PL/pgSQL `IS DISTINCT FROM CASE ... END` pada IF ambigu. Tambah tanda kurung pada CASE di fieldwork_qa_cleanup_apply. Diff hanya satu baris SQL; JS, CSS, PDF, GPS lama, business logic lain tidak diubah. 05/08/11 metadata verifiers lulus, termasuk 14/14 GPS function hashes, 16/16 integrity checks, ledger protected owner+service insert/select retained, directory two RLS tables/two authenticated RPCs, cleanup two private RLS tables/four authenticated RPCs. GPS default OFF: zero policy/challenge/assessment rows; AF original hash checkpoint matches.
+- Fixture runtime PostgreSQL nyata: role switching dan synthetic request.jwt.claims dalam transaksi; dua tenant, lima Auth accounts sintetik tanpa password/sesi, report baru dan dummy directory/user cleanup. Rerun 30/30 PASS, 0 FAIL; sebelumnya 29/30 karena expected normalized name di test harness salah (underscore), diperbaiki assertion saja. Semua fixture di-rollback, postcheck zero rows in companies/profiles/auth/users/projects/reports/photos/ledger/storage objects/customer aliases+profiles/cleanup registry+plans/private PIC feedback/claim events. QA schema tetap installed; tidak menghapus project.
+- Runtime tidak membuktikan fresh Supabase Auth login/token issuance, browser, GPS asli, fake GPS native, concurrency, full restored ERP data, UAT/SUS aktual atau produksi. GPS OBSERVE dan emergency revert 07 belum diuji. 06/07/12/13 bukan urutan apply default.
+
+## 30 runtime tests, evidence actual QA only
+| Test | Hasil |
+|---|---|
+| 01_ledger_owner_write | PASS |
+| 02_ledger_service_write | PASS |
+| 03_anon_ledger_denied | PASS |
+| 04_anon_directory_denied | PASS |
+| 05_anon_cleanup_denied | PASS |
+| 06_auth_ledger_denied | PASS |
+| 07_admin_manual_customer_create_list | PASS |
+| 08_update_alias_preserved | PASS |
+| 09_stale_revision_rejected | PASS |
+| 10_duplicate_customer_rejected | PASS |
+| 11_zero_pin_rejected | PASS |
+| 12_cross_tenant_denied | PASS |
+| 13_bulk_archive_two | PASS |
+| 14_bulk_apply_idempotent | PASS |
+| 15_archived_customer_retained | PASS |
+| 16_bulk_restore_two | PASS |
+| 17_open_assignment_cleanup_blocked | PASS |
+| 18_user_restore_preserves_auth | PASS |
+| 19_inactive_admin_denied | PASS |
+| 20_technician_directory_denied | PASS |
+| 21_technician_cleanup_denied | PASS |
+| 22_gps_off_checkin | PASS |
+| 23_checkin_retry | PASS |
+| 24_five_work_photos_rejected | PASS |
+| 25_seventh_work_photo_rejected | PASS |
+| 26_six_work_photos_checkout | PASS |
+| 27_checkout_retry | PASS |
+| 28_exact_six_plus_two_photos | PASS |
+| 29_private_pic_feedback | PASS |
+| 30_gps_off_no_assessment | PASS |
+
+## Checklist operasional terkini (menggantikan status pending sebelumnya jika bertentangan)
+- [x] User authorized Rp0 and separate QA; verify Free quote and correct account/source.
+- [x] Create temporary QA database and validate health.
+- [x] Reconstruct source app schema; metadata baseline verified.
+- [x] Rehearse 02/03/04/10 in schema-equivalent empty hosted QA; fix SQL 10 defect; verify 05/08/11.
+- [x] SQL role simulation, 30 passing tests; confirm zero residual synthetic fixtures.
+- [x] Source preflight read-only ulang; no shared mutation.
+- [x] Deliver V2 SQL-only patch in updated source ZIP and combined SQL/backup kit.
+- [ ] Actual complete source backup (schema, data incl Auth where permitted, independent platform/storage/config inventory) to trusted secure store, manifest/checksum.
+- [ ] Actual restore to isolated disposable infrastructure and compare data/roles/tables/triggers; confirm Auth config and documented platform restore requirements. No test evidence for this gate yet.
+- [ ] Old ERP client compatibility, migration runner and actual data regression on restored clone; concurrency, role+session, GPS OBSERVE/revert.
+- [ ] Fresh, maintenance-window source preflight and backup verification, then shared steps 02,03,04,05,08,10(V2),11; owner/scope verified. Do not bypass default NO or target safeguards.
+- [ ] Deploy V2 staging, flags VITE_FIELDWORK_CUSTOMER_DIRECTORY_V1=false and VITE_FIELDWORK_QA_CLEANUP_V1=false until appropriate verified target ready. Prefer isolated QA; currently no actual login account in QA. To test UI, create authorized test-only accounts and fixtures using approved paths. No shared data writes.
+- [ ] Actual staging Admin/Technician, desktop/mobile/zoom/UI, task claim, PCO/AR, GPS, 6+2 images, PDF only work photos/ZIP 8, review/PIC, network/lock, old ERP/integrated feature compatibility.
+- [ ] Enable directory/cleanup only on verified environment, exact fixture enrollment per 12, no permanent deletion; no auto policy/cleanup activation.
+- [ ] UAT Admin/QC evaluation and technician UAT/SUS from actual respondents; monitoring, rollback and signoff. No-go production until closed.
+
+## Previous candidate regression (historical, not executed again in this session)
+671 PASS / 7 SKIP / 0 FAIL out of 678 in both Asia/Jakarta and UTC; tsc and two flag builds passed. V2 only SQL parser correction + QA evidence/docs. Prior source test suite is not a new runtime/browser run. Read below for 29 Dec baseline details; prior pending status and "no DDL/DML" refer only to that session.
+
+---
+## Historical 29 Dec checklist (unchanged baseline reference)
+
+
 # RUN-AJ — QA, regresi dan release gate
 **29 Desember 2026 (WIB)** | Fieldwork Skripsi | Baseline RUN-AI-20261229 | Candidate RUN-AJ-20261229
 
