@@ -44,16 +44,16 @@ export function RiskConfigPanel({ config, error, onRetry }: {
         </dl>
       </div>
       <div className="clean-card bg-[var(--bg-card)] p-5 rounded-xl border border-[var(--border-subtle)]">
-        <h3 className="font-bold text-sm text-[var(--text-primary)] mb-3">Dokumentasi dan Level Risiko</h3>
+        <h3 className="font-bold text-sm text-[var(--text-primary)] mb-3">Dokumentasi dan Tingkat Risiko</h3>
         <p className="mb-2 text-xs leading-relaxed text-[var(--text-secondary)]">Aturan penilaian risiko di bawah berbeda dari syarat check-out: tepat 6 foto pekerjaan serta 2 foto presensi internal (check-in dan checkout).</p>
         <dl>
-          {field('minTotalPhotos', 'Ambang jumlah foto untuk skoring risiko', 'foto')}
+          {field('minTotalPhotos', 'Batas jumlah foto untuk penilaian risiko', 'foto')}
           {field('minTotalPhotosPoints', 'Poin foto kurang', 'poin')}
           {field('requireProgressPhoto', 'Foto progres diperlukan')}
           {field('noProgressPhotoPoints', 'Poin tanpa foto progres', 'poin')}
           {field('locationDriftThresholdMeters', 'Batas pergeseran lokasi', 'meter')}
           {field('locationDriftPoints', 'Poin pergeseran lokasi', 'poin')}
-          {field('missingTreatmentRecordPoints', 'Poin data treatment kosong', 'poin')}
+          {field('missingTreatmentRecordPoints', 'Poin catatan tindakan pekerjaan belum diisi', 'poin')}
           {field('fumigationMissingAerationPoints', 'Poin fumigasi tanpa data aerasi', 'poin')}
           {field('lowRiskThreshold', 'Ambang Risiko Rendah', 'skor')}
           {field('reviewThreshold', 'Ambang Perlu Ditinjau', 'skor')}

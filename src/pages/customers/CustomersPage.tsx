@@ -335,7 +335,7 @@ function EditCustomerProfileModal({
             return;
         }
         if (hasCoords && !readCustomerPin(lat, lng)) {
-            setSaveError("Isi pasangan koordinat yang valid atau kosongkan pin.");
+            setSaveError("Isi pasangan koordinat yang valid atau kosongkan titik lokasi.");
             return;
         }
         setSaving(true);
@@ -559,7 +559,7 @@ function EditCustomerProfileModal({
                                 {customerGps.status !== 'idle' && <GpsPermissionRecoveryAlert status={customerGps.status} onRetry={customerGps.request} onCancel={customerGps.cancel} cancelLabel="Tutup" />}
                                 <div className="grid grid-cols-2 gap-2 text-xs">
                                     <div>
-                                        <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Latitude</label>
+                                        <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Lintang</label>
                                         <input
                                             type="number"
                                             step="any"
@@ -572,7 +572,7 @@ function EditCustomerProfileModal({
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Longitude</label>
+                                        <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Bujur</label>
                                         <input
                                             type="number"
                                             step="any"
@@ -1010,7 +1010,7 @@ function ScheduleToTechnicianModal({
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">Radius Haversine (meter)</label>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">Radius Toleransi (meter)</label>
                             <input
                                 type="number"
                                 min={25}
@@ -1043,7 +1043,7 @@ function ScheduleToTechnicianModal({
                                     ? "bg-emerald-100 text-emerald-700"
                                     : "bg-amber-100 text-amber-700"
                             }`}>
-                                {pin ? "Dari Pin Pelanggan" : "GPS belum ditandai — lokasi ditentukan saat check-in"}
+                                {pin ? "Dari titik lokasi pelanggan" : "GPS belum ditandai — lokasi ditentukan saat check-in"}
                             </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
@@ -1051,14 +1051,14 @@ function ScheduleToTechnicianModal({
                                 type="text"
                                 value={latitude}
                                 onChange={e => setLatitude(e.target.value)}
-                                placeholder="Latitude"
+                                placeholder="Lintang" aria-label="Lintang"
                                 className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
                             />
                             <input
                                 type="text"
                                 value={longitude}
                                 onChange={e => setLongitude(e.target.value)}
-                                placeholder="Longitude"
+                                placeholder="Bujur" aria-label="Bujur"
                                 className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
                             />
                         </div>

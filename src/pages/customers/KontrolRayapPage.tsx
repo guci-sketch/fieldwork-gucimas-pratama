@@ -42,9 +42,15 @@ export function KontrolRayapPage() {
         ? (activeCompanyId || user?.companyId)
         : user?.companyId;
 
+    // A tenant/actor change remounts the entire list and any open detail form.
+    return <KontrolRayapContent key={JSON.stringify([user?.uid, companyId])} companyId={companyId} />;
+}
+
+function KontrolRayapContent({ companyId }: { companyId: string | undefined | null }) {
+    const { user } = useAuthStore();
     const requestVersion = useRef(0);
     const [rows, setRows] = useState<KontrolRow[]>([]);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
     const [handlerError, setHandlerError] = useState("");
     const [searchQ, setSearchQ] = useState("");
@@ -168,7 +174,7 @@ export function KontrolRayapPage() {
         } catch {
             if (currentRequest === requestVersion.current) {
                 setRows([]);
-                setLoadError("Data garansi dan kontrol tidak dapat dimuat. Periksa koneksi atau akses, lalu segarkan.");
+                setLoadError("Data garansi dan kontrol belum dapat dimuat. Periksa koneksi atau akses, lalu coba lagi.");
             }
         } finally {
             if (currentRequest === requestVersion.current) setLoading(false);
@@ -252,19 +258,29 @@ export function KontrolRayapPage() {
         <div className="space-y-4">
             <PageHeader
                 title="Garansi dan Jadwal Kontrol"
-                subtitle="Indikator warna otomatis: Merah (Terlewat / Habis), Kuning (Akan Habis / Segera Kontrol), dan Hijau (Aman), lengkap dengan tombol Handler Tindak Lanjut."
+                subtitle="Merah: terlewat atau habis. Kuning: akan habis atau segera kontrol. Hijau: aman. Gunakan tombol Tindak Lanjut untuk menjadwalkan kontrol."
                 icon={<ShieldCheck size={18} />}
                 actions={
                     <button
                         onClick={load}
+                        disabled={loading || !companyId}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-white text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
                     >
-                        <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Segarkan
+                        <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat ulang
                     </button>
                 }
             />
 
-            {loadError && <p role="alert" className="p-3 rounded-xl bg-red-50 text-red-700 text-sm">{loadError}</p>}
+            {loading ? (
+                <div role="status" className="clean-card p-6 text-center text-sm text-[var(--text-secondary)]">
+                    <RefreshCw size={16} className="inline animate-spin mr-2" aria-hidden="true" /> Memuat data garansi dan kontrol...
+                </div>
+            ) : loadError ? (
+                <div role="alert" className="p-3 rounded-xl bg-red-50 text-red-700 text-sm">
+                    {loadError}
+                    {companyId && <button type="button" onClick={() => void load()} className="ml-3 underline font-semibold">Coba lagi</button>}
+                </div>
+            ) : (<>
             {/* Banner Peringatan & Handler Terinformasi */}
             {(statsOverdue > 0 || statsExpiring > 0) && (
                 <div className="p-4 rounded-2xl border border-red-200 bg-gradient-to-r from-red-50 via-amber-50/70 to-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
@@ -397,7 +413,7 @@ export function KontrolRayapPage() {
                                 <th className="py-2.5 px-3.5">Durasi Garansi</th>
                                 <th className="py-2.5 px-3.5">Masa Berlaku</th>
                                 <th className="py-2.5 px-3.5">Status Kontrol</th>
-                                <th className="py-2.5 px-3.5 text-right">Handler &amp; Tindak Lanjut</th>
+                                <th className="py-2.5 px-3.5 text-right">Tindak Lanjut</th>
                             </tr>
                         </thead>
                         <tbody key={page} className="divide-y divide-[var(--border-subtle)] result-enter">
@@ -505,6 +521,7 @@ export function KontrolRayapPage() {
                 <Pagination page={page} pageSize={KONTROL_PAGE_SIZE} totalItems={filtered.length}
                     onPageChange={setPage} itemLabel="pelanggan" />
             </div>
+            </>)}
 
             {/* Modal Handler Tindak Lanjut Kontrol / Garansi */}
             {handlerTarget && (
@@ -567,7 +584,7 @@ export function KontrolRayapPage() {
                                 disabled={savingHandler}
                                 className="flex-1 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold"
                             >
-                                {savingHandler ? "Menyimpan..." : "Simpan & Tandai Ter-Handle"}
+                                {savingHandler ? "Menyimpan..." : "Simpan & Tandai Sudah Ditangani"}
                             </button>
                         </div>
                     </div>

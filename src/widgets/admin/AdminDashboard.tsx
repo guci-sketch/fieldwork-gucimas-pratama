@@ -68,6 +68,7 @@ import { AllProjectsMap } from '../maps/AllProjectsMap';
 import { PhotoViewerModal } from '../common/PhotoViewerModal';
 import { AuthedImage } from '../common/AuthedImage';
 import { RISK_LEVEL_OPTIONS, STATUS_OPTIONS, getWorkReportStatusMeta } from '@/shared/utils/riskMeta';
+import { getRiskEventSeverityLabel, formatRiskEventText } from '@/shared/utils/riskEventDisplay';
 import { reportExportRows, reportRowsToCsv } from '@/shared/utils/reportExportRows';
 import { debugStep, reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { exportTableToExcel, exportTableToPDF } from '@/shared/utils/exportUtils';
@@ -293,7 +294,13 @@ export const AdminDashboard: React.FC = () => {
     });
     return () => { cancelled = true; };
   }, [isAdmin, isSuper, activeCompanyId, dashboardScope, executorRetry]);
-  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
+  // A missing result is pending, not a confirmed empty list. Bind results to the actor and company.
+  const [adminUsersResult, setAdminUsersResult] = useState<{ scope: string; rows: AdminUser[]; error: string | null } | null>(null);
+  const adminUsersRequestRef = useRef(0);
+  const currentAdminUsers = adminUsersResult?.scope === dashboardScope ? adminUsersResult : null;
+  const adminUsers = currentAdminUsers?.rows ?? [];
+  const adminUsersLoading = !currentAdminUsers;
+  const adminUsersError = currentAdminUsers?.error;
   const [riskResult, setRiskResult] = useState<{ scope: string; config: RiskConfig | null; error: string | null } | null>(null);
   const [riskRetry, setRiskRetry] = useState(0);
   const riskConfig = riskResult?.scope === dashboardScope ? riskResult.config : null;
@@ -627,7 +634,8 @@ export const AdminDashboard: React.FC = () => {
     setTrackingLoading(false);
     setSelectedTrackingUserId(null);
     setRiskResult(null);
-    setAdminUsers([]);
+    ++adminUsersRequestRef.current;
+    setAdminUsersResult(null);
     setSelectedReportId(null);
     setSelectedProject(null);
     archiveTicketRef.current = null;
@@ -732,14 +740,26 @@ export const AdminDashboard: React.FC = () => {
     return () => { canceled = true; };
   }, [activeTab, isAdmin, isSuper, activeCompanyId, dashboardScope, riskRetry]);
 
-  useEffect(() => {
-    if (!isAdmin || (isSuper && !activeCompanyId)) return;
-    if (activeTab === 'approval' || activeTab === 'executors') {
-      fetchUsers()
-        .then(setAdminUsers)
-        .catch(() => setAdminUsers([]));
+  const loadAdminUsers = useCallback(async () => {
+    if (!isAdmin || !(isSuper ? activeCompanyId : user?.companyId) || dashboardScope !== dashboardScopeRef.current) return;
+    const request = ++adminUsersRequestRef.current;
+    const current = () => request === adminUsersRequestRef.current && dashboardScope === dashboardScopeRef.current;
+    setAdminUsersResult(null);
+    try {
+      const rows = await fetchUsers();
+      if (current()) setAdminUsersResult({ scope: dashboardScope, rows, error: null });
+    } catch (error) {
+      if (current()) setAdminUsersResult({
+        scope: dashboardScope, rows: [], error: reportFailure('ADMIN_USERS_LOAD', error, 'Daftar akun belum dapat dimuat. Periksa koneksi lalu coba lagi.').message,
+      });
     }
-  }, [activeTab, isAdmin, isSuper, activeCompanyId]);
+  }, [isAdmin, isSuper, activeCompanyId, user?.companyId, dashboardScope]);
+
+  useEffect(() => {
+    if (activeTab === 'approval' || activeTab === 'executors') void loadAdminUsers();
+    return () => { ++adminUsersRequestRef.current; };
+  }, [activeTab, loadAdminUsers]);
+
 
   useEffect(() => {
     const ticket = detailSelection;
@@ -854,7 +874,7 @@ export const AdminDashboard: React.FC = () => {
     setCreatingUser(true);
     try {
       const created = await createUser({ ...newUser, phone: newUser.phone || undefined });
-      setAdminUsers(prev => [created, ...prev]);
+      void loadAdminUsers();
       setNewUser({ name: '', email: '', password: '', role: 'TEKNISI_LAPANGAN', phone: '' });
       setActionBanner({
         tone: 'success',
@@ -895,14 +915,14 @@ export const AdminDashboard: React.FC = () => {
     }
     try {
       await activateUser(targetUser.id);
-      setAdminUsers(prev => prev.map(u => (u.id === targetUser.id ? { ...u, is_active: true } : u)));
+      void loadAdminUsers();
       setActionBanner({
         tone: 'success',
         message: `Akun ${targetUser.name} telah diaktifkan kembali.`,
         undoLabel: 'Urungkan',
         onUndo: async () => {
           await suspendUser(targetUser.id);
-          setAdminUsers(prev => prev.map(u => (u.id === targetUser.id ? { ...u, is_active: false } : u)));
+          void loadAdminUsers();
           setActionBanner(null);
         },
       });
@@ -924,14 +944,14 @@ export const AdminDashboard: React.FC = () => {
     }
     try {
       await suspendUser(targetUser.id);
-      setAdminUsers(prev => prev.map(u => (u.id === targetUser.id ? { ...u, is_active: false } : u)));
+      void loadAdminUsers();
       setActionBanner({
         tone: 'info',
         message: `Akun ${targetUser.name} dinonaktifkan sementara.`,
         undoLabel: 'Urungkan (Aktifkan Kembali)',
         onUndo: async () => {
           await activateUser(targetUser.id);
-          setAdminUsers(prev => prev.map(u => (u.id === targetUser.id ? { ...u, is_active: true } : u)));
+          void loadAdminUsers();
           setActionBanner(null);
         },
       });
@@ -1205,12 +1225,12 @@ export const AdminDashboard: React.FC = () => {
       void loadTracking();
       return;
     }
-    if (activeTab === 'approval') {
-      void fetchUsers().then(setAdminUsers);
+    if (activeTab === 'approval' || activeTab === 'executors') {
+      void loadAdminUsers();
       return;
     }
     void refreshSummaryAndReports();
-  }, [activeTab, loadProjects, loadReports, refreshSummaryAndReports, loadTracking]);
+  }, [activeTab, loadProjects, loadReports, refreshSummaryAndReports, loadTracking, loadAdminUsers]);
 
   // Konfigurasi kompatibilitas indikator mobile bottom navigation (dipertahankan untuk invariant showFloatingBottom = true)
   const showFloatingBottom = true;
@@ -2725,7 +2745,7 @@ export const AdminDashboard: React.FC = () => {
                                   <thead className="bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] text-[var(--text-muted)] font-bold uppercase tracking-wider text-[11px]">
                                     <tr>
                                       <th className="px-4 py-3">Nama Teknisi</th>
-                                      <th className="px-4 py-3">Waktu Update</th>
+                                      <th className="px-4 py-3">Waktu Pembaruan</th>
                                       <th className="px-4 py-3">Koordinat (Lat, Lng)</th>
                                       <th className="px-4 py-3">Akurasi GPS</th>
                                       <th className="px-4 py-3 text-right">Peta</th>
@@ -2835,7 +2855,7 @@ export const AdminDashboard: React.FC = () => {
                       </div>
 
                       <div className="space-y-1">
-                        <label className="block text-xs font-bold text-[var(--text-secondary)]">Password Awal *</label>
+                        <label className="block text-xs font-bold text-[var(--text-secondary)]">Kata Sandi Awal *</label>
                         <input
                           required
                           type="password"
@@ -2864,7 +2884,7 @@ export const AdminDashboard: React.FC = () => {
                           onChange={e => setNewUser({ ...newUser, role: e.target.value as AdminUser['role'] })}
                           className="w-full px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm rounded-xl border border-[var(--border)] bg-white text-[var(--text-primary)] font-semibold focus:outline-none focus:border-[var(--accent)]"
                         >
-                          <option value="TEKNISI_LAPANGAN">Teknisi Lapangan (PWA Mobile)</option>
+                          <option value="TEKNISI_LAPANGAN">Teknisi Lapangan (Aplikasi Ponsel)</option>
                           <option value="ADMIN">Admin Operasional</option>
                         </select>
                       </div>
@@ -2954,21 +2974,22 @@ export const AdminDashboard: React.FC = () => {
                           Daftar Akun Karyawan Terdaftar
                         </h4>
                         <p className="text-xs text-[var(--text-secondary)]">
-                          Total {adminUsers.filter(u => u.email.toLowerCase() !== 'lieziragroup@gmail.com' && (u.role as string) !== 'MASTER_SUPER_ADMIN').length} akun terdata di perusahaan ini.
+                          {adminUsersLoading ? 'Memuat daftar akun...' : adminUsersError ? 'Jumlah akun belum tersedia.' : <>Total {adminUsers.filter(u => u.email.toLowerCase() !== 'lieziragroup@gmail.com' && (u.role as string) !== 'MASTER_SUPER_ADMIN').length} akun terdata di perusahaan ini.</>}
                         </p>
                       </div>
 
                       {/* Tab Aktif / Tidak Aktif & Search Bar Pengguna (Screenshot 10: beta.jarivis.com/member) */}
                       <div className="flex flex-wrap items-center gap-2">
                         {([
-                          { id: 'ALL', label: `Semua (${adminUsers.filter(u => (u.role as string) !== 'MASTER_SUPER_ADMIN' && (u.role as string) !== 'SUPERADMIN').length})` },
-                          { id: 'ACTIVE', label: `Aktif (${adminUsers.filter(u => u.is_active && (u.role as string) !== 'MASTER_SUPER_ADMIN' && (u.role as string) !== 'SUPERADMIN').length})` },
-                          { id: 'INACTIVE', label: `Tidak Aktif (${adminUsers.filter(u => !u.is_active && (u.role as string) !== 'MASTER_SUPER_ADMIN' && (u.role as string) !== 'SUPERADMIN').length})` },
+                          { id: 'ALL', label: adminUsersLoading || adminUsersError ? 'Semua' : `Semua (${adminUsers.filter(u => (u.role as string) !== 'MASTER_SUPER_ADMIN' && (u.role as string) !== 'SUPERADMIN').length})` },
+                          { id: 'ACTIVE', label: adminUsersLoading || adminUsersError ? 'Aktif' : `Aktif (${adminUsers.filter(u => u.is_active && (u.role as string) !== 'MASTER_SUPER_ADMIN' && (u.role as string) !== 'SUPERADMIN').length})` },
+                          { id: 'INACTIVE', label: adminUsersLoading || adminUsersError ? 'Tidak Aktif' : `Tidak Aktif (${adminUsers.filter(u => !u.is_active && (u.role as string) !== 'MASTER_SUPER_ADMIN' && (u.role as string) !== 'SUPERADMIN').length})` },
                         ] as const).map(st => (
                           <button
                             key={st.id}
                             type="button"
                             onClick={() => setMemberStatusFilter(st.id)}
+                            disabled={adminUsersLoading || Boolean(adminUsersError)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                               memberStatusFilter === st.id
                                 ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
@@ -2985,6 +3006,7 @@ export const AdminDashboard: React.FC = () => {
                         <input
                           type="text"
                           value={userSearchQ}
+                          disabled={adminUsersLoading || Boolean(adminUsersError)}
                           onChange={e => setUserSearchQ(e.target.value)}
                           placeholder="Cari nama, email, NIP..."
                           className="w-full pl-8 pr-3 py-2 min-h-[40px] text-xs rounded-xl border border-[var(--border)] bg-white text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
@@ -2992,7 +3014,16 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     </div>
 
-                    {adminUsers.length === 0 ? (
+                    {adminUsersLoading ? (
+                      <div role="status" className="py-12 text-center text-sm text-[var(--text-secondary)] clean-card p-6">
+                        <Loader2 size={16} className="inline animate-spin mr-2" aria-hidden="true" /> Memuat daftar akun...
+                      </div>
+                    ) : adminUsersError ? (
+                      <div role="alert" className="clean-card p-4 text-sm text-[var(--status-flagged-text)]">
+                        {adminUsersError}
+                        <button type="button" onClick={() => void loadAdminUsers()} className="ml-3 font-semibold text-[var(--accent-text)] hover:underline">Coba lagi</button>
+                      </div>
+                    ) : adminUsers.length === 0 ? (
                       <div className="py-12 text-center text-xs text-[var(--text-muted)] clean-card p-6">
                         Tidak ada data pengguna terdaftar.
                       </div>
@@ -3190,7 +3221,7 @@ export const AdminDashboard: React.FC = () => {
 
               {activeTab === 'qa-cleanup' && qaCleanupEnabled && user?.role === 'ADMIN' && user.companyId && user.isActive && (
                 <QaCleanupPage key={dashboardScope} companyId={user.companyId} actorId={user.uid}
-                  onChanged={() => { void refreshSummaryAndReports(); void loadProjects(); void fetchUsers().then(setAdminUsers).catch(() => undefined); }}
+                  onChanged={() => { void refreshSummaryAndReports(); void loadProjects(); void loadAdminUsers(); }}
                   onReportDetail={(id) => setSelectedReportId(id)} />
               )}
 
@@ -3894,18 +3925,18 @@ export const AdminDashboard: React.FC = () => {
                           >
                             <div className="space-y-1">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-bold text-[var(--status-flagged-text)]">{evt.title}</span>
+                                <span className="font-bold text-[var(--status-flagged-text)]">{formatRiskEventText(evt.title, evt.eventType)}</span>
                                 <span className="text-[11px] font-bold px-1.5 py-0.2 rounded bg-black/10 text-[var(--status-flagged-text)]">
-                                  {evt.severity}
+                                  {getRiskEventSeverityLabel(evt.severity)}
                                 </span>
                               </div>
-                              <p className="text-[var(--text-secondary)]">{evt.description}</p>
+                              <p className="text-[var(--text-secondary)]">{formatRiskEventText(evt.description, evt.eventType)}</p>
                               {evt.expectedValue && evt.actualValue && (
                                 <div className="text-xs text-[var(--text-muted)] font-mono mt-1">
                                   Standar:{' '}
-                                  <span className="text-[var(--text-primary)] font-semibold">{evt.expectedValue}</span>{' '}
+                                  <span className="text-[var(--text-primary)] font-semibold">{formatRiskEventText(evt.expectedValue, evt.eventType)}</span>{' '}
                                   | Aktual:{' '}
-                                  <span className="text-[var(--status-flagged-text)] font-bold">{evt.actualValue}</span>
+                                  <span className="text-[var(--status-flagged-text)] font-bold">{formatRiskEventText(evt.actualValue, evt.eventType)}</span>
                                 </div>
                               )}
                             </div>
@@ -4076,7 +4107,7 @@ export const AdminDashboard: React.FC = () => {
                     projectLat={selectedProject.latitude}
                     projectLng={selectedProject.longitude}
                     projectRadius={selectedProject.radius}
-                  /> : <div role="status" className="h-full p-4 grid place-items-center text-xs text-center text-[var(--text-secondary)]">Pin lokasi proyek belum tersedia. Check-in pertama yang memakai pin sementara harus ditinjau.</div>}
+                  /> : <div role="status" className="h-full p-4 grid place-items-center text-xs text-center text-[var(--text-secondary)]">Titik lokasi proyek belum tersedia. Check-in pertama yang memakai titik sementara harus ditinjau.</div>}
                 </div>
               </div>
               <div className="space-y-3">

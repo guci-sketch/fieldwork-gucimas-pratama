@@ -50,15 +50,25 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
-const PEST_HELP = `Sintaks: "# Judul" · "#_ Judul bergaris bawah" · "## Sub-judul" · "### Tebal-miring" · "- butir daftar" · "-2 a | b | c" (daftar 2 kolom) · "@Label | isi" (baris label : isi) · baris kosong = jarak · "---" = halaman baru · tag <b> <i> <u> · placeholder {company} dan {klien}.`;
+const PEST_HELP = `Sintaks: "# Judul" · "#_ Judul bergaris bawah" · "## Sub-judul" · "### Tebal-miring" · "- butir daftar" · "-2 a | b | c" (daftar 2 kolom) · "@Label | isi" (baris label : isi) · baris kosong = jarak · "---" = halaman baru · tag <b> <i> <u> · isian otomatis {company} dan {klien}.`;
 
 export function TemplateSettingsPanel() {
   const { user } = useAuth();
   const activeCompanyId = useAuthStore(s => s.activeCompanyId);
   const companyId = (user?.role === 'MASTER_SUPER_ADMIN' || user?.role === 'SUPERADMIN') ? activeCompanyId : user?.companyId ?? null;
 
+  if (!companyId) {
+    return <div className="p-6 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">Pilih perusahaan untuk mengatur template.</div>;
+  }
+  // Scope the editor, its pending reads, and preview to the actor and company.
+  return <TemplateSettingsEditor key={JSON.stringify([user?.uid, companyId])} companyId={companyId} />;
+}
+
+function TemplateSettingsEditor({ companyId }: { companyId: string }) {
+  const { user } = useAuth();
   const [settings, setSettings] = useState<CompanySettings | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -68,19 +78,34 @@ export function TemplateSettingsPanel() {
   const [previewBusy, setPreviewBusy] = useState(false);
   const previewRef = useRef<string | null>(null);
 
+  const requestVersion = useRef(0);
+  const mounted = useRef(true);
   const load = useCallback(async () => {
-    if (!companyId) { setSettings(null); return; }
-    setLoading(true); setMsg(null);
+    if (!mounted.current) return false;
+    const request = ++requestVersion.current;
+    const current = () => mounted.current && request === requestVersion.current;
+    setLoading(true); setLoadError(null); setMsg(null);
     try {
-      setSettings(await getCompanySettings(companyId));
+      const data = await getCompanySettings(companyId);
+      if (!current()) return false;
+      setSettings(data);
       setDirty(false);
-    } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : 'Gagal memuat pengaturan.' });
+      return true;
+    } catch {
+      if (current()) {
+        setSettings(null);
+        setLoadError('Pengaturan belum dapat dimuat. Periksa koneksi atau akses, lalu coba lagi.');
+      }
+      return false;
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }, [companyId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    mounted.current = true;
+    void load();
+    return () => { mounted.current = false; ++requestVersion.current; };
+  }, [load]);
   useEffect(() => () => { if (previewRef.current) URL.revokeObjectURL(previewRef.current); }, []);
 
   const docs = settings?.documents ?? defaultDocumentTemplates();
@@ -111,8 +136,7 @@ export function TemplateSettingsPanel() {
     setSaving(true); setMsg(null);
     try {
       await saveCompanySettings(companyId, { ...settings, documents: sanitizeTemplates(settings.documents) }, user.uid);
-      await load();
-      setMsg({ ok: true, text: 'Pengaturan tersimpan dan berlaku untuk laporan berikutnya.' });
+      if (await load()) setMsg({ ok: true, text: 'Pengaturan tersimpan dan berlaku untuk laporan berikutnya.' });
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : 'Gagal menyimpan.' });
     } finally { setSaving(false); }
@@ -154,11 +178,13 @@ export function TemplateSettingsPanel() {
 
   // ─── Render ────────────────────────────────────────────────────────────────
 
-  if (!companyId) {
-    return <div className="p-6 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">Pilih perusahaan untuk mengatur template.</div>;
-  }
-  if (loading && !settings) return <div className="py-16 text-center text-sm text-slate-500"><Loader2 className="inline animate-spin mr-2" size={16} />Memuat pengaturan...</div>;
-  if (!settings) return <div className="p-6 rounded-xl border border-red-200 bg-red-50 text-sm text-red-700">{msg?.text ?? 'Pengaturan tidak tersedia.'}</div>;
+  if (loading) return <div role="status" className="py-16 text-center text-sm text-slate-500"><Loader2 className="inline animate-spin mr-2" size={16} aria-hidden="true" />Memuat pengaturan...</div>;
+  if (loadError || !settings) return (
+    <div role="alert" className="p-6 rounded-xl border border-red-200 bg-red-50 text-sm text-red-700">
+      {loadError ?? 'Pengaturan belum dapat dimuat.'}
+      <button type="button" onClick={() => void load()} className="ml-3 underline font-semibold">Coba lagi</button>
+    </div>
+  );
 
   const lh = docs.letterhead;
 
@@ -168,14 +194,14 @@ export function TemplateSettingsPanel() {
         <div>
           <h3 className="text-lg font-bold text-slate-800">Template &amp; Pengaturan Perusahaan</h3>
           <p className="text-xs text-slate-500 max-w-2xl">
-            Atur kop dokumen, footer, standar layanan Anti Rayap &amp; Pest Control, serta format Laporan Kunjungan perusahaan Anda.
+            Atur kop dokumen, bagian bawah halaman, standar layanan Anti Rayap &amp; Pest Control, serta format Laporan Kunjungan perusahaan Anda.
             Berlaku pada PDF laporan kunjungan.
           </p>
         </div>
         <div className="flex items-center gap-2">
           {(isGuciName(settings.companyName) || (user?.role === 'MASTER_SUPER_ADMIN' || user?.role === 'SUPERADMIN')) && (
             <button onClick={loadGuciPreset} className="px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 hover:bg-slate-50 cursor-pointer">
-              Muat Preset Standar
+              Muat Contoh Standar
             </button>
           )}
           <button
@@ -277,7 +303,7 @@ export function TemplateSettingsPanel() {
               </Field>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700">Logo footer (asosiasi/sertifikasi, maks. 3)</span>
+                  <span className="text-xs font-bold text-slate-700">Logo di bagian bawah halaman (asosiasi/sertifikasi, maks. 3)</span>
                   {lh.footerLogos.length < 3 && (
                     <label className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 hover:bg-slate-50 cursor-pointer">
                       <Upload size={12} /> Tambah
@@ -343,7 +369,7 @@ export function TemplateSettingsPanel() {
               <Field label="Saran & rekomendasi bawaan" hint="Teks awal pada kolom Saran dan Rekomendasi di Laporan Kunjungan.">
                 <textarea rows={4} className={inputCls} value={docs.laporan.saranDefault} onChange={e => patchDocs(d => { d.laporan.saranDefault = e.target.value; })} />
               </Field>
-              <Toggle checked={docs.laporan.tampilkanFooter} onChange={v => patchDocs(d => { d.laporan.tampilkanFooter = v; })} label='Tampilkan baris "created by … datetime …" di setiap halaman laporan' />
+              <Toggle checked={docs.laporan.tampilkanFooter} onChange={v => patchDocs(d => { d.laporan.tampilkanFooter = v; })} label="Tampilkan nama pembuat dan waktu pembuatan di setiap halaman laporan" />
             </>)}
 
             <div className="pt-3 border-t border-slate-200">

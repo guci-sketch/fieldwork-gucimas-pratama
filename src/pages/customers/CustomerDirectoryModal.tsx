@@ -49,15 +49,15 @@ export function CustomerDirectoryModal({target,scope,onClose,onSaved}:{target:Di
           <label className="block text-xs font-medium sm:col-span-2">Alamat lokasi *<textarea required maxLength={1000} rows={3} value={draft.address} onChange={e=>change('address',e.target.value)} className={inputClass+' mt-1 resize-y'}/></label>
         </div>
         <section className="rounded-xl border border-[var(--border-subtle)] p-3 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-sm flex items-center gap-2"><MapPin size={16}/> Pin lokasi (opsional)</h3><button type="button" onClick={()=>setShowMap(v=>!v)} className={secondary}>{showMap?'Tutup peta':'Pilih di peta'}</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-sm flex items-center gap-2"><MapPin size={16}/> Titik lokasi (opsional)</h3><button type="button" onClick={()=>setShowMap(v=>!v)} className={secondary}>{showMap?'Tutup peta':'Pilih di peta'}</button></div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="text-xs font-medium">Latitude<input inputMode="decimal" value={draft.latitude} onChange={e=>{gps.cancel();change('latitude',e.target.value);}} className={inputClass+' mt-1'}/></label>
-            <label className="text-xs font-medium">Longitude<input inputMode="decimal" value={draft.longitude} onChange={e=>{gps.cancel();change('longitude',e.target.value);}} className={inputClass+' mt-1'}/></label>
+            <label className="text-xs font-medium">Lintang<input inputMode="decimal" value={draft.latitude} onChange={e=>{gps.cancel();change('latitude',e.target.value);}} className={inputClass+' mt-1'}/></label>
+            <label className="text-xs font-medium">Bujur<input inputMode="decimal" value={draft.longitude} onChange={e=>{gps.cancel();change('longitude',e.target.value);}} className={inputClass+' mt-1'}/></label>
           </div>
           {showMap&&!locked&&<><MapPicker latitude={previewPin?.latitude??-6.2} longitude={previewPin?.longitude??106.816666} onChange={(lat,lon)=>{if(busy.current||uncertain)return;gps.cancel();setDraft(d=>({...d,latitude:String(lat),longitude:String(lon)}));}}/><p className="text-xs text-[var(--text-secondary)]">Geser peta untuk menentukan titik lokasi; posisi awal peta bukan bukti GPS.</p></>}
           <div className="flex flex-wrap gap-2">
             {gps.status==='idle'&&<button type="button" onClick={gps.request} disabled={saving} className={secondary}>Gunakan GPS perangkat</button>}
-            <button type="button" disabled={saving} onClick={()=>{gps.cancel();setDraft(d=>({...d,latitude:'',longitude:''}));}} className={secondary}>Kosongkan pin</button>
+            <button type="button" disabled={saving} onClick={()=>{gps.cancel();setDraft(d=>({...d,latitude:'',longitude:''}));}} className={secondary}>Kosongkan titik lokasi</button>
           </div>
           {gps.status!=='idle'&&!locked&&<GpsPermissionRecoveryAlert status={gps.status} onRetry={gps.request} onCancel={gps.cancel} cancelLabel="Tutup"/>}
         </section>

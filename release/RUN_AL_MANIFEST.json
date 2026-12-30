@@ -1,0 +1,99 @@
+{
+  "release": "RUN-AL-20261230",
+  "baseline": "RUN-AK-20261230",
+  "baseline_zip_sha256": "807013a592ee380d90a1496c2a69b33042e1934260f02b8266a428bf85d03d46",
+  "prior_sql_files_preserved": 70,
+  "new_sql_files": 0,
+  "changes": [
+    {
+      "path": "RUN_AL_DEPLOYMENT_README.md",
+      "status": "added",
+      "sha256": "4ced6bb3755136c53dfb85465f4ace2ec5bd22a176cb17f30e2badf9163c3b48"
+    },
+    {
+      "path": "backend-src/app.ts",
+      "status": "modified",
+      "sha256": "244a7ceeacea2f5795b20185e91b82f3eaf34df3ec207541f8cc60be5c0ab719"
+    },
+    {
+      "path": "index.html",
+      "status": "modified",
+      "sha256": "38e34157121f429a1810c6d1c7e9c0e39aaacb85838bdb90541e125583e61e48"
+    },
+    {
+      "path": "public/fieldwork-release.json",
+      "status": "modified",
+      "sha256": "4222876b07bacb7aa9036a7f31ef3076fa2a31da5118b529b1f4f81c1b27b816"
+    },
+    {
+      "path": "src/pages/customers/CustomerDirectoryModal.tsx",
+      "status": "modified",
+      "sha256": "7c476490efbe8f54c965c0ad5a1df46862a7ab1a514fe262f59854a4e41c7ab6"
+    },
+    {
+      "path": "src/pages/customers/CustomersPage.tsx",
+      "status": "modified",
+      "sha256": "8edd2e083479272bfa8e43ba4ccfdd12f1638f3e3c03b1d08c084557622cd153"
+    },
+    {
+      "path": "src/pages/customers/KontrolRayapPage.tsx",
+      "status": "modified",
+      "sha256": "f6aea10c2a96be9d51c71f99f5aaee5c629892e7c66554cf9749ca353fc344ee"
+    },
+    {
+      "path": "src/shared/utils/riskEventDisplay.ts",
+      "status": "added",
+      "sha256": "ec2ecd30d5a459918f8e5084341f042069e4d53fe83859a6de9c6bda5c559b68"
+    },
+    {
+      "path": "src/shared/utils/riskMeta.ts",
+      "status": "modified",
+      "sha256": "5ea3808c826fc5504678b421a7121f857ae063c249640a7d0a2c37fb66892635"
+    },
+    {
+      "path": "src/widgets/admin/AdminDashboard.tsx",
+      "status": "modified",
+      "sha256": "d82eaf80e38b0912e7eb0d7acacbfcab52a5dfd96b49b3071a4a69e176540978"
+    },
+    {
+      "path": "src/widgets/admin/RiskConfigPanel.tsx",
+      "status": "modified",
+      "sha256": "fc34d23156b0bd266c0e2ddfea20be10624f92ada9a0bc03cd97e790826c30bc"
+    },
+    {
+      "path": "src/widgets/admin/TemplateSettingsPanel.tsx",
+      "status": "modified",
+      "sha256": "18f7efafab8200071cddaf843f5cf367aa002fc6216e43f96880015f0e539c8e"
+    },
+    {
+      "path": "src/widgets/common/AppLayout.tsx",
+      "status": "modified",
+      "sha256": "86d527c6d6c50930db1923380a54b239d06908cc4cf9091e1d5431527445593f"
+    },
+    {
+      "path": "tests/release-marker.test.ts",
+      "status": "modified",
+      "sha256": "1d4c84fbbb50afc4f03372f85c80f80d9e81f3593cfee7a70d03d5777a089866"
+    },
+    {
+      "path": "tests/run-ab-http-boundary.test.ts",
+      "status": "modified",
+      "sha256": "0219d6ffec15fc482bf38a3934a9afc565360ae62e62a27735b28f15b80e5aaf"
+    },
+    {
+      "path": "tests/run-al-language.test.ts",
+      "status": "added",
+      "sha256": "b60add980fc82eacfa39a37495457b6d852d6e82672205ba6214a7c321cc4acd"
+    },
+    {
+      "path": "tests/run-al-loading.test.ts",
+      "status": "added",
+      "sha256": "e4856f34fd0761d5602d51c91a5c509624c2d0ba7db7bb311feeefee65cbb382"
+    },
+    {
+      "path": "tests/run-al-sidebar.test.ts",
+      "status": "added",
+      "sha256": "3338f20eacdbc1f3b3ae3a47ab76400d619e96e3b1484c2dd9487ab30f7ab5a6"
+    }
+  ]
+}

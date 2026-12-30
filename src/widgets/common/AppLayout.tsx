@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/shared/lib/utils';
 import { MOTION_EASE, MOTION_SPRING } from '@/shared/lib/motion';
@@ -30,7 +30,7 @@ export interface AppLayoutProps {
 
 /**
  * AppLayout FieldWork — Mengadopsi Desain AdminShell RedesignFieldworkGuciMasLite (#173f30 Forest Green Sidebar):
- * - Desktop (>= 1280px): Rail 64px melebar ke 252px saat hover atau dapat dikunci terbuka.
+ * - Desktop (>= 1280px): Rail 64px atau panel 252px dengan tombol eksplisit; lebar mengikuti jarak konten.
  * - Tablet & mobile (< 1280px): Sidebar menggunakan drawer dengan tombol hamburger; tidak bergantung pada hover.
  * - Pencarian modul terpusat di Top Header (Ctrl+K) tanpa search bar ganda di dalam sidebar.
  */
@@ -46,8 +46,6 @@ export function AppLayout({
     onSidebarOpenChange,
 }: AppLayoutProps) {
     const [internalOpen, setInternalOpen] = useState(false);
-    const [isHovered, setIsHovered] = useState(false);
-    const [isTouchDevice, setIsTouchDevice] = useState(false);
     const [isDesktopLayout, setIsDesktopLayout] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1280);
     const [isPinnedDesktop, setIsPinnedDesktop] = useState<boolean>(() => {
         try {
@@ -58,13 +56,9 @@ export function AppLayout({
             return true;
         }
     });
-    const hoverTimeoutRef = useRef<number | null>(null);
 
     useEffect(() => {
         const updateDeviceHints = () => {
-            if (typeof window.matchMedia === 'function') {
-                setIsTouchDevice(window.matchMedia('(hover: none), (pointer: coarse)').matches);
-            }
             setIsDesktopLayout(window.innerWidth >= 1280);
         };
         updateDeviceHints();
@@ -73,7 +67,7 @@ export function AppLayout({
     }, []);
 
     const isSidebarOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
-    const isExpanded = isSidebarOpen || isHovered || isPinnedDesktop;
+    const isExpanded = isDesktopLayout ? isPinnedDesktop : isSidebarOpen;
 
     const setSidebarOpen = (val: boolean) => {
         setInternalOpen(val);
@@ -81,7 +75,7 @@ export function AppLayout({
     };
 
     useEffect(() => {
-        if (!isSidebarOpen) return;
+        if (isDesktopLayout || !isSidebarOpen) return;
         const handleEscape = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 setInternalOpen(false);
@@ -90,7 +84,7 @@ export function AppLayout({
         };
         window.addEventListener('keydown', handleEscape);
         return () => window.removeEventListener('keydown', handleEscape);
-    }, [isSidebarOpen, onSidebarOpenChange]);
+    }, [isDesktopLayout, isSidebarOpen, onSidebarOpenChange]);
 
     const togglePinDesktop = () => {
         const next = !isPinnedDesktop;
@@ -101,28 +95,6 @@ export function AppLayout({
             // ignore storage errors
         }
     };
-
-    const handleMouseEnter = () => {
-        if (typeof window !== 'undefined' && (window.innerWidth < 1280 || isTouchDevice)) return;
-        if (hoverTimeoutRef.current) window.clearTimeout(hoverTimeoutRef.current);
-        hoverTimeoutRef.current = window.setTimeout(() => {
-            setIsHovered(true);
-        }, 35);
-    };
-
-    const handleMouseLeave = () => {
-        if (hoverTimeoutRef.current) {
-            window.clearTimeout(hoverTimeoutRef.current);
-            hoverTimeoutRef.current = null;
-        }
-        setIsHovered(false);
-    };
-
-    useEffect(() => {
-        return () => {
-            if (hoverTimeoutRef.current) window.clearTimeout(hoverTimeoutRef.current);
-        };
-    }, []);
 
     useEffect(() => {
         let touchStartX = 0;
@@ -178,10 +150,6 @@ export function AppLayout({
     }, [isSidebarOpen]);
 
     const handleTabClick = (id: string) => {
-        if (isTouchDevice && !isExpanded && typeof window !== 'undefined' && window.innerWidth >= 1280) {
-            setSidebarOpen(true);
-            return;
-        }
         onTabChange(id);
         setSidebarOpen(false);
     };
@@ -213,13 +181,13 @@ export function AppLayout({
 
             <div className="flex flex-1 overflow-hidden relative">
                 <AnimatePresence>
-                    {isSidebarOpen && (
+                    {!isDesktopLayout && isSidebarOpen && (
                         <motion.div
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             transition={{ duration: 0.16, ease: MOTION_EASE.enter }}
-                            className="fixed inset-0 z-40 bg-[#0d1c13]/45 backdrop-blur-[1.5px]"
+                            className="fixed inset-0 z-40 bg-[#0d1c13]/45 backdrop-blur-[1.5px] xl:hidden"
                             aria-hidden="true"
                             onClick={() => setSidebarOpen(false)}
                         />
@@ -227,26 +195,15 @@ export function AppLayout({
                 </AnimatePresence>
 
                 {/* Sidebar dengan Gaya RedesignFieldworkGuciMasLite (#173f30 Deep Forest Green) */}
-                <motion.aside
+                <aside
                     aria-label="Navigasi Utama"
-                    onMouseEnter={handleMouseEnter}
-                    onMouseLeave={handleMouseLeave}
-                    initial={false}
-                    animate={{
-                        width: isExpanded ? 252 : 64,
-                    }}
-                    transition={{
-                        type: 'tween',
-                        duration: 0.2,
-                        ease: MOTION_EASE.enter,
-                    }}
+                    inert={!isDesktopLayout && !isSidebarOpen}
                     className={cn(
                         'fixed inset-y-0 left-0 z-50 bg-[#173f30] text-white border-r border-white/10 flex flex-col select-none overflow-hidden',
-                        'transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]',
+                        'w-[252px] transition-transform xl:transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]',
+                        isPinnedDesktop ? 'xl:w-[252px]' : 'xl:w-[64px]',
                         isSidebarOpen ? 'translate-x-0' : '-translate-x-full xl:translate-x-0',
-                        isExpanded && !isPinnedDesktop
-                            ? 'shadow-[10px_0_32px_rgba(13,28,19,0.28)]'
-                            : 'shadow-none'
+                        !isDesktopLayout && isSidebarOpen ? 'shadow-[10px_0_32px_rgba(13,28,19,0.28)]' : 'shadow-none'
                     )}
                 >
                     {/* Sidebar Head (Brand Mark 3 Batang Putih + Nama Perusahaan) */}
@@ -254,10 +211,10 @@ export function AppLayout({
                         <div className="flex items-center min-w-0">
                             <button
                                 type="button"
-                                onClick={() => setSidebarOpen(!isSidebarOpen)}
-                                aria-label={isSidebarOpen ? 'Tutup navigasi sidebar' : 'Buka navigasi sidebar'}
-                                aria-expanded={isSidebarOpen}
-                                title="Buka / Tutup Detail Menu Sidebar"
+                                onClick={() => isDesktopLayout ? togglePinDesktop() : setSidebarOpen(!isSidebarOpen)}
+                                aria-label={isExpanded ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
+                                aria-expanded={isExpanded}
+                                title={isExpanded ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
                                 className="brand-mark hover:opacity-95 transition-opacity cursor-pointer shrink-0"
                             >
                                 <span />
@@ -279,10 +236,7 @@ export function AppLayout({
                         {isExpanded && (
                             <button
                                 type="button"
-                                onClick={() => {
-                                    setSidebarOpen(false);
-                                    setIsHovered(false);
-                                }}
+                                onClick={() => setSidebarOpen(false)}
                                 className="xl:hidden w-8 h-8 rounded-lg border border-white/15 flex items-center justify-center text-[#c9d8cf] hover:bg-white/10 hover:text-white shrink-0"
                                 aria-label="Tutup Menu"
                             >
@@ -375,18 +329,19 @@ export function AppLayout({
                         <button
                             type="button"
                             onClick={() => {
-                                if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+                                if (!isDesktopLayout) {
                                     setSidebarOpen(!isSidebarOpen);
                                 } else {
                                     togglePinDesktop();
                                 }
                             }}
-                            aria-label={!isDesktopLayout ? 'Tutup menu navigasi' : isPinnedDesktop ? 'Ciutkan sidebar' : 'Kunci Sidebar Agar Tetap Terbuka'}
-                            title={!isDesktopLayout ? 'Tutup menu navigasi' : isPinnedDesktop ? 'Ciutkan sidebar (Mode Ringkas)' : 'Perluas & Kunci Sidebar'}
+                            aria-label={!isDesktopLayout ? 'Tutup menu navigasi' : isPinnedDesktop ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
+                            aria-expanded={isExpanded}
+                            title={!isDesktopLayout ? 'Tutup menu navigasi' : isPinnedDesktop ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
                             className="w-full h-9 flex items-center rounded-lg text-xs text-[#c9d8cf] hover:text-white hover:bg-white/8 transition-colors cursor-pointer overflow-hidden"
                         >
                             <div className="w-10 h-9 flex items-center justify-center shrink-0 text-[#9bc4a9]">
-                                {isPinnedDesktop || isSidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+                                {isExpanded ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
                             </div>
                             <span
                                 className={cn(
@@ -394,11 +349,11 @@ export function AppLayout({
                                     isExpanded ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-1.5 pointer-events-none'
                                 )}
                             >
-                                {!isDesktopLayout ? 'Tutup Menu' : isPinnedDesktop ? 'Ciutkan Sidebar' : 'Kunci Sidebar Terbuka'}
+                                {!isDesktopLayout ? 'Tutup Menu' : isPinnedDesktop ? 'Ciutkan Menu' : 'Perluas Menu'}
                             </span>
                         </button>
                     </div>
-                </motion.aside>
+                </aside>
 
                 <main
                     className={cn(

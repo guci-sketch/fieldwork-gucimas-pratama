@@ -30,7 +30,7 @@ const META: Record<RiskLevel, RiskLevelMeta> = {
     label: 'Risiko Tinggi',
     badgeClass: 'bg-[var(--status-flagged-bg)] text-[var(--status-flagged-text)] border-[var(--status-flagged-border)]',
     dotClass: 'bg-red-600',
-    description: 'Indikasi penyimpangan signifikan pada lokasi GPS, durasi, atau treatment.',
+    description: 'Indikasi penyimpangan signifikan pada lokasi GPS, durasi, atau tindakan pekerjaan.',
   },
   CRITICAL: {
     label: 'Kritis',
@@ -85,7 +85,7 @@ export const WORK_REPORT_STATUS_META: Record<WorkReportStatus, WorkReportStatusM
     status: 'WORKING',
     label: 'Sedang Dikerjakan',
     shortLabel: 'Berlangsung',
-    description: 'Teknisi sudah melakukan check-in GPS dan sedang mengerjakan treatment.',
+    description: 'Teknisi sudah melakukan check-in GPS dan sedang melaksanakan pekerjaan.',
     badgeClass: 'bg-[var(--status-working-bg)] text-[var(--status-working-text)] border-[var(--status-working-border)]',
     barColor: 'var(--chart-working)',
     dotClass: 'bg-blue-500',
