@@ -9,11 +9,14 @@ const admin = read('../src/widgets/admin/AdminDashboard.tsx')
 const field = read('../src/widgets/executor/ExecutorHome.tsx')
 const shell = read('../src/app/App.tsx')
 
-test('Thesis admin sidebar: six core operational menu IDs and role filter', () => {
+test('Thesis admin sidebar: six core operational menu IDs plus flag-gated QA cleanup and role filter', () => {
   const segment = admin.split('const ALL_ITEMS:')[1]?.split('// Petakan alias tab lama')[0]
   assert.ok(segment, 'Admin sidebar source not found')
   const ids = [...segment.matchAll(/\bid:\s*'([^']+)'/g)].map(m => m[1])
-  assert.deepEqual(ids, ['dashboard','reports','tracking','customers','approval','templates'])
+  assert.deepEqual(ids.filter(id => id !== 'qa-cleanup'), ['dashboard','reports','tracking','customers','approval','templates'])
+  assert.deepEqual(ids, ['dashboard','reports','tracking','customers','approval','qa-cleanup','templates'])
+  assert.match(segment, /\.\.\.\(qaCleanupEnabled \? \[\{\s*id: 'qa-cleanup' as const,[\s\S]*?roles: \['ADMIN'\][\s\S]*?\}\] : \[\]\)/)
+  assert.match(admin, /activeTab === 'qa-cleanup' && qaCleanupEnabled && user\?\.role === 'ADMIN'/)
   assert.equal(new Set(ids).size, ids.length)
   const blocks = [...segment.matchAll(/roles:\s*\[([^\]]+)\]/g)]
   assert.equal(blocks.length, ids.length)

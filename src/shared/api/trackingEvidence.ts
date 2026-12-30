@@ -1,3 +1,4 @@
+import { readCustomerPin } from '@/shared/utils/customerPin';
 import type { UserLocation, WorkReportStatus } from '@/entities/types';
 import type { supabase } from '@/shared/lib/supabase';
 import { reportDateBounds, reportDatePreset } from './adminReportFilters';
@@ -42,12 +43,7 @@ type CheckInRow = {
 };
 
 export function trackingCoordinates(latitude: unknown, longitude: unknown): { latitude: number; longitude: number } | null {
-  // Missing, NaN/Infinity and the legacy (0,0) placeholder are not GPS evidence.
-  if (typeof latitude !== 'number' || typeof longitude !== 'number' ||
-      !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-      Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
-      (latitude === 0 && longitude === 0)) return null;
-  return { latitude, longitude };
+  return readCustomerPin(latitude, longitude);
 }
 
 export function trackingAccuracy(value: unknown): number | undefined {

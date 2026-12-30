@@ -1,3 +1,4 @@
+import { readCustomerPin } from '@/shared/utils/customerPin';
 import type { WorkReport } from '@/entities/types';
 import { hasActualCheckout } from '@/shared/utils/pdfReportHelpers';
 
@@ -50,8 +51,7 @@ export function parseScheduleCoordinates(lat: string, lng: string): { latitude: 
   if (!hasLat || !hasLng) return null;
   const latitude = Number(lat);
   const longitude = Number(lng);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) return null;
-  return { latitude, longitude };
+  return readCustomerPin(latitude, longitude);
 }
 
 /** Quotation status describes the sale; it is not proof that work was completed. */

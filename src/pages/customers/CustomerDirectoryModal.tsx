@@ -1,4 +1,5 @@
 import {useRef,useState,type FormEvent} from 'react';
+import {readCustomerPin} from '@/shared/utils/customerPin';
 import {X,MapPin,Archive,RotateCcw} from 'lucide-react';
 import {ManagedModal} from '@/shared/ui/ManagedModal';
 import {MapPicker} from '@/widgets/common/MapPicker';
@@ -16,13 +17,15 @@ type Scope={companyId:string;actorId:string};
 export function CustomerDirectoryModal({target,scope,onClose,onSaved}:{target:DirectoryEditorTarget;scope:Scope;onClose:()=>void;onSaved:()=>void}){
   const [draft,setDraft]=useState(target.draft),[saving,setSaving]=useState(false),[error,setError]=useState(''),[showMap,setShowMap]=useState(false),[uncertain,setUncertain]=useState(false);
   const busy=useRef(false);
-  const change=(key:keyof DirectoryDraft,value:string)=>setDraft(d=>({...d,[key]:value}));
-  const gps=useGpsRequest('GPS_CUSTOMER',pos=>setDraft(d=>({...d,latitude:String(pos.coords.latitude),longitude:String(pos.coords.longitude)})));
+  const locked=saving||uncertain;
+  const change=(key:keyof DirectoryDraft,value:string)=>{if(!busy.current&&!uncertain)setDraft(d=>({...d,[key]:value}));};
+  const gps=useGpsRequest('GPS_CUSTOMER',pos=>{if(!busy.current&&!uncertain)setDraft(d=>({...d,latitude:String(pos.coords.latitude),longitude:String(pos.coords.longitude)}));});
+  const previewPin=draft.latitude.trim()&&draft.longitude.trim()?readCustomerPin(Number(draft.latitude),Number(draft.longitude)):null;
   const title=target.profile?'Ubah data pelanggan':target.anchorKey?'Kelola pelanggan dari riwayat':'Tambah pelanggan';
   async function submit(e:FormEvent){
     e.preventDefault(); if(busy.current||uncertain)return;
     let payload; try{payload=validateDirectoryDraft(draft);}catch(e){setError((e as Error).message);return;}
-    gps.cancel(); busy.current=true;setSaving(true);setError('');
+    gps.cancel(); busy.current=true;setSaving(true);setShowMap(false);setError('');
     try{
       await mutateCustomerDirectory(scope,target.profile?'update':target.anchorKey?'adopt':'create',target.profile,{...payload,anchor_key:target.anchorKey});
       onSaved();onClose();
@@ -34,9 +37,10 @@ export function CustomerDirectoryModal({target,scope,onClose,onSaved}:{target:Di
       <div><h2 className="text-xl font-semibold">{title}</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">Profil master Fieldwork; laporan dan penawaran lama tidak diubah.</p></div>
       <button type="button" disabled={saving} onClick={onClose} aria-label="Tutup formulir" className="min-h-10 min-w-10 grid place-items-center rounded-lg hover:bg-[var(--bg-tertiary)]"><X size={18}/></button>
     </div>
-    <form onSubmit={submit} className="flex min-h-0 flex-col">
+    <form onSubmit={submit} aria-busy={saving} className="flex min-h-0 flex-col">
       <div className="overflow-y-auto p-5 space-y-4">
-        {error&&<p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {error&&<p role="alert" className="rounded-lg border border-[var(--status-flagged-border)] bg-[var(--status-flagged-bg)] p-3 text-sm text-[var(--status-flagged-text)]">{error}</p>}
+        <fieldset disabled={locked} className="min-w-0 space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-xs font-medium sm:col-span-2">Nama pelanggan *<input data-dialog-initial-focus required maxLength={200} value={draft.name} onChange={e=>change('name',e.target.value)} className={inputClass+' mt-1'}/></label>
           <label className="block text-xs font-medium">Nama PIC<input maxLength={160} value={draft.pic_name} onChange={e=>change('pic_name',e.target.value)} className={inputClass+' mt-1'}/></label>
@@ -50,13 +54,14 @@ export function CustomerDirectoryModal({target,scope,onClose,onSaved}:{target:Di
             <label className="text-xs font-medium">Latitude<input inputMode="decimal" value={draft.latitude} onChange={e=>{gps.cancel();change('latitude',e.target.value);}} className={inputClass+' mt-1'}/></label>
             <label className="text-xs font-medium">Longitude<input inputMode="decimal" value={draft.longitude} onChange={e=>{gps.cancel();change('longitude',e.target.value);}} className={inputClass+' mt-1'}/></label>
           </div>
-          {showMap&&<><MapPicker latitude={draft.latitude.trim()&&Number.isFinite(Number(draft.latitude))&&Math.abs(Number(draft.latitude))<=90?Number(draft.latitude):-6.2} longitude={draft.longitude.trim()&&Number.isFinite(Number(draft.longitude))&&Math.abs(Number(draft.longitude))<=180?Number(draft.longitude):106.816666} onChange={(lat,lon)=>{gps.cancel();setDraft(d=>({...d,latitude:String(lat),longitude:String(lon)}));}}/><p className="text-xs text-[var(--text-secondary)]">Geser peta untuk menentukan titik lokasi; posisi awal peta bukan bukti GPS.</p></>}
+          {showMap&&!locked&&<><MapPicker latitude={previewPin?.latitude??-6.2} longitude={previewPin?.longitude??106.816666} onChange={(lat,lon)=>{if(busy.current||uncertain)return;gps.cancel();setDraft(d=>({...d,latitude:String(lat),longitude:String(lon)}));}}/><p className="text-xs text-[var(--text-secondary)]">Geser peta untuk menentukan titik lokasi; posisi awal peta bukan bukti GPS.</p></>}
           <div className="flex flex-wrap gap-2">
             {gps.status==='idle'&&<button type="button" onClick={gps.request} disabled={saving} className={secondary}>Gunakan GPS perangkat</button>}
             <button type="button" disabled={saving} onClick={()=>{gps.cancel();setDraft(d=>({...d,latitude:'',longitude:''}));}} className={secondary}>Kosongkan pin</button>
           </div>
-          {gps.status!=='idle'&&<GpsPermissionRecoveryAlert status={gps.status} onRetry={gps.request} onCancel={gps.cancel} cancelLabel="Tutup"/>}
+          {gps.status!=='idle'&&!locked&&<GpsPermissionRecoveryAlert status={gps.status} onRetry={gps.request} onCancel={gps.cancel} cancelLabel="Tutup"/>}
         </section>
+        </fieldset>
       </div>
       <div className="px-5 py-3 border-t border-[var(--border-subtle)] flex flex-wrap justify-end gap-2">
         <button type="button" disabled={saving} onClick={onClose} className={secondary}>{uncertain?'Tutup & muat ulang':'Batal'}</button>

@@ -1108,3 +1108,85 @@ details > summary::-webkit-details-marker {
 }
 .fw-customer-directory-modal { font-family: "Inter", "Segoe UI", system-ui, sans-serif; }
 .fw-customer-directory-modal h2 { font-family: "Outfit", "Inter", system-ui, sans-serif; }
+
+/* RUN-AJ — Admin-only contrast repairs. Dark brand fill is intentionally kept;
+   its on-color uses semantic inverse text rather than white (3.38:1). */
+html.dark .fw-admin-workspace .bg-\[var\(--accent\)\].text-white,
+html.dark .fw-customer-directory-modal .bg-\[var\(--accent\)\].text-white {
+  color: var(--text-inverse) !important;
+}
+.fw-customers-page .fw-customer-tone-info {
+  background-color: var(--status-working-bg);
+  color: var(--status-working-text);
+  border-color: var(--status-working-border);
+}
+.fw-customers-page .fw-customer-tone-warn {
+  background-color: var(--brand-gold-soft);
+  color: #86520b;
+  border-color: var(--status-draft-border);
+}
+.fw-customers-page .fw-customer-tone-success {
+  background-color: var(--status-completed-bg);
+  color: var(--status-completed-text);
+  border-color: var(--status-completed-border);
+}
+.fw-customers-page .fw-customer-selected-info {
+  background-color: #2d6285;
+  color: #fff;
+  border-color: #2d6285;
+}
+.fw-customers-page .fw-customer-selected-warn {
+  background-color: #86520b;
+  color: #fff;
+  border-color: #86520b;
+}
+html.dark .fw-customers-page .fw-customer-selected-info {
+  background-color: #93c5fd;
+  color: var(--text-inverse);
+  border-color: #93c5fd;
+}
+html.dark .fw-customers-page .fw-customer-selected-warn {
+  background-color: #fcd34d;
+  color: var(--text-inverse);
+  border-color: #fcd34d;
+}
+.fw-customers-page .fw-customer-warning-text { color: #86520b; }
+html.dark .fw-customers-page .fw-customer-tone-warn,
+html.dark .fw-customers-page .fw-customer-warning-text {
+  color: #fcd34d;
+}
+html.dark .fw-customers-page .text-emerald-700,
+html.dark .fw-customers-page .text-emerald-600 {
+  color: var(--status-completed-text) !important;
+}
+html.dark .fw-customers-page .text-sky-700,
+html.dark .fw-customers-page .text-blue-700,
+html.dark .fw-customers-page .text-blue-600 {
+  color: var(--status-working-text) !important;
+}
+html.dark .fw-customers-page .bg-sky-50,
+html.dark .fw-customers-page .bg-blue-100 {
+  background-color: var(--status-working-bg) !important;
+}
+html.dark .fw-customers-page .bg-red-50,
+html.dark .fw-customers-page .bg-red-100 {
+  background-color: var(--status-flagged-bg) !important;
+}
+html.dark .fw-customers-page .text-red-600,
+html.dark .fw-customers-page .text-red-700,
+html.dark .fw-customers-page .text-red-800 {
+  color: var(--status-flagged-text) !important;
+}
+html.dark .fw-customers-page .bg-slate-50\/70,
+html.dark .fw-customers-page .bg-slate-50\/90 {
+  background-color: var(--bg-secondary) !important;
+}
+.fw-customers-page :is(button,input,select,a):focus-visible,
+.fw-customer-directory-modal :is(button,input,select,textarea):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.fw-customers-page button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

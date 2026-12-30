@@ -1,0 +1,286 @@
+{
+  "release": "RUN-AJ-20261229",
+  "baseline": "RUN-AI-20261229",
+  "prior_sql_files_preserved": 57,
+  "changes": [
+    {
+      "path": ".env.example",
+      "sha256": "7cae582643743eeb6eab0a8fe213d6c55f34718765044c4cbb474241f6c02ef4",
+      "status": "modified"
+    },
+    {
+      "path": "RUN_AJ_DEPLOYMENT_README.md",
+      "sha256": "bf752e9189f3df5c255ae24ad7451bff67a33cd0b8bad0d596e5c7ae40986d65",
+      "status": "added"
+    },
+    {
+      "path": "backend-src/app.ts",
+      "sha256": "f25afac92123423673500a93e1dfffabc759b0bf3731b85909d225f39361c61d",
+      "status": "modified"
+    },
+    {
+      "path": "index.html",
+      "sha256": "e9e484d9a18b135ab4d56d86b31f6a10e06138c7d093a1ffe46b2e066e885d66",
+      "status": "modified"
+    },
+    {
+      "path": "public/fieldwork-release.json",
+      "sha256": "205c1a3243aefe11421a13937832913205e57a2c584c92884166d1d95741183b",
+      "status": "modified"
+    },
+    {
+      "path": "release/RUN-AJ/01_SHARED_PREFLIGHT_READONLY.sql",
+      "sha256": "749bcd9e1e5c91c62f0ea30f3903229fce43a323bdee9f08aed410de0060904f",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/02_LEDGER_HARDEN_SHARED.sql",
+      "sha256": "606a826aab0419a5bfa920f941dca7622d3348867dd695972b0f8bc84b64bdab",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/03_CUSTOMER_DIRECTORY_SHARED.sql",
+      "sha256": "33d9b0f51e814ba2cc52ab358ea6d6533a852dba85828a34526cb69fa128f933",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/04_GPS_SHARED_INSTALL.sql",
+      "sha256": "e0ba0b9308e8a39eadc88e1f1bd07193de8b2cfb6c7cfef5e8d80018505357d7",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/05_SHARED_VERIFY_READONLY.sql",
+      "sha256": "f68de0f047ce694141202e5579238c6ce3acfad839b59f8716f063a83fd6c7f1",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/06_GPS_SHARED_POLICY.sql",
+      "sha256": "52afa9682211718baefe51657e72d29cc7a17c32d555adcb065b5368fcb5c76d",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/07_GPS_REVERT_SHARED.sql",
+      "sha256": "3ea1866557d2a4576c25d1c05642c8302db951ac370d859516ecbdd17f795721",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/08_GPS_STATUS_READONLY.sql",
+      "sha256": "ccce9220ec6a43ad2b460c5a18abf4db7ae9f14aadd3d01e9f98720a71c7be37",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/10_RUN_AJ_CLEANUP_SHARED_APPLY.sql",
+      "sha256": "918956f8f35587f39ed00b5b8f9743ca42bc50f5a7514460e9e32cc12b02d4c3",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/11_RUN_AJ_CLEANUP_VERIFY_READONLY.sql",
+      "sha256": "703ffbc2812cf4f1e36b3c750f3b83def00cdf544fa53c9480b90f1eb2f34992",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/12_RUN_AJ_CLEANUP_ENROLL_OWNER_ONLY.sql",
+      "sha256": "35fe9028ba5b536b371594bfb9277067304a9a151a503d0085850eb645f1fd3a",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/13_RUN_AJ_CLEANUP_PAUSE_OWNER_ONLY.sql",
+      "sha256": "15a50fa1855fbfe6184a60d25710ea2a3a28e7d3d51f80c913632f20f19d97c5",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/CLEANUP_RUNBOOK.md",
+      "sha256": "ad1c8aea19c09d95712beaa5a81392f609e478c45b27f76394d8e35f1888519e",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/PRD_BLUEPRINT_WBS.md",
+      "sha256": "5646d702f42b4eded9e55ba44db3403f774ad9789eb77a97a0393bb7304aeaa9",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/QA_GO_LIVE_CHECKLIST.md",
+      "sha256": "c5d137a7e74b7bdc54feea9febcf76d4b9109fb93858fd1de380f5b48d356c2c",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/QA_NIA_UI_FIXES.md",
+      "sha256": "89fd952bb7ad42541171007aa8192a3cba16cb8f7efb6f905e7e51c7c663f7f6",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/QA_SHARED_SQL_STATIC.log",
+      "sha256": "548c11fd450cd7b082a43a8e6516202da76a9864106fae3fe7a448db1e1bc918",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/QA_SHARED_SQL_STATIC.py",
+      "sha256": "f9aa32db1a16084942ce040b9447c9eb2661c9751c0239f83112089a35346836",
+      "status": "added"
+    },
+    {
+      "path": "release/RUN-AJ/SHARED_SQL_RUNBOOK.md",
+      "sha256": "906da7c0a169686c418e53d8a1ad017c31999bf86ef20b3ea84e5fb8714a18be",
+      "status": "added"
+    },
+    {
+      "path": "src/app/index.css",
+      "sha256": "cffa967d796208339f7f34090356aa7ca3a127439ab1d9b992d986053c8d7f17",
+      "status": "modified"
+    },
+    {
+      "path": "src/pages/customers/CustomerDirectoryModal.tsx",
+      "sha256": "f59aa9522be0dcb84660fd60f9f912b4f0c8b2d25b8c1e162c02e2e9800924b4",
+      "status": "modified"
+    },
+    {
+      "path": "src/pages/customers/CustomersPage.tsx",
+      "sha256": "3660a3a1786deaa446cf6978349221e558a982c0460b89031cea74c31628825a",
+      "status": "modified"
+    },
+    {
+      "path": "src/pages/customers/customerDirectoryModel.ts",
+      "sha256": "40cf4f9568f07a6ebd2d28f8dbba3d9b297df5683d52beda8c37511b24885b37",
+      "status": "modified"
+    },
+    {
+      "path": "src/pages/customers/customerIdentity.test.ts",
+      "sha256": "5a759eadaf032b08ffb2f6c93b97a836cdb882e4412cb99d7525c15fbd3b8415",
+      "status": "added"
+    },
+    {
+      "path": "src/pages/customers/customerIdentity.ts",
+      "sha256": "714169cc90d3fb5460e68f98308b60f365ee00e76014fc73f26a336f7cbb0eac",
+      "status": "added"
+    },
+    {
+      "path": "src/pages/customers/customerListPresentation.test.ts",
+      "sha256": "dd3be45a2eeb7279a661d0fd82322b4c9f0c2d2a4be7e189b2dd45993d91f310",
+      "status": "added"
+    },
+    {
+      "path": "src/pages/customers/customerListPresentation.ts",
+      "sha256": "bddbbfb34a211b725244b53d7b4a8bcee4571897ed04b016a9b1afd295ee9d4f",
+      "status": "added"
+    },
+    {
+      "path": "src/pages/customers/customerWorkStatus.ts",
+      "sha256": "718dcd152780f86392ebd88dfc4d9eaa3720ba3199e207f02a9db2c4523ea15f",
+      "status": "modified"
+    },
+    {
+      "path": "src/pages/qa-cleanup/QaCleanupPage.tsx",
+      "sha256": "d988b0e3262cea53cca8e61d24337c414e00da4e4169467d44eaa7e2046064d3",
+      "status": "added"
+    },
+    {
+      "path": "src/pages/qa-cleanup/qaCleanupApi.ts",
+      "sha256": "ff0c67f1cae1757b81e6dfba25daa198db3145c2d9c5233d531d8fe0a3dfd48f",
+      "status": "added"
+    },
+    {
+      "path": "src/pages/qa-cleanup/qaCleanupModel.test.ts",
+      "sha256": "eff6a07c47dc55835caa1e579939ca3ca6a65cbc38d1d9ad15539efaf1ec20bc",
+      "status": "added"
+    },
+    {
+      "path": "src/pages/qa-cleanup/qaCleanupModel.ts",
+      "sha256": "e5c58dfffab56eb7bab062cc121ce441adf2fa20ab4045cbb5375a3abd510bfb",
+      "status": "added"
+    },
+    {
+      "path": "src/shared/api/admin.ts",
+      "sha256": "45074bbba1feb000d026157a274d5d76f374524367caffadb7ee7c77eccabed2",
+      "status": "modified"
+    },
+    {
+      "path": "src/shared/api/qaArchiveVisibility.test.ts",
+      "sha256": "ed5ef6c597f6b24955057c4736391c64beae7b583e81a2a11aac2998d6a4ee7b",
+      "status": "added"
+    },
+    {
+      "path": "src/shared/api/qaArchiveVisibility.ts",
+      "sha256": "37c28dce173aa9c61c7fffdb5610450835d5af97caa3280bf46909ac1de9c912",
+      "status": "added"
+    },
+    {
+      "path": "src/shared/api/trackingEvidence.ts",
+      "sha256": "2a670dd1643b3cfedae825a1b783639944330bc258ccc0eba0387c0df8806b41",
+      "status": "modified"
+    },
+    {
+      "path": "src/shared/hooks/useTheme.ts",
+      "sha256": "63bebf7957569c6b0650f2544812cc00b7d91d8bdd9293106d98f8cf8edb5d4d",
+      "status": "modified"
+    },
+    {
+      "path": "src/shared/utils/customerPin.test.ts",
+      "sha256": "236b5d6b2c6028e400c923116f9d39f4f410bfd0a281505190df2fa5af5f3a73",
+      "status": "added"
+    },
+    {
+      "path": "src/shared/utils/customerPin.ts",
+      "sha256": "e70117b6e2a181e4212f194d92e9c8e447b8216f38de4812ec43e19dc463c59e",
+      "status": "added"
+    },
+    {
+      "path": "src/widgets/admin/AdminDashboard.tsx",
+      "sha256": "79915101b8dbcc1faa9c9156481f7cf7fc1fea768822046c80343584bc2a7c01",
+      "status": "modified"
+    },
+    {
+      "path": "src/widgets/admin/RiskConfigPanel.tsx",
+      "sha256": "943aba1da88382c9e60988a9e752b4fcfa94a2b34b9fedb095ea05fd0ab11be2",
+      "status": "modified"
+    },
+    {
+      "path": "src/widgets/admin/dashboardReportData.test.ts",
+      "sha256": "3194ab2d50d5c8b424205eeb19744e0d6de0731ad285ef5935e2557156461b85",
+      "status": "modified"
+    },
+    {
+      "path": "src/widgets/admin/dashboardReportData.ts",
+      "sha256": "0ea16171b9633e19b6db4dda2ced7effe896c4b5bf333258892ad5535f70828d",
+      "status": "modified"
+    },
+    {
+      "path": "tests/full-menu.test.ts",
+      "sha256": "1503b5d2ca50ac7931718af7789346c36e002b2639076a5b7fc2933e6ed9105d",
+      "status": "modified"
+    },
+    {
+      "path": "tests/release-marker.test.ts",
+      "sha256": "b228c6a5170b030146bf420fd03873cca020e77b15247212caa7088b310ec292",
+      "status": "modified"
+    },
+    {
+      "path": "tests/run-ab-http-boundary.test.ts",
+      "sha256": "ea84090fcc77c044e27192b312d8ebce51f926173c438321da7515bcadd637cd",
+      "status": "modified"
+    },
+    {
+      "path": "tests/run-aj-overlay-contract.test.ts",
+      "sha256": "5110dd5c1020693c2fa4ef5323553fa855645963b2d857f313618a94e7eb6726",
+      "status": "added"
+    }
+  ],
+  "removed": [],
+  "verification": {
+    "tests": 678,
+    "passed": 671,
+    "failed": 0,
+    "skipped": 7,
+    "timezones": [
+      "Asia/Jakarta",
+      "UTC"
+    ],
+    "typecheck": "PASS",
+    "build_off": "PASS",
+    "build_on": "PASS",
+    "db_static_pass": 52,
+    "db_readonly_preflight": "PASS baseline",
+    "db_mutating_runtime": "NOT RUN",
+    "staging_AJ": "NOT RUN",
+    "production": "HOLD"
+  }
+}

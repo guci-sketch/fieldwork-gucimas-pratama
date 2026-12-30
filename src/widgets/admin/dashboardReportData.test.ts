@@ -24,7 +24,11 @@ function fakeClient(rows: Row[], failField?: string): typeof supabase {
       in(field: 'status', values: string[]) {
         assert.equal(field, 'status'); predicates.push(r => values.includes(r[field])); return query;
       },
-      not(field: keyof Row, op: string, value: null) {
+      not(field: keyof Row, op: string, value: null | string) {
+        if(op==='in' && typeof value==='string') {
+          assert.equal(field,'id'); const ids=value.slice(1,-1).split(',');
+          predicates.push(r => !ids.includes(r.id)); return query;
+        }
         assert.equal(op, 'is'); assert.equal(value, null);
         predicates.push(r => r[field] !== null && r[field] !== undefined); return query;
       },
@@ -116,4 +120,21 @@ test('AD-16: flagged checkout counts as finished while evidence-less reviewed/fl
 test('dashboard refuses an empty tenant or failed severity query instead of returning an incomplete queue', async () => {
   await assert.rejects(() => fetchDashboardReportData('', {} as typeof supabase), /Perusahaan aktif/);
   await assert.rejects(() => fetchDashboardReportData('a', fakeClient([], 'risk_level')), /Data dashboard belum dapat dimuat/);
+});
+
+test('AJ: archived verified terminal fixture excluded from all operational dashboard queries; other tenant and active work stay scoped', async () => {
+  const archived='00000000-0000-4000-8000-000000000001';
+  const active='00000000-0000-4000-8000-000000000002';
+  const date='2026-12-29T00:00:00Z';
+  const rows:Row[]=[
+    {id:archived,company_id:'a',status:'COMPLETED',risk_level:'HIGH_RISK',risk_score:60,created_at:date,check_out_at:date},
+    {id:active,company_id:'a',status:'WORKING',risk_score:0,created_at:date},
+    {id:'other',company_id:'b',status:'READY',risk_score:0,created_at:date}
+  ];
+  const existing=await fetchDashboardReportData('a',fakeClient(rows));
+  assert.equal(existing.completed,1);
+  const clean=await fetchDashboardReportData('a',fakeClient(rows),[archived]);
+  assert.equal(clean.completed,0); assert.equal(clean.working,1); assert.equal(clean.ready,0);
+  assert.deepEqual(clean.recent.map(r=>r.id),[active]); assert.deepEqual(clean.priority.map(r=>r.id),[active]);
+  assert.equal(rows.length,3);
 });

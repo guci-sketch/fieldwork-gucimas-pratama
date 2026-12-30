@@ -2,6 +2,9 @@ import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { useGpsRequest } from '@/shared/hooks/useGpsRequest';
 import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
 import { Fragment, useState, useEffect, useMemo, useRef } from "react";
+import { hasCustomerPin, optionalCustomerPin, readCustomerPin } from '@/shared/utils/customerPin';
+import { buildLegacyIdentity, canLinkDirectoryHistory, directoryCustomerViewKey, type LegacyLocation } from './customerIdentity';
+import { effectiveCustomerViewMode, customerListState } from './customerListPresentation';
 import { customerWorkStatus, customerQuotationStatusLabel, parseScheduleCoordinates, mergeCustomerServices, countCompletedCustomerVisits, type CustomerVisitEvidence } from './customerWorkStatus';
 import { parseControlDate, todayInJakarta } from './controlDate';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
@@ -34,7 +37,7 @@ import { fetchMyProjects, createProject, PartialProjectCreationError } from '@/s
 import { resolveProjectCompanyId, resolveScheduledExecutor, UNASSIGNED_TASK_OPTION } from '@/shared/utils/reportAssignment';
 
 import { customerDirectoryEnabled, readCustomerDirectory } from './customerDirectoryApi';
-import { directoryAliases, groupDirectoryAliases, type DirectoryProfile } from './customerDirectoryModel';
+import { customerNameKey, directoryAliases, groupDirectoryAliases, type DirectoryProfile } from './customerDirectoryModel';
 import { CustomerDirectoryModal, CustomerArchiveModal, type DirectoryEditorTarget } from './CustomerDirectoryModal';
 
 interface ControlChecklist {
@@ -89,6 +92,8 @@ interface DerivedCustomer {
     warranties: WarrantyInfo[]; activeWarranty: WarrantyInfo | null;
     needsAdminDetails?: boolean;
     directoryProfile?: DirectoryProfile;
+    legacyAmbiguous?: boolean;
+    historyNeedsReconciliation?: boolean;
     checklists: ControlChecklist[];
 }
 
@@ -263,9 +268,10 @@ function EditCustomerProfileModal({
             ? customer.wilayah
             : extractWilayah(customer.address || "")
     );
-    const [lat, setLat] = useState<number>(customer.latitude || -6.200000);
-    const [lng, setLng] = useState<number>(customer.longitude || 106.816666);
-    const [hasCoords, setHasCoords] = useState<boolean>(Boolean(customer.latitude && customer.longitude));
+    const initialPin = readCustomerPin(customer.latitude, customer.longitude);
+    const [lat, setLat] = useState<number>(initialPin?.latitude ?? -6.200000);
+    const [lng, setLng] = useState<number>(initialPin?.longitude ?? 106.816666);
+    const [hasCoords, setHasCoords] = useState<boolean>(initialPin !== null);
 
     // Address search state (Google Maps style autocomplete)
     const [searchQuery, setSearchQuery] = useState("");
@@ -326,6 +332,10 @@ function EditCustomerProfileModal({
         customerGps.cancel();
         if (!name.trim()) {
             setSaveError("Nama pelanggan wajib diisi.");
+            return;
+        }
+        if (hasCoords && !readCustomerPin(lat, lng)) {
+            setSaveError("Isi pasangan koordinat yang valid atau kosongkan pin.");
             return;
         }
         setSaving(true);
@@ -613,6 +623,8 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
     customer: DerivedCustomer; indexNumber: number; expanded: boolean; onToggle: () => void; onAddChecklist: () => void; onEditProfile: () => void; onScheduleTechnician: () => void; onArchive?: () => void;
 }) {
     const archived = Boolean(customer.directoryProfile?.archived_at);
+    const editBlocked = archived || Boolean(customer.legacyAmbiguous);
+    const pin = readCustomerPin(customer.latitude, customer.longitude);
     const lastCl = [...customer.checklists].sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())[0];
     const latestW = customer.activeWarranty ?? customer.warranties[0] ?? null;
     const isOverdue = (latestW && !latestW.isActive) || lastCl?.hasilKontrol === "darurat";
@@ -623,8 +635,8 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
     const hasPest = customer.jasaDigunakan.some(j => j.toLowerCase().includes("pest") || j.toLowerCase().includes("hama")) || customer.services.some(s => s.kategori === "PCO");
 
     const avatarToneCls = hasTermite
-        ? "bg-amber-50/90 border-amber-200/80 text-amber-800"
-        : "bg-sky-50/90 border-sky-200/80 text-sky-800";
+        ? "fw-customer-tone-warn"
+        : "fw-customer-tone-info";
 
     const cardBorderCls = isOverdue
         ? "border-red-200/90 bg-white hover:border-red-300"
@@ -688,6 +700,9 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                         <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">
                             {customer.address || "Alamat lokasi belum dilengkapi"}
                         </p>
+                        {(customer.legacyAmbiguous || customer.historyNeedsReconciliation) && (
+                            <p className="text-xs font-medium fw-customer-warning-text">Riwayat nama/lokasi perlu direkonsiliasi; tidak digabung otomatis.</p>
+                        )}
 
                         <div className="flex items-center gap-3 flex-wrap pt-0.5">
                             {customer.wa ? (
@@ -723,12 +738,12 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                         </span>
                         <div className="flex flex-wrap items-center gap-1 mt-1">
                             {hasTermite && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-amber-50 text-amber-800 border border-amber-200/80">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold fw-customer-tone-warn border">
                                     Anti Rayap
                                 </span>
                             )}
                             {(hasPest || !hasTermite) && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-sky-50 text-sky-800 border border-sky-200/80">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold fw-customer-tone-info border">
                                     Pest Control
                                 </span>
                             )}
@@ -744,14 +759,14 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                             Titik Lokasi
                         </span>
                         <div className="flex items-center gap-1.5 mt-1">
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${customer.latitude && customer.longitude ? "bg-emerald-500" : "bg-amber-500"}`} />
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${pin ? "bg-emerald-500" : "bg-amber-500"}`} />
                             <p className="text-xs font-bold text-slate-800 truncate">
-                                {customer.latitude && customer.longitude ? "Pin GPS Aktif" : "Belum Ada Pin"}
+                                {pin ? "Pin GPS Aktif" : "Belum Ada Pin"}
                             </p>
                         </div>
                         <p className="text-[10.5px] font-mono text-slate-500 truncate mt-0.5">
-                            {customer.latitude && customer.longitude
-                                ? `${customer.latitude.toFixed(4)}, ${customer.longitude.toFixed(4)}`
+                            {pin
+                                ? `${pin.latitude.toFixed(4)}, ${pin.longitude.toFixed(4)}`
                                 : "Perlu ditandai"}
                         </p>
                     </div>
@@ -777,8 +792,8 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                 <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 pt-1 2xl:pt-0 border-t 2xl:border-t-0 border-slate-200/60">
                     <button
                         type="button"
-                        disabled={archived} onClick={e => { e.stopPropagation(); if (!archived) onEditProfile(); }}
-                        className="h-8 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer transition-colors"
+                        disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onEditProfile(); }}
+                        className="min-h-10 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer transition-colors"
                         title="Ubah profil dan lokasi pelanggan"
                     >
                         Ubah Data
@@ -786,15 +801,15 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                     <button
                         type="button"
                         disabled={archived} onClick={e => { e.stopPropagation(); if (!archived) onScheduleTechnician(); }}
-                        className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer transition-colors shadow-2xs inline-flex items-center gap-1"
+                        className="min-h-10 px-3 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer transition-colors shadow-2xs inline-flex items-center gap-1"
                         title="Jadwalkan kunjungan teknisi"
                     >
                         <Send size={12} /> Jadwalkan
                     </button>
                     <button
                         type="button"
-                        disabled={archived} onClick={e => { e.stopPropagation(); if (!archived) onAddChecklist(); }}
-                        className="h-8 px-3 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer transition-colors shadow-2xs"
+                        disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onAddChecklist(); }}
+                        className="min-h-10 px-3 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer transition-colors shadow-2xs"
                         title="Catat tindak lanjut kontrol"
                     >
                         Catat Kontrol
@@ -838,20 +853,20 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                                 </div>
                             </div>
                         )}
-                        {customer.latitude && customer.longitude ? (
+                        {pin ? (
                             <div className="flex items-center gap-2 text-xs">
                                 <Crosshair size={12} className="text-emerald-600 shrink-0" />
                                 <span className="text-slate-600">
-                                    Titik Koordinat: <strong className="font-mono text-emerald-700">{customer.latitude.toFixed(6)}, {customer.longitude.toFixed(6)}</strong>
+                                    Titik Koordinat: <strong className="font-mono text-emerald-700">{pin.latitude.toFixed(6)}, {pin.longitude.toFixed(6)}</strong>
                                 </span>
-                                <a href={`https://www.google.com/maps?q=${customer.latitude},${customer.longitude}`}
+                                <a href={`https://www.google.com/maps?q=${pin.latitude},${pin.longitude}`}
                                     target="_blank" rel="noopener noreferrer"
                                     className="text-emerald-600 hover:underline font-semibold text-[10px] flex items-center gap-0.5 ml-1">
                                     <ExternalLink size={10} /> Google Maps
                                 </a>
                                 <button
                                     type="button"
-                                    disabled={archived} onClick={e => { e.stopPropagation(); if (!archived) onEditProfile(); }}
+                                    disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onEditProfile(); }}
                                     className="text-blue-600 hover:underline font-semibold text-[10px] flex items-center gap-0.5 ml-1 cursor-pointer"
                                 >
                                     <Edit3 size={10} /> Ubah Pin
@@ -863,7 +878,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                                 <span className="text-slate-400 italic">Titik GPS belum ditandai</span>
                                 <button
                                     type="button"
-                                    disabled={archived} onClick={e => { e.stopPropagation(); if (!archived) onEditProfile(); }}
+                                    disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onEditProfile(); }}
                                     className="text-blue-600 hover:underline font-semibold text-[10px] flex items-center gap-0.5 ml-1 cursor-pointer"
                                 >
                                     + Tandai di Peta
@@ -927,7 +942,7 @@ function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklis
                             <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1">
                                 <ClipboardCheck size={10} /> Kontrol Berkala
                             </p>
-                            <button disabled={archived} onClick={e => { e.stopPropagation(); if (!archived) onAddChecklist(); }}
+                            <button disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onAddChecklist(); }}
                                 className="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
                                 + Tambah
                             </button>
@@ -1028,8 +1043,9 @@ function ScheduleToTechnicianModal({
     const [startTime, setStartTime] = useState("09:00");
     const [radius, setRadius] = useState(100);
     const [address, setAddress] = useState(fullAddr);
-    const [latitude, setLatitude] = useState(customer.latitude != null ? String(customer.latitude) : "");
-    const [longitude, setLongitude] = useState(customer.longitude != null ? String(customer.longitude) : "");
+    const pin = readCustomerPin(customer.latitude, customer.longitude);
+    const [latitude, setLatitude] = useState(pin ? String(pin.latitude) : "");
+    const [longitude, setLongitude] = useState(pin ? String(pin.longitude) : "");
     const [notes, setNotes] = useState(
         [
             customer.wa ? `Kontak PIC/WA: ${customer.wa}` : "",
@@ -1262,11 +1278,11 @@ function ScheduleToTechnicianModal({
                                 Koordinat GPS Check-In
                             </span>
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                customer.latitude && customer.longitude
+                                pin
                                     ? "bg-emerald-100 text-emerald-700"
                                     : "bg-amber-100 text-amber-700"
                             }`}>
-                                {customer.latitude && customer.longitude ? "Dari Pin Pelanggan" : "Belum ada pin — lokasi ditentukan saat check-in"}
+                                {pin ? "Dari Pin Pelanggan" : "Belum ada pin — lokasi ditentukan saat check-in"}
                             </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
@@ -1719,7 +1735,24 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
     const [onlyMissingPin, setOnlyMissingPin] = useState(false);
     const [serviceFilter, setServiceFilter] = useState<"ALL" | "AR" | "PCO">("ALL");
     const [showReminderSettings, setShowReminderSettings] = useState(false);
-    const [customerViewMode, setCustomerViewMode] = useState<'card' | 'table'>(() => typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'table' : 'card');
+    const [preferredCustomerView, setCustomerViewMode] = useState<'card' | 'table'>('table');
+    const customerPageRef = useRef<HTMLDivElement>(null);
+    const [customerPageWidth, setCustomerPageWidth] = useState(0);
+    useEffect(() => {
+        const el = customerPageRef.current;
+        if (!el) return;
+        const measure = () => setCustomerPageWidth(el.clientWidth);
+        measure();
+        if (typeof ResizeObserver !== 'undefined') {
+            const ro = new ResizeObserver(measure);
+            ro.observe(el);
+            return () => ro.disconnect();
+        }
+        window.addEventListener('resize', measure);
+        return () => window.removeEventListener('resize', measure);
+    }, []);
+    const customerViewMode = effectiveCustomerViewMode(preferredCustomerView,customerPageWidth);
+    const tableAvailable = customerPageWidth > 760;
     const [contractReminderEnabled, setContractReminderEnabled] = useState(true);
     const [reminderDays1, setReminderDays1] = useState(14);
     const [reminderDays2, setReminderDays2] = useState(30);
@@ -2095,9 +2128,11 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
 
     useEffect(() => { setDirectoryEditor(null); setArchiveTarget(null); setShowArchived(false); load(); }, [user]);
 
-    const readyDirectoryScope = () => user && !loading && !projectLoadError && scheduleDataScope === `${user.uid}:${user.companyId}`
+    const directoryDataReady = Boolean(user && !loading && !projectLoadError && scheduleDataScope === `${user.uid}:${user.companyId}`);
+    const readyDirectoryScope = () => user && directoryDataReady
         ? { companyId:user.companyId, actorId:user.uid } : null;
     const openCustomerEditor = (c?:DerivedCustomer) => {
+        if(c?.legacyAmbiguous || !readyDirectoryScope()) return;
         if (!directoryActive) { if(c) setEditCustomerTarget(c); else setShowAddManualModal(true); return; }
         if(c?.directoryProfile?.archived_at) return;
         const scope=readyDirectoryScope(); if(!scope) return;
@@ -2105,7 +2140,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
         const category=p?.category ?? (c?.jasaDigunakan.some(j=>j.toLowerCase().includes('rayap'))?'AR':'PCO');
         setDirectoryEditor({...scope,target:{profile:p,anchorKey:c&&!p?c.id:undefined,draft:{
             name:c?.name??'',address:c?.addressFull.filter(Boolean).join(', ')??'',pic_name:c?.up??'',phone:c?.wa??'',
-            category,latitude:c?.latitude!=null?String(c.latitude):'',longitude:c?.longitude!=null?String(c.longitude):'',
+            category,latitude:c&&hasCustomerPin(c)?String(c.latitude):'',longitude:c&&hasCustomerPin(c)?String(c.longitude):'',
         }}});
     };
     const openArchive=(c:DerivedCustomer)=>{
@@ -2130,8 +2165,11 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
         const map = new Map<string, DerivedCustomer>();
         const now = new Date();
 
+        const quoteSite = (q:Quotation):LegacyLocation => ({sourceId:'quote:'+q.id,name:q.kepadaNama,address:(q.kepadaAlamatLines??[]).filter(Boolean).join(', '),latitude:q.latitude,longitude:q.longitude});
+        const projectSite = (p:any):LegacyLocation => ({sourceId:'project:'+p.id,name:String(p.client_name || p.project_name || "").trim(),address:String(p.address||''),latitude:p.latitude,longitude:p.longitude});
+        const identity=buildLegacyIdentity([...quotations.map(quoteSite),...fieldProjects.map(projectSite)]);
         quotations.forEach(q => {
-            const key = q.kepadaNama.trim().toLowerCase().replace(/\s+/g, "_");
+            const key = identity.key(quoteSite(q));
             if (!map.has(key)) {
                 const addr0 = q.kepadaAlamatLines?.[0] ?? "";
                 map.set(key, {
@@ -2140,8 +2178,8 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                     addressFull: q.kepadaAlamatLines ?? [],
                     up: q.kepadaUp, wa: q.kepadaWa ?? "",
                     wilayah: extractWilayah(addr0),
-                    latitude: q.latitude,
-                    longitude: q.longitude,
+                    ...optionalCustomerPin(q.latitude,q.longitude),
+                    legacyAmbiguous: identity.isAmbiguous(q.kepadaNama),
                     services: [], totalQuotations: 0, totalDeal: 0,
                     lastServiceDate: null, jasaDigunakan: [],
                     warranties: [], activeWarranty: null, checklists: [],
@@ -2149,8 +2187,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             }
             const c = map.get(key)!;
             c.totalQuotations++;
-            if (!c.latitude && q.latitude) c.latitude = q.latitude;
-            if (!c.longitude && q.longitude) c.longitude = q.longitude;
+            if (!hasCustomerPin(c) && readCustomerPin(q.latitude,q.longitude)) Object.assign(c,optionalCustomerPin(q.latitude,q.longitude));
 
             const jasa = LAYANAN_CONFIG[q.jenisLayanan]?.label.split("—")[1]?.trim() ?? q.jenisLayanan;
             c.services.push({
@@ -2196,7 +2233,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
         fieldProjects.forEach((p: any) => {
             const cName = String(p.client_name || p.project_name || "").trim();
             if (!cName) return;
-            const key = cName.toLowerCase().replace(/\s+/g, "_");
+            const key = identity.key(projectSite(p));
             const isTermite = p.service_type === "TERMITE_CONTROL";
             const svcLabel = isTermite ? "Anti Rayap" : "Pest Control";
             const reportRows = Array.isArray(p.work_reports) ? p.work_reports : p.work_reports ? [p.work_reports] : [];
@@ -2266,8 +2303,8 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                     up: picName,
                     wa: customerPhone,
                     wilayah: extractWilayah(addr),
-                    latitude: typeof p.latitude === "number" && p.latitude !== 0 ? p.latitude : undefined,
-                    longitude: typeof p.longitude === "number" && p.longitude !== 0 ? p.longitude : undefined,
+                    ...optionalCustomerPin(p.latitude,p.longitude),
+                    legacyAmbiguous: identity.isAmbiguous(cName),
                     services: uniqueServiceEntries,
                     totalQuotations: uniqueServiceEntries.length,
                     totalDeal: countCompletedCustomerVisits(uniqueServiceEntries),
@@ -2280,8 +2317,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 });
             } else {
                 const existing = map.get(key)!;
-                if (!existing.latitude && typeof p.latitude === "number" && p.latitude !== 0) existing.latitude = p.latitude;
-                if (!existing.longitude && typeof p.longitude === "number" && p.longitude !== 0) existing.longitude = p.longitude;
+                if (!hasCustomerPin(existing) && readCustomerPin(p.latitude,p.longitude)) Object.assign(existing,optionalCustomerPin(p.latitude,p.longitude));
                 if (!existing.up && picName) existing.up = picName;
                 if (!existing.wa && customerPhone) existing.wa = customerPhone;
                 if (!existing.jasaDigunakan.includes(svcLabel)) existing.jasaDigunakan.push(svcLabel);
@@ -2298,16 +2334,23 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
         const aliasToAnchor = new Map<string,string>();
         if (directoryActive && user && scheduleDataScope === `${user.uid}:${user.companyId}`) {
             for (const profile of directoryProfiles.filter(p=>p.company_id===user.companyId)) {
-                const matches=groupDirectoryAliases(map,profile);
+                const aliases=directoryAliases(profile);
+                const candidates=groupDirectoryAliases(map,profile);
+                const matches=candidates.filter(([,c])=>canLinkDirectoryHistory(profile.address,c.addressFull.filter(Boolean).join(', ')));
+                const conflict=aliases.some(key=>identity.ambiguousNames.has(key)) || matches.length!==candidates.length;
+                for(const [,c] of candidates) if(!matches.some(([,m])=>m===c)) { c.legacyAmbiguous=true; c.historyNeedsReconciliation=true; }
+                const masterKey=directoryCustomerViewKey(profile.id);
                 const historical=matches.map(([,c])=>c);
                 const services=historical.reduce<ServiceRecord[]>((all,c)=>mergeCustomerServices(all,c.services),[]);
                 const warranties=[...new Map(historical.flatMap(c=>c.warranties).map(w=>[w.quotationId,w])).values()];
                 const dates=historical.map(c=>c.lastServiceDate).filter((d):d is Date=>d!==null);
                 for(const [key] of matches) map.delete(key);
-                for(const key of directoryAliases(profile)) aliasToAnchor.set(key,profile.anchor_key);
-                map.set(profile.anchor_key,{
-                    id:profile.anchor_key,name:profile.name,address:profile.address,addressFull:[profile.address],up:profile.pic_name,wa:profile.phone,
-                    wilayah:extractWilayah(profile.address),latitude:profile.latitude??undefined,longitude:profile.longitude??undefined,
+                for(const key of aliases) {
+                    if (!identity.ambiguousNames.has(key) && (!map.has(key))) aliasToAnchor.set(key,masterKey);
+                }
+                map.set(masterKey,{
+                    id:masterKey,name:profile.name,address:profile.address,addressFull:[profile.address],up:profile.pic_name,wa:profile.phone,
+                    wilayah:extractWilayah(profile.address),...optionalCustomerPin(profile.latitude,profile.longitude),historyNeedsReconciliation:conflict,
                     services,totalQuotations:services.length,totalDeal:countCompletedCustomerVisits(services),
                     lastServiceDate:dates.sort((a,b)=>b.getTime()-a.getTime())[0]??null,
                     jasaDigunakan:[...new Set([...historical.flatMap(c=>c.jasaDigunakan),profile.category==='AR'?'Anti Rayap':'Pest Control'])],
@@ -2324,13 +2367,13 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
         return map;
     }, [quotations, fieldProjects, checklists, directoryActive, directoryProfiles, scheduleDataScope, user]);
 
-    const missingPinCustomers = useMemo(
-        () => Array.from(customerMap.values()).filter(c => !c.directoryProfile?.archived_at && (!c.latitude || !c.longitude)),
-        [customerMap]
-    );
+    const activeDirectoryCustomers=useMemo(()=>Array.from(customerMap.values()).filter(c=>!c.directoryProfile?.archived_at),[customerMap]);
+    const archivedDirectoryCustomers=useMemo(()=>Array.from(customerMap.values()).filter(c=>Boolean(c.directoryProfile?.archived_at)),[customerMap]);
+    const scopeCustomers=directoryActive&&showArchived?archivedDirectoryCustomers:activeDirectoryCustomers;
+    const missingPinCustomers = useMemo(() => scopeCustomers.filter(c => !hasCustomerPin(c)), [scopeCustomers]);
 
     const customers = useMemo(() => {
-        let result = Array.from(customerMap.values()).filter(c=>Boolean(c.directoryProfile?.archived_at) === (directoryActive && showArchived));
+        let result = [...scopeCustomers];
         if (serviceFilter === "AR") {
             result = result.filter(c =>
                 c.services.some(s => s.kategori === "AR") ||
@@ -2343,7 +2386,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             );
         }
         if (filterWarranty) result = result.filter(c => c.activeWarranty?.isActive);
-        if (onlyMissingPin) result = result.filter(c => !c.latitude || !c.longitude);
+        if (onlyMissingPin) result = result.filter(c => !hasCustomerPin(c));
         const s = debouncedSearch.trim().toLowerCase();
         if (s) result = result.filter(c =>
             c.name.toLowerCase().includes(s) || (c.directoryProfile?.aliases.some(a=>a.replace(/_/g," ").includes(s))??false) ||
@@ -2358,7 +2401,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             : (b.services[0]?.tanggal?.getTime() ?? 0) - (a.services[0]?.tanggal?.getTime() ?? 0)
         );
         return result;
-    }, [customerMap, serviceFilter, filterWarranty, onlyMissingPin, debouncedSearch, sortBy, directoryActive, showArchived]);
+    }, [scopeCustomers, serviceFilter, filterWarranty, onlyMissingPin, debouncedSearch, sortBy]);
     const pagedCustomers = useMemo(
         () => customers.slice((page - 1) * pageSize, page * pageSize),
         [customers, page, pageSize],
@@ -2369,7 +2412,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
     }, [page, customerTotalPages]);
 
     const { totalCustomers, activeWarranties, expiringWarranties, arCustomerCount, pcoCustomerCount, pinnedCustomerCount } = useMemo(() => {
-        const allCustomers = Array.from(customerMap.values()).filter(c=>!c.directoryProfile?.archived_at);
+        const allCustomers = scopeCustomers;
         return {
             totalCustomers: allCustomers.length,
             activeWarranties: allCustomers.filter(c => c.activeWarranty?.isActive).length,
@@ -2382,12 +2425,14 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 c.services.some(s => s.kategori === "PCO") ||
                 c.jasaDigunakan.some(j => !j.toLowerCase().includes("rayap"))
             ).length,
-            pinnedCustomerCount: allCustomers.filter(c => Boolean(c.latitude && c.longitude)).length,
+            pinnedCustomerCount: allCustomers.filter(hasCustomerPin).length,
         };
-    }, [customerMap]);
+    }, [scopeCustomers]);
+    const filtersActive=Boolean(debouncedSearch.trim()||serviceFilter!=='ALL'||filterWarranty||onlyMissingPin);
+    const listState=customerListState({ready:directoryDataReady,error:projectLoadError,filtersActive,archived:directoryActive&&showArchived,count:customers.length});
 
     return (
-        <div className="space-y-5">
+        <div ref={customerPageRef} className="fw-customers-page space-y-5 min-w-0" aria-busy={loading}>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)]">
@@ -2398,17 +2443,17 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    {user?.role !== "MARKETING" && (
+                    {hubTab==="master"&&user?.role !== "MARKETING" && (
                         <button
                             type="button"
-                            onClick={() => openCustomerEditor()} disabled={directoryActive && !readyDirectoryScope()}
+                            onClick={() => openCustomerEditor()} disabled={!directoryDataReady}
                             className="h-9 px-3.5 text-xs font-semibold bg-[var(--accent)] text-white rounded-lg hover:bg-[var(--accent-hover)] transition-colors cursor-pointer shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Tambah Pelanggan
                         </button>
                     )}
-                    <button
-                        type="button"
+                    {hubTab==="master"&&<button
+                        type="button" disabled={!directoryDataReady||customers.length===0}
                         onClick={() => {
                             const rows = customers.map((c, idx) => ({
                                 No_Urut: idx + 1,
@@ -2420,7 +2465,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                                 Total_Kunjungan: c.totalDeal,
                                 Layanan: c.jasaDigunakan.join(", ") || "-",
                                 Status_Garansi: c.activeWarranty?.isActive ? `Aktif (${c.activeWarranty.daysRemaining} hari)` : "Tidak Ada",
-                                Koordinat: c.latitude && c.longitude ? `${c.latitude}, ${c.longitude}` : "Belum Ada Pin",
+                                Koordinat: hasCustomerPin(c) ? `${c.latitude}, ${c.longitude}` : "Belum Ada Pin",
                             }));
                             const ws = XLSX.utils.json_to_sheet(rows);
                             const wb = XLSX.utils.book_new();
@@ -2429,9 +2474,9 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                         }}
                         className="h-9 px-3 text-xs font-semibold bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
                     >
-                        Unduh Excel ({customers.length})
-                    </button>
-                    {!directoryActive && <><button
+                        Unduh Excel ({directoryDataReady?customers.length:'—'})
+                    </button>}
+                    {hubTab==="master"&&!directoryActive && <><button
                         type="button"
                         onClick={downloadTemplate}
                         className="h-9 px-3 text-xs font-semibold bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
@@ -2449,13 +2494,13 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-card)] p-1.5 rounded-xl border border-[var(--border-subtle)]">
                 <div className="flex flex-wrap items-center gap-1.5">
                     {([
-                        { id: "master", label: `Daftar & Lokasi Pelanggan (${totalCustomers})` },
+                        { id: "master", label: `Daftar & Lokasi Pelanggan (${directoryDataReady?activeDirectoryCustomers.length:'—'})` },
                         { id: "garansi", label: "Jadwal Kontrol & Garansi" },
                     ] as const).map(t => (
                         <button
                             key={t.id}
                             type="button"
-                            onClick={() => setHubTab(t.id)}
+                            aria-pressed={hubTab===t.id} onClick={() => setHubTab(t.id)}
                             className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 hubTab === t.id
                                     ? "bg-[var(--accent)] text-white shadow-2xs"
@@ -2560,25 +2605,28 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             <>
 
             {directoryActive && <div className="flex flex-wrap items-center gap-2">
-                <button type="button" aria-pressed={!showArchived} onClick={()=>{setShowArchived(false);setPage(1);setExpandedId(null);}} className={`min-h-9 rounded-lg border px-3 text-sm font-semibold ${!showArchived?'bg-[var(--accent)] text-white':'bg-[var(--bg-card)] text-[var(--text-primary)]'}`}>Aktif ({totalCustomers})</button>
-                <button type="button" aria-pressed={showArchived} onClick={()=>{setShowArchived(true);setPage(1);setExpandedId(null);}} className={`min-h-9 rounded-lg border px-3 text-sm font-semibold ${showArchived?'bg-[var(--accent)] text-white':'bg-[var(--bg-card)] text-[var(--text-primary)]'}`}>Arsip ({directoryProfiles.filter(p=>p.archived_at).length})</button>
-                <span className="text-xs text-[var(--text-secondary)]">Pelanggan dari penawaran dan proyek tetap terbaca. Kelola profil untuk mengarsipkan. Impor riwayat penawaran belum tersedia di mode master ini.</span>
+                <button type="button" aria-pressed={!showArchived} onClick={()=>{setShowArchived(false);setPage(1);setExpandedId(null);}} className={`min-h-9 rounded-lg border px-3 text-sm font-semibold ${!showArchived?'bg-[var(--accent)] text-white':'bg-[var(--bg-card)] text-[var(--text-primary)]'}`}>Aktif ({directoryDataReady?activeDirectoryCustomers.length:'—'})</button>
+                <button type="button" aria-pressed={showArchived} onClick={()=>{setShowArchived(true);setPage(1);setExpandedId(null);}} className={`min-h-9 rounded-lg border px-3 text-sm font-semibold ${showArchived?'bg-[var(--accent)] text-white':'bg-[var(--bg-card)] text-[var(--text-primary)]'}`}>Arsip ({directoryDataReady?archivedDirectoryCustomers.length:'—'})</button>
+                <span className="text-xs text-[var(--text-secondary)]">Pelanggan dari penawaran dan proyek tetap terbaca. Pelanggan master dapat dikelola dan diarsipkan.</span>
             </div>}
-            {/* ── 3 Kartu Ringkasan dengan Aksen Warna Semantik yang Nyaman di Mata ── */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Ringkasan menghitung seluruh data pada lingkup aktif/arsip sebelum filter. */}
+            <p className="text-xs text-[var(--text-secondary)]">{directoryActive&&showArchived?'Ringkasan arsip (sebelum filter)':'Ringkasan pelanggan aktif (sebelum filter)'}</p>
+            {!directoryDataReady?<div role="status" className="grid grid-cols-1 sm:grid-cols-3 gap-3" aria-label={projectLoadError?'Ringkasan tidak tersedia':'Ringkasan sedang dimuat'}>
+                {['Pelanggan & lokasi','Cakupan layanan','Garansi & kontrol'].map(label=><div key={label} className="clean-card min-h-28 p-4 border border-[var(--border-subtle)]"><p className="text-xs font-semibold text-[var(--text-secondary)]">{label}</p><p className="mt-3 text-sm text-[var(--text-secondary)]">{projectLoadError?'Tidak tersedia':'Memuat…'}</p></div>)}
+            </div>:<div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] border-l-4 border-l-sky-500 rounded-xl p-4">
                     <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                             Total Pelanggan &amp; Lokasi
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/70 text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded-md fw-customer-tone-info border text-[10px] font-semibold">
                             {pinnedCustomerCount}/{totalCustomers} Pin GPS
                         </span>
                     </div>
                     <p className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-1">{totalCustomers}</p>
                     <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                        {missingPinCustomers.length === 0
-                            ? "Seluruh lokasi kerja sudah memiliki koordinat GPS"
+                        {totalCustomers===0?'Belum ada lokasi pada lingkup ini':missingPinCustomers.length === 0
+                            ? "Seluruh lokasi pada lingkup ini sudah memiliki koordinat GPS"
                             : `${missingPinCustomers.length} pelanggan belum memiliki titik GPS`}
                     </p>
                 </div>
@@ -2589,10 +2637,10 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                             Cakupan Layanan
                         </span>
                         <div className="flex items-center gap-1">
-                            <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80 text-[10px] font-semibold">
+                            <span className="px-2 py-0.5 rounded-md fw-customer-tone-warn border text-[10px] font-semibold">
                                 {arCustomerCount} Anti Rayap
                             </span>
-                            <span className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200/80 text-[10px] font-semibold">
+                            <span className="px-2 py-0.5 rounded-md fw-customer-tone-info border text-[10px] font-semibold">
                                 {pcoCustomerCount} Pest Control
                             </span>
                         </div>
@@ -2601,27 +2649,27 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                         {arCustomerCount + pcoCustomerCount}
                     </p>
                     <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                        Riwayat pengerjaan Anti Rayap &amp; Pest Control
+                        Kategori layanan pada profil dan riwayat
                     </p>
                 </div>
 
                 <div className="clean-card bg-[var(--bg-card)] border border-[var(--border-subtle)] border-l-4 border-l-emerald-500 rounded-xl p-4">
                     <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            Garansi &amp; Kontrol Aktif
+                            Garansi &amp; Kontrol
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[10px] font-semibold">
-                            Terpantau
+                        <span className="px-2 py-0.5 rounded-md fw-customer-tone-success border text-[10px] font-semibold">
+                            {activeWarranties>0?"Terpantau":"Belum ada"}
                         </span>
                     </div>
                     <p className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-1">{activeWarranties}</p>
                     <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                        {expiringWarranties > 0 ? `${expiringWarranties} mendekati jadwal kontrol` : "Masa garansi berjalan normal"}
+                        {activeWarranties===0?'Tidak ada garansi aktif pada lingkup ini':expiringWarranties > 0 ? `${expiringWarranties} mendekati jadwal kontrol` : "Masa garansi berjalan normal"}
                     </p>
                 </div>
-            </div>
+            </div>}
 
-            {expiringWarranties > 0 && (
+            {directoryDataReady && expiringWarranties > 0 && (
                 <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
                     <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
                     <div>
@@ -2638,13 +2686,13 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 <Search size={16} className="text-slate-400 shrink-0" />
                 <input
                     className="flex-1 text-sm bg-transparent outline-none text-slate-800 placeholder:text-slate-400"
-                    placeholder="Cari nama pelanggan, alamat lokasi, wilayah, atau layanan..."
+                    aria-label="Cari pelanggan" placeholder="Cari nama pelanggan, alamat lokasi, wilayah, atau layanan..."
                     value={searchQ}
                     onChange={e => { setSearchQ(e.target.value); setPage(1); }}
                     autoComplete="off"
                 />
                 {searchQ && (
-                    <button onClick={() => { setSearchQ(""); setPage(1); }} className="text-slate-400 hover:text-slate-600 shrink-0 p-0.5 rounded">
+                    <button type="button" aria-label="Hapus pencarian" onClick={() => { setSearchQ(""); setPage(1); }} className="min-h-10 min-w-10 grid place-items-center text-slate-400 hover:text-slate-600 shrink-0 rounded">
                         <X size={14} />
                     </button>
                 )}
@@ -2654,66 +2702,66 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             <div className="flex items-center gap-2 flex-wrap">
                 <button
                     type="button"
-                    onClick={() => { setServiceFilter("ALL"); setPage(1); }}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    aria-pressed={serviceFilter==="ALL"} onClick={() => { setServiceFilter("ALL"); setPage(1); }}
+                    className={`min-h-10 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                         serviceFilter === "ALL"
                             ? "bg-[var(--accent)] text-white border-[var(--accent)]"
                             : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                     }`}
                 >
-                    Semua Layanan ({totalCustomers})
+                    Semua Layanan ({directoryDataReady?totalCustomers:'—'})
                 </button>
 
                 <button
                     type="button"
-                    onClick={() => { setServiceFilter(v => v === "AR" ? "ALL" : "AR"); setPage(1); }}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    aria-pressed={serviceFilter==="AR"} onClick={() => { setServiceFilter(v => v === "AR" ? "ALL" : "AR"); setPage(1); }}
+                    className={`min-h-10 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                         serviceFilter === "AR"
-                            ? "bg-amber-600 text-white border-amber-600"
-                            : "bg-amber-50/70 text-amber-800 border-amber-200 hover:bg-amber-100/70"
+                            ? "fw-customer-selected-warn"
+                            : "fw-customer-tone-warn hover:brightness-95"
                     }`}
                 >
-                    Anti Rayap ({arCustomerCount})
+                    Anti Rayap ({directoryDataReady?arCustomerCount:'—'})
                 </button>
 
                 <button
                     type="button"
-                    onClick={() => { setServiceFilter(v => v === "PCO" ? "ALL" : "PCO"); setPage(1); }}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    aria-pressed={serviceFilter==="PCO"} onClick={() => { setServiceFilter(v => v === "PCO" ? "ALL" : "PCO"); setPage(1); }}
+                    className={`min-h-10 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                         serviceFilter === "PCO"
-                            ? "bg-sky-600 text-white border-sky-600"
-                            : "bg-sky-50/70 text-sky-800 border-sky-200 hover:bg-sky-100/70"
+                            ? "fw-customer-selected-info"
+                            : "fw-customer-tone-info hover:brightness-95"
                     }`}
                 >
-                    Pest Control ({pcoCustomerCount})
+                    Pest Control ({directoryDataReady?pcoCustomerCount:'—'})
                 </button>
 
                 <span className="h-4 w-px bg-slate-200 mx-0.5 hidden sm:inline-block" />
 
                 <button
-                    onClick={() => { setFilterWarranty(v => !v); setPage(1); }}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    type="button" aria-pressed={filterWarranty} onClick={() => { setFilterWarranty(v => !v); setPage(1); }}
+                    className={`min-h-10 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                         filterWarranty
-                            ? "bg-emerald-600 text-white border-emerald-600"
+                            ? "bg-[var(--accent)] text-white border-[var(--accent)]"
                             : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                     }`}>
-                    Bergaransi ({activeWarranties})
+                    Bergaransi ({directoryDataReady?activeWarranties:'—'})
                 </button>
 
-                {missingPinCustomers.length > 0 && (
+                {(missingPinCustomers.length > 0 || onlyMissingPin) && (
                     <button
-                        onClick={() => { setOnlyMissingPin(v => !v); setPage(1); }}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        type="button" aria-pressed={onlyMissingPin} onClick={() => { setOnlyMissingPin(v => !v); setPage(1); }}
+                        className={`min-h-10 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                             onlyMissingPin
-                                ? "bg-amber-600 text-white border-amber-600"
+                                ? "fw-customer-selected-warn"
                                 : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                         }`}>
-                        Belum Ada Pin GPS ({missingPinCustomers.length})
+                        Belum Ada Pin GPS ({directoryDataReady?missingPinCustomers.length:'—'})
                     </button>
                 )}
 
                 <select
-                    value={sortBy}
+                    aria-label="Urutkan pelanggan" value={sortBy}
                     onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(1); }}
                     className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-100">
                     <option value="date">Terbaru</option>
@@ -2738,11 +2786,11 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                 )}
 
                 {/* View Mode Toggle: Card View vs Table View */}
-                <div className="ml-auto flex items-center gap-1.5">
+                <div className="ml-auto flex flex-wrap items-center gap-2" role="group" aria-label="Tampilan daftar pelanggan">
                     <button
                         type="button"
                         aria-pressed={customerViewMode==="card"} onClick={() => setCustomerViewMode("card")}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        className={`min-h-11 px-3 rounded-lg text-xs font-bold border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                             customerViewMode === "card"
                                 ? "bg-[var(--accent)] text-white border-[var(--accent)]"
                                 : "bg-white text-slate-600 border-slate-200"
@@ -2752,8 +2800,8 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                     </button>
                     <button
                         type="button"
-                        aria-pressed={customerViewMode==="table"} onClick={() => setCustomerViewMode("table")}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        aria-pressed={customerViewMode==="table"} disabled={!tableAvailable} title={!tableAvailable?"Tabel tersedia saat area daftar cukup lebar":undefined} onClick={() => setCustomerViewMode("table")}
+                        className={`min-h-11 px-3 rounded-lg text-xs font-bold border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                             customerViewMode === "table"
                                 ? "bg-[var(--accent)] text-white border-[var(--accent)]"
                                 : "bg-white text-slate-600 border-slate-200"
@@ -2762,29 +2810,28 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                         Tampilan Tabel
                     </button>
                     <span className="text-xs text-slate-400 font-medium ml-1">
-                        {loading ? "..." : `${customers.length} pelanggan`}
+                        {directoryDataReady ? `${customers.length} pelanggan` : '— pelanggan'}
                     </span>
+                    {!tableAvailable&&<span className="text-xs text-[var(--text-secondary)]">Kartu digunakan saat ruang daftar sempit.</span>}
                 </div>
             </div>
 
-            {loading ? (
-                <div className="flex items-center justify-center py-16 text-slate-400">
+            {listState==='loading' ? (
+                <div role="status" className="flex items-center justify-center py-16 text-[var(--text-secondary)]">
                     <Loader2 size={24} className="animate-spin mr-2" /> Memuat data pelanggan...
                 </div>
-            ) : projectLoadError ? (
+            ) : listState==='error' ? (
                 <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
                     <p>{projectLoadError}</p>
                     <button type="button" onClick={load} className="shrink-0 rounded-lg border border-amber-300 px-3 py-2 font-semibold">Muat Ulang</button>
                 </div>
-            ) : customers.length === 0 ? (
+            ) : listState!=='results' ? (
                 <div className="flex flex-col items-center justify-center py-16 text-slate-400 text-center">
                     <p className="font-medium text-slate-500">
-                        {debouncedSearch || filterWarranty ? "Pelanggan tidak ditemukan" : showArchived ? "Belum ada pelanggan di arsip" : "Belum ada data pelanggan"}
+                        {listState==='filtered-empty'?"Pelanggan tidak ditemukan":listState==='archived-empty'?"Belum ada pelanggan di arsip":"Belum ada data pelanggan"}
                     </p>
                     <p className="text-sm mt-1">
-                        {debouncedSearch || filterWarranty
-                            ? "Coba ubah kata kunci pencarian atau filter."
-                            : showArchived ? "Pelanggan yang diarsipkan akan muncul di sini." : directoryActive ? "Tambahkan pelanggan secara langsung dari master Fieldwork." : "Tambahkan pelanggan baru atau impor dari Excel untuk lokasi pelaporan kerja."}
+                        {listState==='filtered-empty'?"Coba ubah kata kunci pencarian atau filter.":listState==='archived-empty'?"Pelanggan yang diarsipkan akan muncul di sini.":directoryActive?"Tambahkan pelanggan secara langsung dari master Fieldwork.":"Tambahkan pelanggan baru atau impor dari Excel untuk lokasi pelaporan kerja."}
                     </p>
                 </div>
             ) : (
@@ -2799,24 +2846,24 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                                 <tbody className="divide-y divide-[var(--border-subtle)]">
                                     {pagedCustomers.map((c,idx)=><Fragment key={c.id}>
                                         <tr className="hover:bg-[var(--bg-tertiary)]/50 align-top">
-                                            <td className="px-3 py-3 fw-data-cell"><p className="font-semibold">{c.name}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{c.address||'Alamat belum diisi'}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{c.wilayah} · {c.latitude!=null&&c.longitude!=null?'Pin tersedia':'Belum ada pin'}</p>{directoryActive&&<span className="inline-block mt-1 text-xs font-medium text-[var(--text-secondary)]">{c.directoryProfile?(c.directoryProfile.archived_at?'Arsip':'Master Fieldwork'):'Penawaran / proyek'}</span>}</td>
+                                            <td className="px-3 py-3 fw-data-cell"><p className="font-semibold">{c.name}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{c.address||'Alamat belum diisi'}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{c.wilayah} · {hasCustomerPin(c)?'Pin tersedia':'Belum ada pin'}</p>{directoryActive&&<span className="inline-block mt-1 text-xs font-medium text-[var(--text-secondary)]">{c.directoryProfile?(c.directoryProfile.archived_at?'Arsip':'Master Fieldwork'):'Penawaran / proyek'}</span>}{(c.legacyAmbiguous||c.historyNeedsReconciliation)&&<p className="mt-1 text-xs font-medium fw-customer-warning-text">Riwayat nama/lokasi perlu direkonsiliasi.</p>}</td>
                                             <td className="px-3 py-3 fw-data-cell"><p>{c.up||'—'}</p><p className="text-xs mt-1 text-[var(--text-secondary)]">{c.wa||'—'}</p></td>
                                             <td className="px-3 py-3 fw-data-cell font-semibold">{c.totalDeal} Kunjungan selesai</td>
                                             <td className="px-3 py-3 fw-data-cell">{c.activeWarranty?.isActive?<span className="text-emerald-700 font-medium">Aktif · {c.activeWarranty.daysRemaining} hari</span>:'—'}</td>
                                             <td className="px-3 py-2"><div className="flex flex-wrap gap-1.5">
                                                 <button type="button" aria-expanded={expandedId===c.id} onClick={()=>setExpandedId(prev=>prev===c.id?null:c.id)} className="min-h-9 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-semibold">{expandedId===c.id?'Tutup':'Detail'}</button>
-                                                {!c.directoryProfile?.archived_at&&<><button type="button" onClick={()=>openCustomerEditor(c)} className="min-h-9 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-semibold">Ubah</button><button type="button" onClick={()=>openSchedule(c)} className="min-h-9 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-semibold text-white">Jadwalkan</button></>}
+                                                {!c.directoryProfile?.archived_at&&<><button type="button" disabled={c.legacyAmbiguous} title={c.legacyAmbiguous?'Nama/lokasi perlu direkonsiliasi terlebih dahulu':undefined} onClick={()=>openCustomerEditor(c)} className="min-h-9 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-semibold">Ubah</button><button type="button" onClick={()=>openSchedule(c)} className="min-h-9 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-semibold text-white">Jadwalkan</button></>}
                                                 {directoryActive&&c.directoryProfile&&<button type="button" onClick={()=>openArchive(c)} className="min-h-9 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-semibold">{c.directoryProfile.archived_at?'Pulihkan':'Arsipkan'}</button>}
                                             </div></td>
                                         </tr>
-                                        {expandedId===c.id&&<tr><td colSpan={5} className="p-2"><CustomerCard customer={c} indexNumber={(page-1)*pageSize+idx+1} expanded onToggle={()=>setExpandedId(null)} onAddChecklist={()=>!c.directoryProfile?.archived_at&&setChecklistTarget(c)} onEditProfile={()=>openCustomerEditor(c)} onScheduleTechnician={()=>openSchedule(c)} onArchive={directoryActive&&c.directoryProfile?()=>openArchive(c):undefined}/></td></tr>}
+                                        {expandedId===c.id&&<tr><td colSpan={5} className="p-2"><CustomerCard customer={c} indexNumber={(page-1)*pageSize+idx+1} expanded onToggle={()=>setExpandedId(null)} onAddChecklist={()=>!c.directoryProfile?.archived_at&&!c.legacyAmbiguous&&setChecklistTarget(c)} onEditProfile={()=>openCustomerEditor(c)} onScheduleTechnician={()=>openSchedule(c)} onArchive={directoryActive&&c.directoryProfile?()=>openArchive(c):undefined}/></td></tr>}
                                     </Fragment>)}
                                 </tbody>
                             </table>
                         </div>}
                         <div className={customerViewMode==='table'?'fw-customer-table-fallback space-y-3':'space-y-3'}>
                             {pagedCustomers.map((c,idx)=><CustomerCard key={c.id} customer={c} indexNumber={(page-1)*pageSize+idx+1} expanded={expandedId===c.id}
-                                onToggle={()=>setExpandedId(prev=>prev===c.id?null:c.id)} onAddChecklist={()=>!c.directoryProfile?.archived_at&&setChecklistTarget(c)} onEditProfile={()=>openCustomerEditor(c)} onScheduleTechnician={()=>openSchedule(c)}
+                                onToggle={()=>setExpandedId(prev=>prev===c.id?null:c.id)} onAddChecklist={()=>!c.directoryProfile?.archived_at&&!c.legacyAmbiguous&&setChecklistTarget(c)} onEditProfile={()=>openCustomerEditor(c)} onScheduleTechnician={()=>openSchedule(c)}
                                 onArchive={directoryActive&&c.directoryProfile?()=>openArchive(c):undefined}/>)}
                         </div>
                     </div>
@@ -2834,7 +2881,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                             <div className="flex items-center gap-1.5">
                                 <span className="text-[var(--text-muted)]">· Tampilkan:</span>
                                 <select
-                                    value={pageSize}
+                                    aria-label="Jumlah pelanggan per halaman" value={pageSize}
                                     onChange={e => {
                                         setPageSize(Number(e.target.value));
                                         setPage(1);
@@ -2964,7 +3011,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             {!directoryActive && importPreviewRows && (
                 <BulkImportPreviewModal
                     rows={importPreviewRows}
-                    existingNames={new Set(Array.from(customerMap.keys()))}
+                    existingNames={new Set(Array.from(customerMap.values()).map(c=>customerNameKey(c.name)))}
                     onConfirm={handleConfirmImport}
                     onClose={() => setImportPreviewRows(null)}
                     importing={isImporting}

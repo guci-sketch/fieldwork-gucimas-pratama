@@ -11,7 +11,7 @@ export const THEME_OPTIONS: { value: ThemePreference; label: string; shortLabel:
     value: 'dark',
     label: 'Gelap',
     shortLabel: 'Gelap',
-    description: 'Latar gelap matte slate ala Jarivis yang nyaman di mata untuk pemantauan operasional.',
+    description: 'Latar gelap dengan warna hijau lembut untuk pemantauan operasional.',
   },
   {
     value: 'light',

@@ -1,3 +1,4 @@
+import { readCustomerPin } from '@/shared/utils/customerPin';
 export type DirectoryCategory = 'PCO' | 'AR';
 export type DirectoryAction = 'create' | 'adopt' | 'update' | 'archive' | 'restore';
 export interface DirectoryProfile {
@@ -19,8 +20,7 @@ export function validateDirectoryDraft(input: DirectoryDraft) {
   if (input.category !== 'PCO' && input.category !== 'AR') throw new Error('Pilih layanan utama.');
   const hasLat = input.latitude.trim() !== '', hasLon = input.longitude.trim() !== '';
   const latitude = hasLat ? Number(input.latitude) : null, longitude = hasLon ? Number(input.longitude) : null;
-  if (hasLat !== hasLon || (latitude !== null && longitude !== null &&
-     (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude)>90 || Math.abs(longitude)>180 || (latitude===0 && longitude===0)))) {
+  if (hasLat !== hasLon || (hasLat && !readCustomerPin(latitude, longitude))) {
     throw new Error('Isi kedua koordinat yang valid atau kosongkan keduanya.');
   }
   return {name,address,pic_name,phone,category:input.category,latitude,longitude};
@@ -41,8 +41,7 @@ export function parseDirectoryProfiles(raw: unknown, companyId: string): Directo
       !['PCO','AR'].includes(p.category) || !Number.isInteger(p.revision) || p.revision<1 ||
       (p.archived_at!==null && typeof p.archived_at!=='string') || !Array.isArray(p.aliases) || !p.aliases.every((a:unknown)=>typeof a==='string') ||
       !p.aliases.includes(p.anchor_key) || !p.aliases.includes(customerNameKey(p.name)) ||
-      !((p.latitude===null && p.longitude===null) || (typeof p.latitude==='number' && typeof p.longitude==='number' &&
-        Number.isFinite(p.latitude) && Number.isFinite(p.longitude) && Math.abs(p.latitude)<=90 && Math.abs(p.longitude)<=180 && !(p.latitude===0 && p.longitude===0)))) {
+      !((p.latitude===null && p.longitude===null) || readCustomerPin(p.latitude,p.longitude))) {
       throw new Error('Master pelanggan tidak sesuai kontrak.');
     }
     if (ids.has(p.id)) throw new Error('Identitas pelanggan duplikat.');

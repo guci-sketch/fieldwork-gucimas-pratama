@@ -1,3 +1,4 @@
+import { withoutArchivedIds } from '@/shared/api/qaArchiveVisibility';
 import { reportExecutorLabel } from '@/shared/utils/reportPresentation';
 import type { WorkReportListItem } from '@/entities/types';
 import type { supabase } from '@/shared/lib/supabase';
@@ -79,16 +80,16 @@ function toDashboardReport(row: any): WorkReportListItem {
 
 /** Dashboard scope is all accessible reports for a single company, independent of list filters. */
 export async function fetchDashboardReportData(
-  companyId: string, client: typeof supabase
+  companyId: string, client: typeof supabase, archivedReportIds: readonly string[] = []
 ): Promise<DashboardReportData> {
   if (!companyId) throw new Error('Perusahaan aktif belum tersedia.');
-  const countStatus = (statuses: string[]) => client.from('work_reports')
+  const countStatus = (statuses: string[]) => withoutArchivedIds(client.from('work_reports')
     .select('id', { count: 'exact', head: true })
     .eq('company_id', companyId)
-    .in('status', statuses);
-  const selectReports = () => client.from('work_reports')
+    .in('status', statuses), archivedReportIds);
+  const selectReports = () => withoutArchivedIds(client.from('work_reports')
     .select(DASHBOARD_REPORT_FIELDS)
-    .eq('company_id', companyId);
+    .eq('company_id', companyId), archivedReportIds);
   // Bound each severity tier independently; overlapping hits are deduplicated
   // after fetching, so newer normal work cannot crowd out older high-risk reports.
   const priorityTier = () => selectReports()

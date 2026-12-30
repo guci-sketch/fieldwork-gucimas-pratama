@@ -23,6 +23,7 @@ import {
 } from '@/entities/types';
 import {
   fetchAdminReports,
+  fetchAdminQaVisibility,
   fetchAllAdminReports,
   fetchAdminReportDetail,
   fetchAdminSummary,
@@ -133,6 +134,8 @@ import { InventoryPage } from '../../pages/inventory/InventoryPage';
 import { KontrolRayapPage } from '../../pages/customers/KontrolRayapPage';
 import { QuotationPage } from '../../pages/quotation/QuotationPage';
 import { CustomersPage } from '../../pages/customers/CustomersPage';
+import { QaCleanupPage } from '../../pages/qa-cleanup/QaCleanupPage';
+import { qaCleanupEnabled } from '../../pages/qa-cleanup/qaCleanupApi';
 import { TrackingPage } from '../../pages/tracking/TrackingPage';
 import { CashflowPage } from '../../pages/cashflow/CashflowPage';
 import { PerformaPage } from '../../pages/performance/PerformaPage';
@@ -162,7 +165,8 @@ type Tab =
   | 'cashflow'
   | 'performa'
   | 'spk-cms'
-  | 'saas-companies';
+  | 'saas-companies'
+  | 'qa-cleanup';
 
 const DATE_PRESETS = [
   { id: 'all', label: 'Semua' },
@@ -547,7 +551,8 @@ export const AdminDashboard: React.FC = () => {
     const scope = `${user?.uid ?? ''}:${companyId}`;
     if (scope !== dashboardScopeRef.current) return;
     const requestId = ++dashboardRequestRef.current;
-    const data = await fetchDashboardReportData(companyId, supabase);
+    const hidden = await fetchAdminQaVisibility(companyId, user?.uid ?? '');
+    const data = await fetchDashboardReportData(companyId, supabase, hidden.report_ids);
     if (requestId === dashboardRequestRef.current && scope === dashboardScopeRef.current) {
       dashboardDataScopeRef.current = scope;
       setDashboardData(data);
@@ -1147,6 +1152,15 @@ export const AdminDashboard: React.FC = () => {
       roles: ['ADMIN', 'SUPERADMIN'],
       keywords: ['teknisi', 'anggota', 'akun', 'tim'],
     },
+    ...(qaCleanupEnabled ? [{
+      id: 'qa-cleanup' as const,
+      label: 'Manajemen Data QA',
+      shortLabel: 'Data QA',
+      group: '',
+      icon: <ShieldCheck size={16} />,
+      roles: ['ADMIN'],
+      keywords: ['qa', 'cleanup', 'arsip', 'pulihkan', 'data dummy'],
+    }] : []),
     {
       id: 'templates',
       label: 'Pengaturan',
@@ -3180,6 +3194,12 @@ export const AdminDashboard: React.FC = () => {
                     )}
                   </div>
                 </div>
+              )}
+
+              {activeTab === 'qa-cleanup' && qaCleanupEnabled && user?.role === 'ADMIN' && user.companyId && user.isActive && (
+                <QaCleanupPage key={dashboardScope} companyId={user.companyId} actorId={user.uid}
+                  onChanged={() => { void refreshSummaryAndReports(); void loadProjects(); void fetchUsers().then(setAdminUsers).catch(() => undefined); }}
+                  onReportDetail={(id) => setSelectedReportId(id)} />
               )}
 
               {activeTab === 'quotation' && (

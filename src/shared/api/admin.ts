@@ -1,3 +1,5 @@
+import { readQaHiddenIds } from '@/pages/qa-cleanup/qaCleanupApi';
+import { withoutArchivedIds } from './qaArchiveVisibility';
 import { checkOpenAccountResponsibilities } from '@/shared/utils/accountWorkPreflight';
 import { hasActualCheckout } from '@/shared/utils/pdfReportHelpers';
 import { reportExecutorLabel } from '@/shared/utils/reportPresentation';
@@ -47,6 +49,17 @@ function getTargetCompanyId(): string | null {
   return st.user?.companyId || null;
 }
 
+/** Only the Fieldwork ADMIN operational views consume this overlay. Historical details and ERP queries remain unchanged. */
+export async function fetchAdminQaVisibility(companyId: string, uid: string) {
+  const current = () => getTargetCompanyId() === companyId && useAuthStore.getState().user?.uid === uid;
+  if (!current()) throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
+  if (useAuthStore.getState().user?.role !== 'ADMIN') return {report_ids: [], project_ids: []} as {report_ids: string[];project_ids: string[]};
+  const ids = await readQaHiddenIds(companyId, uid);
+  if (!current() || useAuthStore.getState().user?.role !== 'ADMIN')
+    throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
+  return ids;
+}
+
 function toHumanReadableApiError(err: { message?: string; code?: string; status?: number } | null, fallbackMessage: string): ApiError {
   const msg = String(err?.message || '').toLowerCase();
   if (msg.includes('jwt') || msg.includes('token') || msg.includes('expired') || err?.status === 401) {
@@ -75,6 +88,7 @@ export async function fetchAdminReports(filters: Partial<ReportFilters>): Promis
     throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
   const page = Math.max(1, filters.page ?? 1);
   const limit = Math.max(1, filters.limit ?? 20);
+  const hidden = await fetchAdminQaVisibility(companyId, userId);
 
   const makeQuery = () => {
     let q = supabase
@@ -103,7 +117,7 @@ export async function fetchAdminReports(filters: Partial<ReportFilters>): Promis
       .order('created_at', { ascending: false })
       .order('id', { ascending: false });
 
-    q = q.eq('company_id', companyId);
+    q = withoutArchivedIds(q.eq('company_id', companyId), hidden.report_ids);
     if (filters.executorId && filters.executorId !== 'ALL') q = q.eq('executor_id', filters.executorId);
     if (filters.projectId && filters.projectId !== 'ALL') q = q.eq('project_id', filters.projectId);
     if (filters.riskLevel && filters.riskLevel !== 'ALL') q = q.eq('risk_level', filters.riskLevel);
@@ -239,9 +253,10 @@ export async function fetchAdminSummary(windowDays = DEFAULT_SUMMARY_WINDOW_DAYS
   const now = new Date();
   // Margin satu hari untuk mencakup seluruh tanggal kalender WIB.
   const cutoffDate = new Date(now.getTime() - (windowDays + 1) * 24 * 60 * 60 * 1000);
+  const hidden = await fetchAdminQaVisibility(companyId, uid);
 
   const { rows } = await fetchReportPageRows<RawOperationalReportRow>(async (from, to) => {
-    const { data, error, count } = await supabase
+    const baseQuery = supabase
       .from('work_reports')
       .select(`
         id, status, check_out_at, risk_score, risk_level, duration_seconds,
@@ -250,7 +265,8 @@ export async function fetchAdminSummary(windowDays = DEFAULT_SUMMARY_WINDOW_DAYS
         users!work_reports_executor_id_fkey(id, name)
       `, { count: 'exact' })
       .eq('company_id', companyId)
-      .gte('created_at', cutoffDate.toISOString())
+      .gte('created_at', cutoffDate.toISOString());
+    const { data, error, count } = await withoutArchivedIds(baseQuery, hidden.report_ids)
       .order('created_at', { ascending: false })
       .order('id', { ascending: true })
       .range(from, to);
@@ -334,10 +350,12 @@ export async function fetchAdminProjects(filters?: ProjectFilters): Promise<{
   const limit = Math.max(1, filters?.limit ?? 8);
   const localFiltering = Boolean(filters?.search?.trim());
   const lock = projectLockFilter(filters?.status);
+  const hidden = await fetchAdminQaVisibility(companyId, uid!);
   const { rows, totalCount: exactCount } = await fetchReportPageRows(async (from, to) => {
     if (!current()) throw new ApiError(403, 'Perusahaan aktif atau sesi telah berubah.');
     let q = supabase.from('projects').select('*', { count: 'exact' })
       .eq('company_id', companyId).order('created_at', { ascending: false }).order('id', { ascending: false });
+    q = withoutArchivedIds(q, hidden.project_ids);
     if (filters?.serviceType && filters.serviceType !== 'ALL') q = q.eq('service_type', filters.serviceType);
     if (lock === 'open') q = q.is('locked_at', null);
     if (lock === 'locked') q = q.not('locked_at', 'is', null);
