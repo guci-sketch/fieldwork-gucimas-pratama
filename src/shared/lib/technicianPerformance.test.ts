@@ -13,8 +13,9 @@ const noQa = {reports:new Set<string>(),projects:new Set<string>(),members:new S
 function rep(id:string, props:Partial<PerformanceReport>={}):PerformanceReport {
   return {
     id,projectId:'project-'+id,executorId:member.id,projectName:'Proyek',clientName:'Pelanggan',
-    workDate:'2026-12-25',scheduledStartTime:'08:00:00',status:'COMPLETED',
-    checkInAt:'2026-12-25T01:00:00Z',checkOutAt:'2026-12-25T04:00:00Z',...props,
+    workDate:'2026-12-25',scheduledStartTime:'08:00:00',status:'REVIEWED',
+    checkInAt:'2026-12-25T01:00:00Z',checkOutAt:'2026-12-25T04:00:00Z',
+    reviewedBy:'00000000-0000-4000-a000-000000000002',reviewedAt:'2026-12-30T06:00:00Z',...props,
   };
 }
 function evidencePhotos(id:string,processCount=4):PerformancePhoto[] {
@@ -63,7 +64,9 @@ test('AM-M03: observed zero is distinct from null; terminal missing checkout is 
   assert.equal(r.completedJobs,0);
   assert.equal(r.metrics.completion.value,0);
   assert.equal(r.metrics.completion.sample,3);
-  assert.equal(r.metrics.completion.eligible,7);
+  assert.equal(r.metrics.completion.eligible,3);
+  assert.equal(r.overdueJobs,3);
+  assert.equal(r.invalidReviewJobs,3);
   assert.equal(r.metrics.satisfaction.value,null);
   assert.equal(r.score,null);
 });
@@ -114,7 +117,7 @@ test('AM-M07: retained purged metadata still counts; malformed/partial purge unk
 });
 
 test('AM-M08: procedure is only recorded attendance evidence, null missing is observed; malformed timestamp unknown; reversed fails',()=>{
-  const reports=[rep('valid',{status:'FLAGGED'}),rep('missing',{checkInAt:null}),rep('bad',{checkInAt:'no-zone'}),rep('reverse',{checkInAt:'2026-12-25T06:00:00Z'}),rep('zero-photos')];
+  const reports=[rep('valid'),rep('missing',{checkInAt:null}),rep('bad',{checkInAt:'no-zone'}),rep('reverse',{checkInAt:'2026-12-25T06:00:00Z'}),rep('zero-photos')];
   const photos=new Map(reports.map(r=>[r.id,r.id==='zero-photos'?[]:evidencePhotos(r.id)]));
   const r=scored(reports,new Map(),photos).rows[0];
   assert.deepEqual([r.metrics.procedure.pointsEarned,r.metrics.procedure.pointsPossible,r.metrics.procedure.eligible,r.metrics.procedure.value],[1,4,5,25]);
@@ -130,4 +133,61 @@ test('AM-M09: missing/unreadable schedule time never guessed; no data and inacti
   const emptyResult=scored([],new Map(),new Map(),[member,inactive]);
   assert.equal(emptyResult.rows.length,1);
   assert.equal(emptyResult.rows[0].score,null);
+});
+
+test('AN-M01: completed/flagged with all evidence do not contribute until recorded review; third review unlocks final score',()=>{
+  const base=[rep('a',{status:'COMPLETED'}),rep('b',{status:'FLAGGED'}),rep('c',{status:'COMPLETED'})];
+  const photos=new Map(base.map(r=>[r.id,evidencePhotos(r.id)]));
+  const ratings=new Map(base.map(r=>[r.id,5]));
+  for(let reviewed=0;reviewed<=3;reviewed++){
+    const reports=base.map((r,i)=>i<reviewed?{...r,status:'REVIEWED'}:r);
+    const row=scored(reports,ratings,photos).rows[0];
+    assert.equal(row.completedJobs,3);
+    assert.equal(row.reviewedJobs,reviewed);
+    assert.equal(row.pendingReviewJobs,3-reviewed);
+    assert.equal(row.invalidReviewJobs,0);
+    assert.deepEqual(Object.values(row.metrics).map(m=>m.sample),Array(5).fill(reviewed));
+    assert.equal(row.score,reviewed===3?100:null);
+  }
+});
+
+test('AN-M02: pending review and invalid review are neutral, overdue prior days count; today open not counted',()=>{
+  const base=[rep('a'),rep('b'),rep('c'),rep('late',{status:'READY',checkInAt:null,checkOutAt:null})];
+  const extras=[rep('pending',{status:'FLAGGED'}),rep('invalid',{reviewedBy:null}),rep('today-open',{workDate:window.endDate,status:'WORKING',checkOutAt:null})];
+  const all=base.concat(extras);
+  const photos=new Map(all.map(r=>[r.id,evidencePhotos(r.id)]));
+  const ratings=new Map(all.map(r=>[r.id,5]));
+  const prior=scored(base,ratings,photos).rows[0], next=scored(all,ratings,photos).rows[0];
+  assert.equal(prior.score,93);
+  assert.equal(next.score,prior.score);
+  assert.deepEqual(next.metrics,prior.metrics);
+  assert.deepEqual([next.dueJobs,next.completedJobs,next.reviewedJobs,next.pendingReviewJobs,next.invalidReviewJobs,next.overdueJobs],[6,5,3,1,1,1]);
+  assert.equal(next.metrics.completion.value,75);
+});
+
+test('AN-M03: reviewed without authenticated reviewer UUID, zoned/nonfuture review time or valid checkout never contributes',()=>{
+  const bad=[
+    {reviewedBy:null}, {reviewedBy:'not-uuid'}, {reviewedAt:null}, {reviewedAt:'2026-12-30T06:00:00'},
+    {reviewedAt:'2026-12-25T03:59:59Z'}, {reviewedAt:'2026-12-30T07:00:01Z'},
+    {checkOutAt:null}, {checkOutAt:'2026-12-25T04:00:00'}, {checkOutAt:'2026-12-31T04:00:00Z'},
+  ];
+  const reports=bad.map((props,i)=>rep('bad'+i,props));
+  const row=scored(reports,new Map(reports.map(r=>[r.id,5])),new Map(reports.map(r=>[r.id,evidencePhotos(r.id)]))).rows[0];
+  assert.equal(row.reviewedJobs,0);
+  assert.equal(row.invalidReviewJobs,9);
+  assert.equal(row.pendingReviewJobs,0);
+  assert.equal(row.completedJobs,6);
+  assert.deepEqual(Object.values(row.metrics).map(m=>m.sample),[0,0,0,0,0]);
+  assert.equal(row.score,null);
+  const valid=rep('equal',{reviewedAt:'2026-12-25T11:00:00+07:00'});
+  assert.equal(scored([valid]).rows[0].reviewedJobs,1);
+});
+
+test('AN-M04: even valid review preserves minimum evidence, QA and legacy documentation exclusions',()=>{
+  const reports=[rep('a'),rep('b'),rep('c',{workDate:'2026-12-23',checkInAt:'2026-12-23T01:00:00Z',checkOutAt:'2026-12-23T04:00:00Z'}),rep('qa',{projectName:'QA_TEST'})];
+  const row=scored(reports,new Map(reports.map(r=>[r.id,5])),new Map(reports.map(r=>[r.id,evidencePhotos(r.id)]))).rows[0];
+  assert.equal(row.reviewedJobs,3);
+  assert.equal(row.excludedLegacyDocumentation,1);
+  assert.equal(row.metrics.documentation.sample,2);
+  assert.equal(row.score,null);
 });

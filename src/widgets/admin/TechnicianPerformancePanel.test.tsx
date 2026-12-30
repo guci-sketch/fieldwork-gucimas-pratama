@@ -9,7 +9,7 @@ import type { PerformanceResult, TechnicianPerformance } from '@/shared/lib/tech
 
 function row(name: string, score: number | null, id = name): TechnicianPerformance {
   return {
-    id, name, score, isActive: true, dueJobs: 4, completedJobs: 3, excludedLegacyDocumentation: 1,
+    id, name, score, isActive: true, dueJobs: 4, completedJobs: 3, reviewedJobs: 3, pendingReviewJobs: 0, invalidReviewJobs: 0, overdueJobs: 1, excludedLegacyDocumentation: 1,
     metrics: {
       completion: { value: 75, weight: 30, sample: 4, eligible: 4, pointsEarned: 3, pointsPossible: 4 },
       satisfaction: { value: 80, weight: 25, sample: 3, eligible: 3, pointsEarned: 12, pointsPossible: 15 },
@@ -74,7 +74,7 @@ test('AM UI: null score/metric are not zero; real zero remains visible', () => {
   assert.match(html, /Bukti tersedia: 0 dari 3 laporan/);
   assert.match(html, /Belum mencapai minimum 3/);
   assert.match(html, /Akun nonaktif/);
-  assert.match(html, /0 dari 1 teknisi memiliki skor gabungan/);
+  assert.match(html, /0 dari 1 teknisi memiliki skor final/);
   assert.doesNotMatch(html, /(?:^|>)0<span[^>]*>\/100|Total bintang: 0 dari 0/);
   assert.match(render([row('Zero terukur', 0)]), /0<span[^>]*>\/100/);
 });
@@ -124,4 +124,19 @@ test('AM UI: verified QA manifest does not claim clean real data or expose raw P
   const html = renderToStaticMarkup(<TechnicianPerformanceContent state={{kind: 'ready', result: {...result([raw]), qaManifestChecked: true}}} query="" page={1} onPageChange={() => {}} onRetry={() => {}} />);
   assert.match(html, /Data uji yang belum ditandai dapat ikut terbaca/);
   assert.doesNotMatch(html, /Daftar data uji belum diperiksa|SECRET_PIC_FEEDBACK|SECRET_PHONE|RAW_TOKEN/);
+});
+
+test('AN UI: distinct final score, review pending, overdue and invalid review counters; no private reviewer info',()=>{
+  const item=Object.assign(row('Teknisi Contoh',null),{dueJobs:6,completedJobs:5,reviewedJobs:2,pendingReviewJobs:2,invalidReviewJobs:1,overdueJobs:1,reviewedBy:'SECRET_REVIEWER'});
+  const html=render([item]);
+  assert.match(html,/Skor final/);
+  assert.match(html,/2 ditinjau · 2 menunggu/);
+  assert.match(html,/Sudah ditinjau: 2/);
+  assert.match(html,/Menunggu pemeriksaan: 2/);
+  assert.match(html,/Belum selesai lewat hari jadwal: 1/);
+  assert.match(html,/Catatan tinjauan belum valid: 1 \(tidak dinilai\)/);
+  assert.doesNotMatch(html,/SECRET_REVIEWER/);
+  const rules=renderToStaticMarkup(<TechnicianPerformancePanel companyId="fixture-tenant" actorId="fixture-admin" />);
+  assert.match(rules,/Laporan yang masih menunggu pemeriksaan tidak mengurangi skor/);
+  assert.match(rules,/jumlah laporan yang sudah ditinjau ditambah tugas belum selesai dari hari sebelumnya/);
 });

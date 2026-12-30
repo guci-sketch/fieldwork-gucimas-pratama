@@ -11,7 +11,7 @@ const technician = {id:technicianId,name:'Teknisi Contoh',role:'TEKNISI_LAPANGAN
 function report(n:number, overrides:Record<string,unknown>={}) {
   return {
     id:uuid(1000+n),company_id:company,project_id:uuid(10000+n),executor_id:technicianId,
-    status:'COMPLETED',check_in_at:'2026-12-25T01:00:00Z',check_out_at:'2026-12-25T04:00:00Z',
+    status:'REVIEWED',reviewed_by:adminId,reviewed_at:'2026-12-30T06:00:00Z',check_in_at:'2026-12-25T01:00:00Z',check_out_at:'2026-12-25T04:00:00Z',
     projects:{id:uuid(10000+n),company_id:company,project_name:'Proyek',client_name:'Pelanggan',work_date:'2026-12-25',scheduled_start_time:'08:00:00'},
     ...overrides,
   };
@@ -210,4 +210,40 @@ test('AM-A08: bounded reads fail rather than truncating; read failures no partia
   const fetchFail=fake({reports:[report(1)],onPage:(args,r)=>args.table==='documentation_photos'?{...r,error:new Error('server private')}:r});
   await assert.rejects(readTechnicianPerformance(scope,fetchFail.actor,false,now),rejectsKind('FAILED'));
   assert.equal(fetchFail.rpcs.length,0);
+});
+
+test('AN-A01: review-gated bulk reads never request ratings or photo metadata of pending or invalid reports',async()=>{
+  const reports=[report(1),report(2),report(3),report(4,{status:'COMPLETED'}),report(5,{status:'FLAGGED'}),report(6,{reviewed_by:null}),report(7,{reviewed_at:'2026-12-31T00:00:00Z'}),report(8,{status:'READY',check_out_at:null})];
+  const f=fake({reports,photos:reports.flatMap((_,i)=>photos(i+1))});
+  const result=await readTechnicianPerformance(scope,f.actor,false,now);
+  const row=result.rows[0];
+  assert.equal(row.score,93);
+  assert.deepEqual([row.dueJobs,row.completedJobs,row.reviewedJobs,row.pendingReviewJobs,row.invalidReviewJobs,row.overdueJobs],[8,7,3,2,2,1]);
+  const expected=[uuid(1001),uuid(1002),uuid(1003)];
+  assert.deepEqual(f.rpcs.map(r=>r.args.p_report_id),expected);
+  assert.deepEqual(f.calls.find(c=>c.table==='documentation_photos')?.ops.find(o=>o[0]==='in')?.[2],expected);
+  assert.match(f.calls.find(c=>c.table==='work_reports')!.select,/reviewed_by,reviewed_at/);
+  assert.doesNotMatch(JSON.stringify(result),/reviewedBy|reviewedAt|PRIVATE-NOTE|STRICT_BLIND/);
+});
+
+test('AN-A02: 401 pending reports do not trigger evidence limit or perform photo or rating reads',async()=>{
+  const f=fake({reports:Array.from({length:401},(_,i)=>report(i+1,{status:'COMPLETED',reviewed_by:null,reviewed_at:null}))});
+  const result=await readTechnicianPerformance(scope,f.actor,false,now);
+  assert.equal(result.rows[0].pendingReviewJobs,401);
+  assert.equal(result.rows[0].score,null);
+  assert.equal(f.rpcs.length,0);
+  assert.ok(f.calls.every(c=>c.table!=='documentation_photos'));
+});
+
+test('AN-A03: previously pending reports are counted only upon a fresh read with recorded review',async()=>{
+  const reports=[report(1),report(2),report(3,{status:'FLAGGED',reviewed_by:null,reviewed_at:null})];
+  const f=fake({reports,photos:[...photos(1),...photos(2),...photos(3)]});
+  let row=(await readTechnicianPerformance(scope,f.actor,false,now)).rows[0];
+  assert.equal(row.score,null);
+  assert.equal(row.pendingReviewJobs,1);
+  reports[2]=report(3);
+  row=(await readTechnicianPerformance(scope,f.actor,false,now)).rows[0];
+  assert.equal(row.score,100);
+  assert.equal(row.pendingReviewJobs,0);
+  assert.equal(row.reviewedJobs,3);
 });

@@ -1,0 +1,70 @@
+{
+  "release": "RUN-AN-20261230",
+  "baseline": "RUN-AM-20261230",
+  "baseline_zip_sha256": "182d36a45abc3adf35af8dcc0134654c0b8dd059d6e82256a6e19982edad7f49",
+  "prior_sql_files_preserved": 70,
+  "prior_sql_text_files_preserved": 1,
+  "new_sql_files": 0,
+  "changes": [
+    {
+      "path": "RUN_AN_DEPLOYMENT_README.md",
+      "status": "added",
+      "sha256": "c5b3b70d93664937f798de7c695a217438ffb65f9cc81b6fb1aacfe1c1cb9fb7"
+    },
+    {
+      "path": "backend-src/app.ts",
+      "status": "modified",
+      "sha256": "689bae26da512a05531ce32e8719de322c849574819c31b4ac1e28bbc470dab1"
+    },
+    {
+      "path": "index.html",
+      "status": "modified",
+      "sha256": "933b794ffbf171fcc93d304f8d523c71fe59ca0a286f9e8536fedc507887156b"
+    },
+    {
+      "path": "public/fieldwork-release.json",
+      "status": "modified",
+      "sha256": "dd3ef9311d6194142e489313fc74d9e4ff835b160450c9dba18faa77182e3818"
+    },
+    {
+      "path": "src/shared/api/technicianPerformance.test.ts",
+      "status": "modified",
+      "sha256": "baa9bc606455c0a9a15bf13cca68be791a75846aec92c1716dd6787082d642bc"
+    },
+    {
+      "path": "src/shared/api/technicianPerformance.ts",
+      "status": "modified",
+      "sha256": "2652a37ac3df2afef8f423313580c61f2e6c41eac4c71e8fc58ac633cb3a36bf"
+    },
+    {
+      "path": "src/shared/lib/technicianPerformance.test.ts",
+      "status": "modified",
+      "sha256": "82f041ab84cbc5299546e01b76aef6e9aa62d9f2396fa9ea9ec75aaedc906830"
+    },
+    {
+      "path": "src/shared/lib/technicianPerformance.ts",
+      "status": "modified",
+      "sha256": "d8770739f439a9f984e12ffa3f73902efd00d2f0c59f7cfa4d38c0e56c37eae8"
+    },
+    {
+      "path": "src/widgets/admin/TechnicianPerformancePanel.test.tsx",
+      "status": "modified",
+      "sha256": "fbbce2cd24dd8564af4a3f88a48c973876369f43dceb01437df1416d472e6059"
+    },
+    {
+      "path": "src/widgets/admin/TechnicianPerformancePanel.tsx",
+      "status": "modified",
+      "sha256": "ed55032d3cb08dd94f42c9a38d37d3ef32292e8376a4f25c93d38c91a43e5ae5"
+    },
+    {
+      "path": "tests/release-marker.test.ts",
+      "status": "modified",
+      "sha256": "5dcb51cf1153dd3b64157925b6e442fecdb301d8dcf8b90384c6fe44ea43f748"
+    },
+    {
+      "path": "tests/run-ab-http-boundary.test.ts",
+      "status": "modified",
+      "sha256": "2da2bb65def9ec51c22cfcace0895e0608a86dfb8b9015e0eaeac2fee1a6597a"
+    }
+  ]
+}

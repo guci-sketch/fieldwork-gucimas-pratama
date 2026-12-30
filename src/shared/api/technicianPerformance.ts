@@ -17,7 +17,7 @@ export interface PerformanceActor {
 const PAGE_SIZE = 200;
 const MAX_MEMBERS = 1000;
 const MAX_REPORTS = 2000;
-const MAX_COMPLETED = 400;
+const MAX_REVIEWED = 400;
 const MAX_PHOTOS = 8000;
 const MAX_MANIFEST_PER_TYPE = 250;
 const PHOTO_SCOPE_SIZE = 50;
@@ -118,6 +118,7 @@ function parseReport(row: RecordRow, companyId: string): PerformanceReport {
   return {
     id: id(row.id), projectId: id(row.project_id), executorId: row.executor_id === null ? null : id(row.executor_id),
     status: str(row.status), checkInAt: nullableStr(row.check_in_at), checkOutAt: nullableStr(row.check_out_at),
+    reviewedBy: nullableStr(row.reviewed_by), reviewedAt: nullableStr(row.reviewed_at),
     workDate: nullableStr(project.work_date), scheduledStartTime: nullableStr(project.scheduled_start_time),
     projectName: str(project.project_name), clientName: str(project.client_name),
   };
@@ -149,7 +150,7 @@ export async function readTechnicianPerformance(
         .eq('company_id',scope.companyId).eq('role','TEKNISI_LAPANGAN').order('id',{ascending:true}).range(from,to),
         row => parseMember(row,scope.companyId), row => row.id, MAX_MEMBERS),
       pages(ensure, (from,to) => actor.client.from('work_reports')
-        .select('id,company_id,project_id,executor_id,status,check_in_at,check_out_at,projects!inner(id,company_id,project_name,client_name,work_date,scheduled_start_time)',{count:'exact'})
+        .select('id,company_id,project_id,executor_id,status,check_in_at,check_out_at,reviewed_by,reviewed_at,projects!inner(id,company_id,project_name,client_name,work_date,scheduled_start_time)',{count:'exact'})
         .eq('company_id',scope.companyId).eq('projects.company_id',scope.companyId)
         .gte('projects.work_date',window.startDate).lte('projects.work_date',window.endDate)
         .order('id',{ascending:true}).range(from,to),
@@ -158,9 +159,9 @@ export async function readTechnicianPerformance(
     ensure();
     const qa = await qaIds(actor,ensure,qaManifestEnabled);
     const cohort = preparePerformanceCohort(members,reports,window,qa);
-    if (cohort.completed.length > MAX_COMPLETED) throw exceeded();
+    if (cohort.reviewed.length > MAX_REVIEWED) throw exceeded();
     const photos = new Map<string, PerformancePhoto[]>(), allPhotoIds = new Set<string>();
-    const reportIds = cohort.completed.map(r=>r.id);
+    const reportIds = cohort.reviewed.map(r=>r.id);
     for (const reportId of reportIds) photos.set(reportId,[]); // authoritative empty after all exact reads succeed
     for (let i=0;i<reportIds.length;i+=PHOTO_SCOPE_SIZE) {
       const chunk=reportIds.slice(i,i+PHOTO_SCOPE_SIZE), allowed=new Set(chunk);

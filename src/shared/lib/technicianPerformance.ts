@@ -24,6 +24,10 @@ export interface TechnicianPerformance {
   isActive: boolean;
   dueJobs: number;
   completedJobs: number;
+  reviewedJobs: number;
+  pendingReviewJobs: number;
+  invalidReviewJobs: number;
+  overdueJobs: number;
   excludedLegacyDocumentation: number;
   score: number | null;
   metrics: Record<MetricKey, PerformanceMetric>;
@@ -54,6 +58,8 @@ export interface PerformanceReport {
   status: string;
   checkInAt: string | null;
   checkOutAt: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
 }
 export interface PerformancePhoto {
   id: string;
@@ -98,6 +104,18 @@ function actualCheckout(report: PerformanceReport, now: number): Date | null {
   const end = parseRecordedInstant(report.checkOutAt);
   return terminal(report.status) && end && end.getTime() <= now ? end : null;
 }
+// Only existing, recorded Admin review evidence qualifies. A status by itself is insufficient.
+function verifiedReview(report: PerformanceReport, now: number): boolean {
+  const end = actualCheckout(report, now);
+  const review = parseRecordedInstant(report.reviewedAt);
+  return report.status === 'REVIEWED' && !!end && !!review &&
+    !!report.reviewedBy && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(report.reviewedBy) &&
+    review >= end && review.getTime() <= now;
+}
+function isOverdue(report: PerformanceReport, window: PerformanceWindow): boolean {
+  return !!report.workDate && report.workDate < window.endDate &&
+    ['READY', 'WORKING'].includes(report.status) && report.checkOutAt === null;
+}
 export function preparePerformanceCohort(
   members: readonly PerformanceMember[], reports: readonly PerformanceReport[],
   window: PerformanceWindow, qa: PerformanceQaIds,
@@ -106,7 +124,7 @@ export function preparePerformanceCohort(
   const memberIds = new Set(members.map(m => m.id));
   const qaMembers = new Set(members.filter(m => qa.members.has(m.id) || isQaLabel(m.name)).map(m => m.id));
   const usableMembers = members.filter(m => !qaMembers.has(m.id));
-  const due: PerformanceReport[] = [], completed: PerformanceReport[] = [];
+  const due: PerformanceReport[] = [], completed: PerformanceReport[] = [], reviewed: PerformanceReport[] = [];
   let excludedQaReports = 0, excludedUnscheduledReports = 0;
   for (const report of reports) {
     if (!report.executorId || !memberIds.has(report.executorId)) continue;
@@ -123,8 +141,9 @@ export function preparePerformanceCohort(
     if (report.workDate === window.endDate && !isCompleted) continue;
     due.push(report);
     if (isCompleted) completed.push(report);
+    if (verifiedReview(report, now)) reviewed.push(report);
   }
-  return { members: usableMembers, due, completed, excludedQaReports, excludedUnscheduledReports };
+  return { members: usableMembers, due, completed, reviewed, excludedQaReports, excludedUnscheduledReports };
 }
 type Cohort = ReturnType<typeof preparePerformanceCohort>;
 interface Evidence {
@@ -188,19 +207,24 @@ export function calculatePerformance(
     grouped.set(r.executorId!, rows);
   }
   const completedIds = new Set(cohort.completed.map(r => r.id));
+  const reviewedIds = new Set(cohort.reviewed.map(r => r.id));
   const rows: TechnicianPerformance[] = [];
   for (const member of cohort.members) {
     const due = grouped.get(member.id) ?? [];
     if (!member.isActive && !due.length) continue;
     const completed = due.filter(r => completedIds.has(r.id));
+    const reviewed = completed.filter(r => reviewedIds.has(r.id));
+    const pendingReviewJobs = completed.filter(r => r.status !== 'REVIEWED').length;
+    const invalidReviewJobs = due.filter(r => r.status === 'REVIEWED' && !reviewedIds.has(r.id)).length;
+    const overdueJobs = due.filter(r => isOverdue(r, window)).length;
     const completion: number[] = [], ratings: number[] = [], punctuality: number[] = [], docs: number[] = [], procedure: number[] = [];
     let eligibleDocs = 0, excludedLegacyDocumentation = 0;
     for (const report of due) {
-      if (completedIds.has(report.id)) completion.push(1);
-      else if (['READY', 'WORKING'].includes(report.status) && report.checkOutAt === null) completion.push(0);
-      // Contradictory status / missing or invalid terminal checkout is unknown, not failure.
+      if (reviewedIds.has(report.id)) completion.push(1);
+      else if (isOverdue(report, window)) completion.push(0);
+      // Pending review, missing review evidence or contradictory terminal checkout: no final observation.
     }
-    for (const report of completed) {
+    for (const report of reviewed) {
       const rating = evidence.ratings.get(report.id);
       if (typeof rating === 'number' && Number.isInteger(rating) && rating >= 1 && rating <= 5) ratings.push(rating);
       const punctual = punctualityObservation(report, now);
@@ -217,11 +241,11 @@ export function calculatePerformance(
       if (proc !== null) procedure.push(proc);
     }
     const metrics: Record<MetricKey, PerformanceMetric> = {
-      completion: metric('completion', due.length, completion),
-      satisfaction: metric('satisfaction', completed.length, ratings, 5),
-      punctuality: metric('punctuality', completed.length, punctuality),
+      completion: metric('completion', reviewed.length + overdueJobs, completion),
+      satisfaction: metric('satisfaction', reviewed.length, ratings, 5),
+      punctuality: metric('punctuality', reviewed.length, punctuality),
       documentation: metric('documentation', eligibleDocs, docs),
-      procedure: metric('procedure', completed.length, procedure),
+      procedure: metric('procedure', reviewed.length, procedure),
     };
     const components = Object.values(metrics);
     const score = components.some(m => m.value === null) ? null :
@@ -229,6 +253,7 @@ export function calculatePerformance(
       Math.round(components.reduce((sum, m) => sum + m.weight * m.pointsEarned / m.pointsPossible, 0));
     rows.push({
       ...member, dueJobs: due.length, completedJobs: completed.length,
+      reviewedJobs: reviewed.length, pendingReviewJobs, invalidReviewJobs, overdueJobs,
       excludedLegacyDocumentation, score, metrics,
     });
   }

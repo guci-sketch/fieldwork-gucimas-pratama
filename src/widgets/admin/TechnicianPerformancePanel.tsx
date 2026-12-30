@@ -40,8 +40,14 @@ function ScoreDetails({ row }: { row: TechnicianPerformance }) {
   return (
     <div className="px-3.5 sm:px-4 pb-4 pt-3 border-t border-[var(--border-subtle)] space-y-3">
       {row.score === null && (
-        <p className="text-sm text-[var(--text-secondary)]">Skor gabungan belum dihitung. Setiap komponen membutuhkan minimal {PERFORMANCE_MIN_SAMPLE} laporan atau penilaian yang dapat dinilai.</p>
+        <p className="text-sm text-[var(--text-secondary)]">Skor final belum dihitung. Setiap komponen membutuhkan minimal {PERFORMANCE_MIN_SAMPLE} bukti yang dapat dinilai. Laporan baru berkontribusi setelah tinjauan Admin tercatat sah.</p>
       )}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-[var(--text-secondary)]">
+        <span>Sudah ditinjau: {number(row.reviewedJobs)}</span>
+        <span>Menunggu pemeriksaan: {number(row.pendingReviewJobs)}</span>
+        <span>Belum selesai lewat hari jadwal: {number(row.overdueJobs)}</span>
+        {row.invalidReviewJobs > 0 && <span>Catatan tinjauan belum valid: {number(row.invalidReviewJobs)} (tidak dinilai)</span>}
+      </div>
       <dl className="divide-y divide-[var(--border-subtle)]">
         {METRICS.map(({ key, label, unit }) => {
           const metric = row.metrics[key];
@@ -81,7 +87,7 @@ function ScoreRow({ row }: { row: TechnicianPerformance }) {
             {!row.isActive && <span className="text-xs text-[var(--text-secondary)]">Akun nonaktif</span>}
           </span>
           <span className="row-start-2 lg:row-start-auto min-w-0">
-            <span className="block text-xs text-[var(--text-secondary)] lg:sr-only">Skor gabungan</span>
+            <span className="block text-xs text-[var(--text-secondary)] lg:sr-only">Skor final</span>
             <span className={row.score === null ? 'text-sm text-[var(--text-secondary)]' : 'text-lg font-bold tabular-nums text-[var(--text-primary)]'}>
               {row.score === null ? 'Belum cukup data' : <>{number(row.score)}<span className="font-normal text-xs text-[var(--text-secondary)]">/100</span></>}
             </span>
@@ -89,6 +95,7 @@ function ScoreRow({ row }: { row: TechnicianPerformance }) {
           <span className="row-start-2 lg:row-start-auto min-w-0">
             <span className="block text-xs text-[var(--text-secondary)] lg:sr-only">Tugas selesai</span>
             {row.dueJobs ? <span className="text-sm font-semibold tabular-nums">{number(row.completedJobs)} dari {number(row.dueJobs)}</span> : <span className="text-sm text-[var(--text-secondary)]">Belum ada tugas</span>}
+            {row.dueJobs > 0 && <span className="block text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">{number(row.reviewedJobs)} ditinjau · {number(row.pendingReviewJobs)} menunggu</span>}
           </span>
           <span className="row-start-3 col-span-2 lg:row-start-auto lg:col-span-1 min-w-0">
             <span className="text-xs text-[var(--text-secondary)] lg:sr-only">Komponen cukup data: </span>
@@ -136,7 +143,7 @@ export function TechnicianPerformanceContent({
     <div className="space-y-3">
       <div role="status" className="flex flex-wrap items-center justify-between gap-1.5 text-sm text-[var(--text-secondary)]">
         <span>Periode {dateLabel(result.startDate)} – {dateLabel(result.endDate)} (WIB)</span>
-        <span>{result.rows.filter(row => row.score !== null).length} dari {result.rows.length} teknisi memiliki skor gabungan</span>
+        <span>{result.rows.filter(row => row.score !== null).length} dari {result.rows.length} teknisi memiliki skor final</span>
       </div>
       <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded-xl p-3 sm:p-3.5 text-sm text-[var(--text-secondary)] space-y-1 leading-relaxed">
         <p>Data uji yang belum ditandai dapat ikut terbaca. Pastikan data operasional sudah bersih sebelum memakai skor untuk evaluasi nyata.</p>
@@ -147,7 +154,7 @@ export function TechnicianPerformanceContent({
         rows.length === 0 ? <p className="py-8 text-center text-sm text-[var(--text-secondary)]">Tidak ada teknisi yang sesuai dengan pencarian.</p> : (
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden">
             <div aria-hidden="true" className={`hidden lg:grid ${rowGrid} bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)]`}>
-              <span>Teknisi</span><span>Skor gabungan</span><span>Tugas selesai</span><span>Komponen cukup data</span><span />
+              <span>Teknisi</span><span>Skor final</span><span>Tugas selesai</span><span>Komponen cukup data</span><span />
             </div>
             <ul aria-label="Evaluasi setiap teknisi" className="divide-y divide-[var(--border-subtle)]">
               {visibleRows.map(row => <ScoreRow key={row.id} row={row} />)}
@@ -210,7 +217,7 @@ function PerformancePanelScoped({ companyId, actorId, refreshKey = 0 }: {
     <section aria-label="Evaluasi kinerja teknisi" className="clean-card p-3.5 sm:p-5 lg:p-6 space-y-4 min-w-0">
       <div>
         <h3 className="text-base sm:text-lg font-extrabold">Evaluasi Kinerja Teknisi</h3>
-        <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">Skor gabungan 0–100 untuk evaluasi internal, bukan keputusan otomatis terhadap anggota tim. Hanya berdasarkan tugas penanggung jawab yang tercatat, bukan seluruh kontribusi anggota tim.</p>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">Skor final 0–100 untuk evaluasi internal, bukan keputusan otomatis terhadap anggota tim. Laporan selesai dinilai setelah tinjauan Admin tercatat. Hanya berdasarkan tugas penanggung jawab yang tercatat, bukan seluruh kontribusi anggota tim.</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <div className="flex-1 min-w-[min(100%,13rem)]">
@@ -235,9 +242,9 @@ function PerformancePanelScoped({ companyId, actorId, refreshKey = 0 }: {
       <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
         <summary className="min-h-[44px] px-3.5 py-3 cursor-pointer font-semibold text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] rounded-xl">Cara menghitung skor</summary>
         <div className="px-3.5 pb-3.5 text-sm leading-relaxed text-[var(--text-secondary)] space-y-2">
-          <p>Skor gabungan merupakan jumlah nilai setiap komponen dikalikan bobotnya. Setiap komponen wajib memiliki minimal {PERFORMANCE_MIN_SAMPLE} bukti yang dapat dinilai. Data yang tidak tersedia tidak dianggap bernilai nol; bobot tidak dibagi ulang.</p>
+          <p>Skor final merupakan jumlah nilai setiap komponen dikalikan bobotnya. Setiap komponen wajib memiliki minimal {PERFORMANCE_MIN_SAMPLE} bukti yang dapat dinilai. Data yang tidak tersedia tidak dianggap bernilai nol; bobot tidak dibagi ulang. Laporan selesai masuk penilaian setelah Admin meninjau dan catatan tinjauan valid. Laporan yang masih menunggu pemeriksaan tidak mengurangi skor.</p>
           <ul className="space-y-1.5">
-            <li><strong>Penyelesaian tugas ({PERFORMANCE_WEIGHTS.completion}%)</strong> — tugas selesai dibandingkan tugas yang dapat dinilai, berdasarkan jadwal hari sebelumnya dan tugas hari ini yang sudah selesai. Jumlah tugas pada daftar mencakup tugas dengan bukti yang belum dapat dinilai.</li>
+            <li><strong>Penyelesaian tugas ({PERFORMANCE_WEIGHTS.completion}%)</strong> — jumlah laporan yang sudah ditinjau dibagi jumlah laporan yang sudah ditinjau ditambah tugas belum selesai dari hari sebelumnya. Tugas yang belum selesai hari ini tidak dihitung; laporan selesai menunggu pemeriksaan atau catatan tinjauan belum valid dikecualikan. Jumlah tugas pada daftar adalah indikator progres, bukan skor final.</li>
             <li><strong>Kepuasan PIC ({PERFORMANCE_WEIGHTS.satisfaction}%)</strong> — nilai bintang yang sah dari penilaian penanggung jawab di lokasi, dibandingkan bintang maksimal. Catatan pribadi tidak ditampilkan.</li>
             <li><strong>Ketepatan waktu ({PERFORMANCE_WEIGHTS.punctuality}%)</strong> — check-in sesuai jadwal, dengan toleransi {PERFORMANCE_GRACE_MINUTES} menit. Bukti waktu yang tidak tersedia tidak diberi nilai.</li>
             <li><strong>Dokumentasi kerja ({PERFORMANCE_WEIGHTS.documentation}%)</strong> — catatan jenis dan kelengkapan 6 foto kerja yang tersimpan untuk laporan yang selesai sejak {dateLabel(PERFORMANCE_SIX_PHOTO_SINCE, "long")} (WIB). Laporan sebelum tanggal tersebut dikecualikan untuk komponen ini. Isi atau kualitas foto belum diperiksa.</li>
