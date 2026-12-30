@@ -116,7 +116,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
     },
     {
       code: 'WORKING',
-      label: 'Sedang Berlangsung',
+      label: 'Sedang Dikerjakan',
       count: workingCount,
       sub: 'Aktif dikerjakan di lokasi',
       onClick: () => {
@@ -134,7 +134,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
     },
     {
       code: 'FLAGGED',
-      label: 'Perlu Ditinjau',
+      label: 'Perlu Pemeriksaan',
       count: flaggedCount,
       sub: 'Butuh verifikasi Admin',
       onClick: () => onSelectStatusFilter('FLAGGED'),
@@ -239,14 +239,13 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
           ) : (
             <div>
               <table className="fw-recent-table w-full table-fixed text-left border-collapse">
-                <colgroup><col className="w-[31%]" /><col className="w-[21%]" /><col className="w-[19%]" /><col className="w-[18%]" /><col className="w-[11%]" /></colgroup>
+                <colgroup><col className="w-[40%]" /><col className="w-[23%]" /><col className="w-[19%]" /><col className="w-[18%]" /></colgroup>
                 <thead>
                   <tr className="bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
                     <th className="py-2.5 px-2 fw-data-cell">Proyek &amp; Pelanggan</th>
                     <th className="py-2.5 px-2 fw-data-cell">Teknisi</th>
                     <th className="py-2.5 px-2 fw-data-cell">Tanggal dibuat / Check-in</th>
                     <th className="py-2.5 px-2 fw-data-cell">Status</th>
-                    <th className="py-2.5 px-2 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
@@ -261,12 +260,14 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                       <tr
                         key={rep.id}
                         onClick={() => onOpenReportDetail(rep.id)}
-                        className="hover:bg-[var(--bg-tertiary)]/60 transition-colors cursor-pointer"
+                        className="fw-open-row hover:bg-[var(--bg-tertiary)]/60 transition-colors cursor-pointer"
                       >
                         <td className="py-3 px-2 align-top fw-data-cell">
-                          <div className="font-semibold text-[var(--text-primary)] break-words [overflow-wrap:anywhere]">
+                          <button type="button" className="fw-row-link font-semibold text-left min-h-11 [overflow-wrap:anywhere]"
+                            aria-label={'Buka detail laporan '+rep.project.name}
+                            onClick={e=>{ e.stopPropagation(); onOpenReportDetail(rep.id); }}>
                             {rep.project.name}
-                          </div>
+                          </button>
                           <div className="text-[11px] text-[var(--text-secondary)] break-words [overflow-wrap:anywhere]">
                             {rep.project.clientName || serviceMeta.label}
                           </div>
@@ -286,18 +287,6 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                           </span>
                           {checkoutMissing && <span className="block text-[11px] text-[var(--status-flagged-text)]">Check-out belum tercatat</span>}
                         </td>
-                        <td className="py-2 px-1 align-top text-right">
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              onOpenReportDetail(rep.id);
-                            }}
-                            className="min-h-11 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-primary)] font-semibold text-xs transition-colors cursor-pointer"
-                          >
-                            Detail
-                          </button>
-                        </td>
                       </tr>
                     );
                   })}
@@ -305,16 +294,17 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
               </table>
               <div className="fw-recent-compact divide-y divide-[var(--border-subtle)]">
                 {recentReports.map(rep => (
-                  <div key={rep.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 p-3 items-center">
-                    <div className="min-w-0 fw-data-cell text-xs space-y-1">
-                      <p className="font-semibold text-[var(--text-primary)]">{rep.project.name}</p>
-                      <p className="text-[var(--text-secondary)]">{rep.project.clientName || getServiceTypeMeta(rep.project.serviceType).label}</p>
-                      <p className="text-[var(--text-secondary)]">{rep.executor.name} · {formatReportDateWib(rep.createdAt, true)}{rep.checkInAt ? ' · '+formatReportClockWib(rep.checkInAt) : ''}</p>
-                      <p className="font-medium">{getWorkReportStatusMeta(rep.status as WorkReportStatus).label}</p>
-                      {['COMPLETED','REVIEWED'].includes(rep.status) && !hasActualCheckout(rep) && <p className="text-[var(--status-flagged-text)]">Check-out belum tercatat</p>}
-                    </div>
-                    <button type="button" onClick={() => onOpenReportDetail(rep.id)} className="min-h-11 px-3 rounded-lg border border-[var(--border-subtle)] text-xs font-semibold">Detail</button>
-                  </div>
+                  <button key={rep.id} type="button" onClick={() => onOpenReportDetail(rep.id)}
+                    aria-label={'Buka detail laporan '+rep.project.name}
+                    className="fw-open-row w-full p-3 min-h-11 text-left cursor-pointer hover:bg-[var(--bg-tertiary)]/60">
+                    <span className="block min-w-0 fw-data-cell text-xs space-y-1">
+                      <span className="block font-semibold text-[var(--accent-text)]">{rep.project.name}</span>
+                      <span className="block text-[var(--text-secondary)]">{rep.project.clientName || getServiceTypeMeta(rep.project.serviceType).label}</span>
+                      <span className="block text-[var(--text-secondary)]">{rep.executor.name} · {formatReportDateWib(rep.createdAt, true)}{rep.checkInAt ? ' · '+formatReportClockWib(rep.checkInAt) : ''}</span>
+                      <span className="block font-medium">{getWorkReportStatusMeta(rep.status as WorkReportStatus).label}</span>
+                      {['COMPLETED','REVIEWED'].includes(rep.status) && !hasActualCheckout(rep) && <span className="block text-[var(--status-flagged-text)]">Check-out belum tercatat</span>}
+                    </span>
+                  </button>
                 ))}
               </div>
             </div>
@@ -341,7 +331,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
                 onClick={() => onSelectStatusFilter('FLAGGED')}
                 className="text-xs font-semibold text-[#943838] hover:underline cursor-pointer"
               >
-                {flaggedCount} Perlu Ditinjau
+                {flaggedCount} Perlu Pemeriksaan
               </button>
             )}
           </div>

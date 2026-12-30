@@ -105,7 +105,7 @@ const STATUS_COLOR: Record<string, string> = {
 };
 const STATUS_LABEL: Record<string, string> = {
     draft: "Terdaftar", pending: "Terjadwal", approved: "Terverifikasi",
-    rejected: "Dibatalkan", sent_to_client: "Dilaporkan", deal: "Selesai Dilaporkan", cancelled: "Batal", working: "Sedang Dikerjakan", flagged: "Perlu Ditinjau", unknown: "Status Belum Diketahui",
+    rejected: "Dibatalkan", sent_to_client: "Dilaporkan", deal: "Selesai Dilaporkan", cancelled: "Batal", working: "Sedang Dikerjakan", flagged: "Perlu Pemeriksaan", unknown: "Status Belum Diketahui",
 };
 
 function getSmartCustomerInitials(rawName: string): string {
@@ -619,396 +619,157 @@ function EditCustomerProfileModal({
     );
 }
 
-function CustomerCard({ customer, indexNumber, expanded, onToggle, onAddChecklist, onEditProfile, onScheduleTechnician, onArchive }: {
-    customer: DerivedCustomer; indexNumber: number; expanded: boolean; onToggle: () => void; onAddChecklist: () => void; onEditProfile: () => void; onScheduleTechnician: () => void; onArchive?: () => void;
-}) {
-    const archived = Boolean(customer.directoryProfile?.archived_at);
-    const editBlocked = archived || Boolean(customer.legacyAmbiguous);
-    const pin = readCustomerPin(customer.latitude, customer.longitude);
-    const lastCl = [...customer.checklists].sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())[0];
-    const latestW = customer.activeWarranty ?? customer.warranties[0] ?? null;
-    const isOverdue = (latestW && !latestW.isActive) || lastCl?.hasilKontrol === "darurat";
-    const isExpiring = (latestW && latestW.isActive && latestW.daysRemaining <= 60) || lastCl?.hasilKontrol === "perlu_tindak_lanjut";
-    const initials = getSmartCustomerInitials(customer.name);
+// RUN-AK: one detail body for both table and card views. Existing callbacks
+// own all authorization, persistence, scheduling and confirmation behavior.
+const customerAction = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed";
+const customerPrimaryAction = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white disabled:opacity-50 disabled:cursor-not-allowed";
+const customerTextLink = "inline-flex min-h-11 items-center gap-1.5 font-semibold text-[var(--accent-text)] hover:underline [overflow-wrap:anywhere]";
+const customerDetailSection = "min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 sm:p-4 space-y-3";
+const customerLabel = "text-xs font-medium text-[var(--text-secondary)]";
 
+function CustomerServices({customer}: {customer: DerivedCustomer}) {
     const hasTermite = customer.jasaDigunakan.some(j => j.toLowerCase().includes("rayap")) || customer.services.some(s => s.kategori === "AR");
     const hasPest = customer.jasaDigunakan.some(j => j.toLowerCase().includes("pest") || j.toLowerCase().includes("hama")) || customer.services.some(s => s.kategori === "PCO");
+    return <div className="flex flex-wrap gap-1.5">
+        {hasTermite && <span className="fw-customer-tone-warn rounded-md border px-2 py-0.5 text-xs font-semibold">Anti Rayap</span>}
+        {(hasPest || !hasTermite) && <span className="fw-customer-tone-info rounded-md border px-2 py-0.5 text-xs font-semibold">Pest Control</span>}
+    </div>;
+}
 
-    const avatarToneCls = hasTermite
-        ? "fw-customer-tone-warn"
-        : "fw-customer-tone-info";
+function CustomerQuickActions({customer,onEditProfile,onScheduleTechnician,onArchive}: {
+    customer: DerivedCustomer; onEditProfile:()=>void; onScheduleTechnician:()=>void; onArchive?:()=>void;
+}) {
+    const archived = Boolean(customer.directoryProfile?.archived_at);
+    return <div className="flex flex-wrap items-center gap-1.5" onClick={e=>e.stopPropagation()}>
+        {!archived && <>
+            <button type="button" onClick={onScheduleTechnician} className={customerPrimaryAction}><CalendarCheck size={14}/> Jadwalkan</button>
+            <button type="button" disabled={Boolean(customer.legacyAmbiguous)} onClick={onEditProfile}
+                title={customer.legacyAmbiguous?'Nama atau lokasi pelanggan perlu diperiksa terlebih dahulu':undefined}
+                className={customerAction}>Ubah Data</button>
+        </>}
+        {onArchive && <button type="button" onClick={onArchive} className={customerAction}>{archived?'Pulihkan':'Arsipkan'}</button>}
+    </div>;
+}
 
-    const cardBorderCls = isOverdue
-        ? "border-red-200/90 bg-white hover:border-red-300"
-        : isExpiring
-        ? "border-amber-200/90 bg-white hover:border-amber-300"
-        : "border-slate-200/85 bg-white hover:border-slate-300";
+export function CustomerDetails({customer,onAddChecklist,onEditProfile}: {
+    customer: DerivedCustomer; onAddChecklist:()=>void; onEditProfile:()=>void;
+}) {
+    const editBlocked = Boolean(customer.directoryProfile?.archived_at || customer.legacyAmbiguous);
+    const pin = readCustomerPin(customer.latitude, customer.longitude);
+    const address = customer.addressFull.filter(Boolean).join(", ") || customer.address;
+    const orderedControls = [...customer.checklists].sort((a,b)=>b.tanggal.getTime()-a.tanggal.getTime());
+    const orderedServices = [...customer.services].sort((a,b)=>b.tanggal.getTime()-a.tanggal.getTime());
 
-    const warrantyStatusDot = !latestW
-        ? "bg-slate-400"
-        : !latestW.isActive
-        ? "bg-red-500"
-        : latestW.daysRemaining <= 60
-        ? "bg-amber-500"
-        : "bg-emerald-500";
-
-    const warrantyHeadline = !latestW
-        ? "Standar"
-        : !latestW.isActive
-        ? "Garansi Habis"
-        : latestW.daysRemaining <= 60
-        ? "Segera Kontrol"
-        : "Garansi Aktif";
-
-    const warrantySubtext = !latestW
-        ? "Kunjungan reguler"
-        : !latestW.isActive
-        ? "Perlu jadwal ulang"
-        : latestW.daysRemaining >= 365
-        ? `Sisa ~${(latestW.daysRemaining / 365).toFixed(1)} tahun (${latestW.daysRemaining} hr)`
-        : `Sisa ${latestW.daysRemaining} hari lagi`;
-
-    return (
-        <div className={`border rounded-2xl overflow-hidden transition-all duration-150 shadow-2xs ${cardBorderCls}`}>
-            <div
-                onClick={onToggle}
-                className="w-full p-3 sm:px-4 sm:py-3 flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 text-left hover:bg-slate-50/70 transition-colors cursor-pointer"
-            >
-                {/* ZONA 1: Identitas & Alamat Pelanggan */}
-                <div className="flex items-start gap-3.5 min-w-0 2xl:w-[36%]">
-                    <div className={`w-11 h-11 rounded-xl border flex flex-col items-center justify-center shrink-0 ${avatarToneCls}`}>
-                        <span className="text-xs font-extrabold tracking-tight leading-none">
-                            {initials}
-                        </span>
-                        <span className="text-[9px] font-mono opacity-75 mt-0.5 leading-none">
-                            No. {indexNumber}
-                        </span>
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-sm font-bold text-slate-900 leading-snug [overflow-wrap:anywhere]">
-                                {customer.name}
-                            </p>
-                            {customer.wilayah && customer.wilayah !== "Tidak Diketahui" && (
-                                <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-slate-100 text-slate-600 border border-slate-200/80 shrink-0">
-                                    {customer.wilayah}
-                                </span>
-                            )}
-                        </div>
-
-                        <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">
-                            {customer.address || "Alamat lokasi belum dilengkapi"}
-                        </p>
-                        {(customer.legacyAmbiguous || customer.historyNeedsReconciliation) && (
-                            <p className="text-xs font-medium fw-customer-warning-text">Riwayat nama/lokasi perlu direkonsiliasi; tidak digabung otomatis.</p>
-                        )}
-
-                        <div className="flex items-center gap-3 flex-wrap pt-0.5">
-                            {customer.wa ? (
-                                <a
-                                    href={`https://wa.me/${customer.wa.replace(/^0/, "62").replace(/\D/g, "")}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={e => e.stopPropagation()}
-                                    className="text-[11px] font-mono font-semibold text-emerald-700 hover:underline"
-                                >
-                                    WA: {customer.wa}
-                                </a>
-                            ) : (
-                                <span className="text-[11px] text-slate-400">
-                                    Kontak belum diisi
-                                </span>
-                            )}
-                            {customer.up && (
-                                <span className="text-[11px] text-slate-500">
-                                    · PIC: {customer.up}
-                                </span>
-                            )}
-                        </div>
-                    </div>
+    return <div data-testid="customer-detail" className="fw-customer-detail bg-[var(--bg-tertiary)] p-3 sm:p-4 grid grid-cols-1 gap-3 lg:grid-cols-2 text-sm [overflow-wrap:anywhere]">
+        <section className={customerDetailSection} aria-label="Kontak dan lokasi pelanggan">
+            <h3 className="flex items-center gap-2 font-semibold text-sm"><MapPin size={16}/> Kontak dan lokasi</h3>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+                <div className="min-w-0"><dt className={customerLabel}>Penanggung jawab (PIC)</dt><dd className="font-medium mt-1">{customer.up || "Belum diisi"}</dd></div>
+                <div className="min-w-0"><dt className={customerLabel}>WhatsApp / telepon</dt>
+                    <dd>{customer.wa ? <a className={customerTextLink} href={`https://wa.me/${customer.wa.replace(/^0/, "62").replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={14}/> {customer.wa}</a> : <span className="block mt-1">Belum diisi</span>}</dd>
                 </div>
-
-                {/* ZONA 2: Ringkasan Operasional & Pelaporan (3 Kolom Rapi dengan Tone Lembut) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 2xl:flex-1 bg-slate-50/90 border border-slate-200/75 rounded-xl px-3.5 py-2.5">
-                    {/* Kolom Layanan & Kunjungan */}
-                    <div className="min-w-0">
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Layanan
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1 mt-1">
-                            {hasTermite && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold fw-customer-tone-warn border">
-                                    Anti Rayap
-                                </span>
-                            )}
-                            {(hasPest || !hasTermite) && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold fw-customer-tone-info border">
-                                    Pest Control
-                                </span>
-                            )}
-                        </div>
-                        <p className="text-[11px] font-mono font-semibold text-slate-600 mt-1">
-                            {customer.totalDeal}x laporan selesai
-                        </p>
-                    </div>
-
-                    {/* Kolom Status Pin Peta GPS */}
-                    <div className="min-w-0 border-l border-slate-200/80 pl-2.5 sm:pl-3">
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Titik Lokasi
-                        </span>
-                        <div className="flex items-center gap-1.5 mt-1">
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${pin ? "bg-emerald-500" : "bg-amber-500"}`} />
-                            <p className="text-xs font-bold text-slate-800 truncate">
-                                {pin ? "Pin GPS Aktif" : "Belum Ada Pin"}
-                            </p>
-                        </div>
-                        <p className="text-[10.5px] font-mono text-slate-500 truncate mt-0.5">
-                            {pin
-                                ? `${pin.latitude.toFixed(4)}, ${pin.longitude.toFixed(4)}`
-                                : "Perlu ditandai"}
-                        </p>
-                    </div>
-
-                    {/* Kolom Status Garansi & Kontrol */}
-                    <div className="min-w-0 border-l border-slate-200/80 pl-2.5 sm:pl-3">
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Masa Garansi
-                        </span>
-                        <div className="flex items-center gap-1.5 mt-1">
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${warrantyStatusDot}`} />
-                            <p className="text-xs font-bold text-slate-800 truncate">
-                                {warrantyHeadline}
-                            </p>
-                        </div>
-                        <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
-                            {lastCl ? `Kontrol: ${formatDate(lastCl.tanggal)}` : warrantySubtext}
-                        </p>
-                    </div>
+                <div className="sm:col-span-2 min-w-0"><dt className={customerLabel}>Alamat</dt><dd className="mt-1">{address || "Alamat belum diisi"}</dd>
+                    {customer.wilayah && customer.wilayah !== "Tidak Diketahui" && <p className="text-xs text-[var(--text-secondary)] mt-1">{customer.wilayah}</p>}
+                    {address && <div className="flex flex-wrap gap-x-4">
+                        <a className={customerTextLink} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/> Lihat alamat di Maps</a>
+                        <a className={customerTextLink} href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`} target="_blank" rel="noopener noreferrer"><Navigation size={14}/> Petunjuk arah</a>
+                    </div>}
                 </div>
-
-                {/* ZONA 3: Tombol Aksi Cepat */}
-                <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 pt-1 2xl:pt-0 border-t 2xl:border-t-0 border-slate-200/60">
-                    <button
-                        type="button"
-                        disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onEditProfile(); }}
-                        className="min-h-10 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer transition-colors"
-                        title="Ubah profil dan lokasi pelanggan"
-                    >
-                        Ubah Data
-                    </button>
-                    <button
-                        type="button"
-                        disabled={archived} onClick={e => { e.stopPropagation(); if (!archived) onScheduleTechnician(); }}
-                        className="min-h-10 px-3 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer transition-colors shadow-2xs inline-flex items-center gap-1"
-                        title="Jadwalkan kunjungan teknisi"
-                    >
-                        <Send size={12} /> Jadwalkan
-                    </button>
-                    <button
-                        type="button"
-                        disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onAddChecklist(); }}
-                        className="min-h-10 px-3 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer transition-colors shadow-2xs"
-                        title="Catat tindak lanjut kontrol"
-                    >
-                        Catat Kontrol
-                    </button>
-                    {onArchive && <button type="button" onClick={e => { e.stopPropagation(); onArchive(); }}
-                      className="min-h-9 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">{archived ? 'Pulihkan' : 'Arsipkan'}</button>}
-                    <button type="button" aria-label={expanded?'Tutup detail pelanggan':'Buka detail pelanggan'} aria-expanded={expanded}
-                        onClick={e=>{e.stopPropagation();onToggle();}} className="min-w-10 min-h-10 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-600">
-                        {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                    </button>
+                <div className="sm:col-span-2 border-t border-[var(--border-subtle)] pt-3 min-w-0">
+                    <dt className={customerLabel}>Titik GPS</dt>
+                    <dd className="mt-1">
+                        <p className={pin?"text-[var(--status-completed-text)] font-medium":"fw-customer-warning-text font-medium"}>{pin?"Sudah ditandai":"Belum ditandai"}</p>
+                        {pin && <p className="text-xs mt-1 tabular-nums text-[var(--text-secondary)]">{pin.latitude.toFixed(6)}, {pin.longitude.toFixed(6)}</p>}
+                        <div className="mt-2 flex flex-wrap gap-2">
+                            {pin && <a className={customerAction} href={`https://www.google.com/maps?q=${pin.latitude},${pin.longitude}`} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/> Lihat titik GPS</a>}
+                            <button type="button" disabled={editBlocked} onClick={onEditProfile} className={customerAction}><Crosshair size={14}/> {pin?"Ubah titik GPS":"Tandai di peta"}</button>
+                        </div>
+                    </dd>
                 </div>
+            </dl>
+        </section>
+        <section className={customerDetailSection} aria-label="Layanan dan garansi">
+            <h3 className="flex items-center gap-2 text-sm font-semibold"><Shield size={16}/> Layanan dan garansi</h3>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div><dt className={customerLabel}>Jenis layanan</dt><dd className="mt-1"><CustomerServices customer={customer}/></dd></div>
+                <div><dt className={customerLabel}>Kunjungan selesai</dt><dd className="font-semibold mt-1">{customer.totalDeal}</dd></div>
+                <div className="sm:col-span-2"><dt className={customerLabel}>Tanggal catatan terakhir</dt><dd className="mt-1">{customer.lastServiceDate?formatDate(customer.lastServiceDate):"Belum ada catatan"}</dd></div>
+            </dl>
+            <div className="border-t border-[var(--border-subtle)] pt-3 space-y-2">
+                <p className={customerLabel}>Riwayat garansi</p>
+                {customer.warranties.length===0 ? <p className="text-sm text-[var(--text-secondary)]">Belum ada garansi tercatat.</p> :
+                    customer.warranties.map(w=><div key={w.quotationId} className="rounded-lg border border-[var(--border-subtle)] p-3 space-y-1 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <strong>{w.noSurat}</strong><span className={w.isActive?"text-[var(--status-completed-text)] font-semibold":"text-[var(--text-secondary)] font-semibold"}>{w.isActive?`Aktif · ${w.daysRemaining} hari lagi`:"Garansi berakhir"}</span>
+                        </div>
+                        <p>{w.jenisGaransi??"Garansi layanan"} · {w.garansiBulan%12===0?`${w.garansiBulan/12} tahun`:`${w.garansiBulan} bulan`}</p>
+                        <p className="text-[var(--text-secondary)]">{formatDate(w.dealAt)} — {formatDate(w.expiredAt)}</p>
+                    </div>)
+                }
             </div>
-
-            {expanded && (
-                <div className="border-t border-slate-100">
-                    {/* Info Klien */}
-                    <div className="px-5 py-4 bg-slate-50 border-b border-slate-100 space-y-2">
-                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2 flex items-center gap-1">
-                            <Building2 size={10} /> Informasi Klien
-                        </p>
-                        {customer.wilayah && customer.wilayah !== "Tidak Diketahui" && (
-                            <div className="flex items-center gap-2 text-xs mb-1">
-                                <MapPin size={12} className="text-blue-400 shrink-0" />
-                                <span className="text-slate-600">Wilayah: <strong className="text-blue-600">{customer.wilayah}</strong></span>
-                            </div>
-                        )}
-                        {customer.address && (
-                            <div className="flex items-center gap-2 text-xs">
-                                <Navigation size={12} className="text-blue-500 shrink-0" />
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(customer.addressFull.filter(Boolean).join(", "))}`}
-                                        target="_blank" rel="noopener noreferrer"
-                                        className="text-blue-600 hover:underline font-semibold text-[10px] flex items-center gap-0.5">
-                                        <ExternalLink size={10}/> Lihat di Maps
-                                    </a>
-                                    <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(customer.addressFull.filter(Boolean).join(", "))}`}
-                                        target="_blank" rel="noopener noreferrer"
-                                        className="text-emerald-600 hover:underline font-semibold text-[10px] flex items-center gap-0.5">
-                                        <Navigation size={10}/> Navigasi
-                                    </a>
-                                </div>
-                            </div>
-                        )}
-                        {pin ? (
-                            <div className="flex items-center gap-2 text-xs">
-                                <Crosshair size={12} className="text-emerald-600 shrink-0" />
-                                <span className="text-slate-600">
-                                    Titik Koordinat: <strong className="font-mono text-emerald-700">{pin.latitude.toFixed(6)}, {pin.longitude.toFixed(6)}</strong>
-                                </span>
-                                <a href={`https://www.google.com/maps?q=${pin.latitude},${pin.longitude}`}
-                                    target="_blank" rel="noopener noreferrer"
-                                    className="text-emerald-600 hover:underline font-semibold text-[10px] flex items-center gap-0.5 ml-1">
-                                    <ExternalLink size={10} /> Google Maps
-                                </a>
-                                <button
-                                    type="button"
-                                    disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onEditProfile(); }}
-                                    className="text-blue-600 hover:underline font-semibold text-[10px] flex items-center gap-0.5 ml-1 cursor-pointer"
-                                >
-                                    <Edit3 size={10} /> Ubah Pin
-                                </button>
-                            </div>
-                        ) : (
-                            <div className="flex items-center gap-2 text-xs">
-                                <Crosshair size={12} className="text-amber-500 shrink-0" />
-                                <span className="text-slate-400 italic">Titik GPS belum ditandai</span>
-                                <button
-                                    type="button"
-                                    disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onEditProfile(); }}
-                                    className="text-blue-600 hover:underline font-semibold text-[10px] flex items-center gap-0.5 ml-1 cursor-pointer"
-                                >
-                                    + Tandai di Peta
-                                </button>
-                            </div>
-                        )}
-                        {customer.addressFull.filter(Boolean).length > 0 && (
-                            <div className="flex items-start gap-2 text-xs">
-                                <MapPin size={12} className="text-slate-400 shrink-0 mt-0.5" />
-                                <div>{customer.addressFull.filter(Boolean).map((l, i) => <p key={i} className="text-slate-700">{l}</p>)}</div>
-                            </div>
-                        )}
-                        {customer.up && (
-                            <div className="flex items-center gap-2 text-xs">
-                                <Phone size={12} className="text-slate-400 shrink-0" />
-                                <span className="text-slate-700">U.p. {customer.up}</span>
-                            </div>
-                        )}
-                        {customer.wa && (
-                            <div className="flex items-center gap-2 text-xs">
-                                <MessageCircle size={12} className="text-green-500 shrink-0" />
-                                <a href={`https://wa.me/${customer.wa.replace(/^0/, "62").replace(/\D/g, "")}`}
-                                    target="_blank" rel="noopener noreferrer"
-                                    className="text-green-600 hover:underline font-medium">{customer.wa}</a>
-                            </div>
-                        )}
-                        {customer.lastServiceDate && (
-                            <div className="flex items-center gap-2 text-xs">
-                                <Wrench size={12} className="text-slate-400 shrink-0" />
-                                <span className="text-slate-600">Terakhir dikerjakan: <strong>{formatDate(customer.lastServiceDate)}</strong></span>
-                            </div>
-                        )}
+        </section>
+        <section className={customerDetailSection} aria-label="Riwayat penawaran dan pekerjaan">
+            <h3 className="flex items-center gap-2 text-sm font-semibold"><FileText size={16}/> Riwayat penawaran dan pekerjaan <span className="text-xs font-normal text-[var(--text-secondary)]">({orderedServices.length})</span></h3>
+            {orderedServices.length===0 ? <p className="text-sm text-[var(--text-secondary)]">Belum ada penawaran atau pekerjaan.</p> :
+                <ul className="divide-y divide-[var(--border-subtle)]">{orderedServices.map(s=><li key={s.reportId?`report:${s.reportId}`:s.noSurat} className="py-2.5 space-y-1 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <strong className="text-sm">{s.jenisLayanan}</strong>
+                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_COLOR[s.status]??"bg-[var(--bg-tertiary)] text-[var(--text-secondary)]"}`}>{s.source==="quotation"?customerQuotationStatusLabel(s.status):(STATUS_LABEL[s.status]??"Terdata")}</span>
                     </div>
-
-                    {/* Garansi */}
-                    {customer.warranties.length > 0 && (
-                        <div className="px-5 py-4 bg-purple-50 border-b border-purple-100">
-                            <p className="text-[10px] font-bold uppercase tracking-widest text-purple-500 mb-3 flex items-center gap-1">
-                                <Shield size={10} /> Status Garansi
-                            </p>
-                            <div className="space-y-2">
-                                {customer.warranties.map(w => (
-                                    <div key={w.quotationId} className={`p-3 rounded-xl border text-xs ${w.isActive ? "bg-white border-purple-200" : "bg-slate-50 border-slate-200 opacity-60"}`}>
-                                        <div className="flex items-center justify-between mb-1">
-                                            <code className="font-mono font-bold text-purple-700">{w.noSurat}</code>
-                                            {w.isActive
-                                                ? <span className="font-bold text-emerald-600">{w.daysRemaining} hari lagi</span>
-                                                : <span className="text-slate-400">Kadaluarsa</span>}
-                                        </div>
-                                        <p className="text-slate-600">{w.jenisGaransi ?? "Garansi Layanan"} · {w.garansiBulan % 12 === 0 ? `${w.garansiBulan / 12} tahun` : `${w.garansiBulan} bulan`}</p>
-                                        <p className="text-slate-400 mt-0.5">{formatDate(w.dealAt)} — {formatDate(w.expiredAt)}</p>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Kontrol Berkala */}
-                    <div className="px-5 py-4 border-b border-slate-100">
-                        <div className="flex items-center justify-between mb-3">
-                            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1">
-                                <ClipboardCheck size={10} /> Kontrol Berkala
-                            </p>
-                            <button disabled={editBlocked} onClick={e => { e.stopPropagation(); if (!editBlocked) onAddChecklist(); }}
-                                className="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
-                                + Tambah
-                            </button>
-                        </div>
-                        {customer.checklists.length === 0 ? (
-                            <p className="text-xs text-slate-400 italic">Belum ada riwayat kontrol.</p>
-                        ) : (
-                            <div className="space-y-2 max-h-44 overflow-y-auto">
-                                {[...customer.checklists].sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime()).map(c => (
-                                    <div key={c.id} className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-xs
-                                        ${c.hasilKontrol === "baik" ? "bg-emerald-50 border-emerald-100"
-                                        : c.hasilKontrol === "darurat" ? "bg-red-50 border-red-100"
-                                        : "bg-amber-50 border-amber-100"}`}>
-                                        <div className="shrink-0 mt-0.5">
-                                            {c.hasilKontrol === "baik" ? <CheckCircle2 size={13} className="text-emerald-600" />
-                                            : c.hasilKontrol === "darurat" ? <AlertTriangle size={13} className="text-red-600" />
-                                            : <Clock size={13} className="text-amber-600" />}
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="font-semibold text-slate-700">{formatDate(c.tanggal)}</span>
-                                                <span className="text-slate-400 text-[10px] shrink-0">{c.teknisi}</span>
-                                            </div>
-                                            {c.actionOnly && <p className="text-amber-700 mt-0.5">Tindak lanjut tercatat. Hasil kontrol belum ditetapkan.</p>}
-                                            {c.catatan && <p className="text-slate-500 mt-0.5">{c.catatan}</p>}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
+                    <p className="text-xs text-[var(--text-secondary)] tabular-nums">{s.noSurat} · {formatDate(s.tanggal)}</p>
+                    <p className="text-xs text-[var(--text-secondary)]">{s.source==="quotation"?"Pemasaran":"Pelaksana"}: {s.marketingNama}</p>
+                    {Boolean(s.garansiTahun&&s.garansiTahun>0)&&<p className="text-xs font-medium">Garansi {s.garansiTahun} tahun ({s.jenisGaransi??"Anti Rayap"})</p>}
+                </li>)}</ul>
+            }
+        </section>
+        <section className={customerDetailSection} aria-label="Kontrol berkala">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-semibold"><ClipboardCheck size={16}/> Kontrol berkala <span className="text-xs font-normal text-[var(--text-secondary)]">({orderedControls.length})</span></h3>
+                <button type="button" disabled={editBlocked} onClick={onAddChecklist} className={customerAction}><Plus size={14}/> Catat kontrol</button>
+            </div>
+            {orderedControls.length===0?<p className="text-sm text-[var(--text-secondary)]">Belum ada riwayat kontrol.</p>:
+                <ul className="divide-y divide-[var(--border-subtle)]">{orderedControls.map(c=><li key={c.id} className="py-2.5 space-y-1 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-xs">{formatDate(c.tanggal)}</strong>
+                        <span className={`text-xs font-semibold ${c.actionOnly?"text-[var(--text-secondary)]":c.hasilKontrol==="baik"?"text-[var(--status-completed-text)]":c.hasilKontrol==="darurat"?"text-[var(--status-flagged-text)]":"fw-customer-warning-text"}`}>{c.actionOnly?"Tindak lanjut tercatat":c.hasilKontrol==="baik"?"Baik":c.hasilKontrol==="darurat"?"Darurat":"Perlu tindak lanjut"}</span>
                     </div>
+                    <p className="text-xs text-[var(--text-secondary)]">{c.teknisi}</p>
+                    {c.actionOnly&&<p className="text-xs text-[var(--text-secondary)]">Hasil kontrol belum ditetapkan.</p>}
+                    {c.catatan&&<p className="text-sm">{c.catatan}</p>}
+                </li>)}</ul>
+            }
+        </section>
+    </div>;
+}
 
-                    {/* Riwayat Kunjungan & Pelaporan Kerja */}
-                    <div className="px-5 py-4">
-                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-1">
-                            <FileText size={10} /> Riwayat Penawaran &amp; Pekerjaan
-                        </p>
-                        <div className="space-y-2">
-                            {customer.services.sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime()).map(s => (
-                                <div key={s.reportId ? `report:${s.reportId}` : s.noSurat} className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                                        <code className={`text-xs font-bold font-mono px-1.5 py-0.5 rounded ${s.kategori === "AR" ? "bg-purple-100 text-purple-700" : "bg-cyan-100 text-cyan-700"}`}>
-                                            {s.noSurat}
-                                        </code>
-                                        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${STATUS_COLOR[s.status] ?? "bg-slate-100 text-slate-500"}`}>
-                                            {s.source === "quotation" ? customerQuotationStatusLabel(s.status) : (STATUS_LABEL[s.status] ?? "Terdata")}
-                                        </span>
-                                    </div>
-                                    <p className="text-xs text-slate-700 font-medium">{s.jenisLayanan}</p>
-                                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                                        <span className="text-[10px] text-slate-400">{formatDate(s.tanggal)}</span>
-                                        <span className="text-[10px] text-slate-400">· {s.source === "quotation" ? "Marketing" : "Pelaksana"}: {s.marketingNama}</span>
-                                        {s.garansiTahun && s.garansiTahun > 0 && (
-                                            <span className="text-[10px] text-purple-600 font-semibold">
-                                                · Garansi {s.garansiTahun}thn ({s.jenisGaransi ?? "Anti Rayap"})
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                </div>
-            )}
+function CustomerCard({customer,expanded,onToggle,onAddChecklist,onEditProfile,onScheduleTechnician,onArchive}: {
+    customer: DerivedCustomer; indexNumber: number; expanded: boolean; onToggle:()=>void; onAddChecklist:()=>void; onEditProfile:()=>void; onScheduleTechnician:()=>void; onArchive?:()=>void;
+}) {
+    const pin=readCustomerPin(customer.latitude,customer.longitude);
+    const warranty=customer.activeWarranty??customer.warranties[0]??null;
+    const lastControl=[...customer.checklists].sort((a,b)=>b.tanggal.getTime()-a.tanggal.getTime())[0];
+    const urgent=(warranty&&!warranty.isActive)||lastControl?.hasilKontrol==="darurat";
+    const upcoming=(warranty&&warranty.isActive&&warranty.daysRemaining<=60)||lastControl?.hasilKontrol==="perlu_tindak_lanjut";
+    return <article className={`fw-customer-card rounded-xl overflow-hidden border bg-[var(--bg-card)] ${urgent?"border-[var(--status-flagged-border)]":upcoming?"border-[var(--status-draft-border)]":"border-[var(--border-subtle)]"}`}>
+        <div className="p-3 sm:p-4 grid gap-3 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] xl:items-center">
+            <button type="button" aria-expanded={expanded} aria-label={(expanded?"Tutup detail pelanggan ":"Buka detail pelanggan ")+customer.name} onClick={onToggle} className="fw-row-link min-w-0 flex items-start gap-3 text-left">
+                <span className="w-10 h-10 shrink-0 rounded-lg fw-customer-tone-info border grid place-content-center text-sm font-bold">{getSmartCustomerInitials(customer.name)}</span>
+                <span className="min-w-0 flex-1 space-y-1">
+                    <span className="block font-semibold text-sm text-[var(--accent-text)]">{customer.name}</span>
+                    <span className="block text-xs text-[var(--text-secondary)]">{customer.address||"Alamat belum diisi"}</span>
+                    <span className="block text-xs text-[var(--text-secondary)]">{[customer.up,customer.wa].filter(Boolean).join(" · ")||"Kontak belum diisi"}</span>
+                    {(customer.legacyAmbiguous||customer.historyNeedsReconciliation)&&<span className="block text-xs fw-customer-warning-text">Riwayat nama atau lokasi perlu diperiksa; tidak digabung otomatis.</span>}
+                </span>
+                {expanded?<ChevronUp size={16} className="shrink-0"/>:<ChevronDown size={16} className="shrink-0"/>}
+            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div className="space-y-1"><CustomerServices customer={customer}/><p className="text-[var(--text-secondary)]">{customer.totalDeal} kunjungan selesai</p></div>
+                <div className="space-y-1"><p className="font-medium">{pin?"GPS sudah ditandai":"GPS belum ditandai"}</p><p className="text-[var(--text-secondary)]">{warranty?(warranty.isActive?`Garansi aktif · ${warranty.daysRemaining} hari`:"Garansi berakhir"):"Belum ada garansi"}</p></div>
+            </div>
+            <CustomerQuickActions customer={customer} onEditProfile={onEditProfile} onScheduleTechnician={onScheduleTechnician} onArchive={onArchive}/>
         </div>
-    );
+        {expanded&&<div className="border-t border-[var(--border-subtle)]"><CustomerDetails customer={customer} onAddChecklist={onAddChecklist} onEditProfile={onEditProfile}/></div>}
+    </article>;
 }
 
 // ─── SCHEDULE TO TECHNICIAN MODAL ────────────────────────────────────────────
@@ -1282,7 +1043,7 @@ function ScheduleToTechnicianModal({
                                     ? "bg-emerald-100 text-emerald-700"
                                     : "bg-amber-100 text-amber-700"
                             }`}>
-                                {pin ? "Dari Pin Pelanggan" : "Belum ada pin — lokasi ditentukan saat check-in"}
+                                {pin ? "Dari Pin Pelanggan" : "GPS belum ditandai — lokasi ditentukan saat check-in"}
                             </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
@@ -2607,7 +2368,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             {directoryActive && <div className="flex flex-wrap items-center gap-2">
                 <button type="button" aria-pressed={!showArchived} onClick={()=>{setShowArchived(false);setPage(1);setExpandedId(null);}} className={`min-h-9 rounded-lg border px-3 text-sm font-semibold ${!showArchived?'bg-[var(--accent)] text-white':'bg-[var(--bg-card)] text-[var(--text-primary)]'}`}>Aktif ({directoryDataReady?activeDirectoryCustomers.length:'—'})</button>
                 <button type="button" aria-pressed={showArchived} onClick={()=>{setShowArchived(true);setPage(1);setExpandedId(null);}} className={`min-h-9 rounded-lg border px-3 text-sm font-semibold ${showArchived?'bg-[var(--accent)] text-white':'bg-[var(--bg-card)] text-[var(--text-primary)]'}`}>Arsip ({directoryDataReady?archivedDirectoryCustomers.length:'—'})</button>
-                <span className="text-xs text-[var(--text-secondary)]">Pelanggan dari penawaran dan proyek tetap terbaca. Pelanggan master dapat dikelola dan diarsipkan.</span>
+                <span className="text-xs text-[var(--text-secondary)]">Pelanggan dari penawaran dan proyek tetap terbaca. Pelanggan yang ditambahkan di Fieldwork dapat diubah dan diarsipkan.</span>
             </div>}
             {/* Ringkasan menghitung seluruh data pada lingkup aktif/arsip sebelum filter. */}
             <p className="text-xs text-[var(--text-secondary)]">{directoryActive&&showArchived?'Ringkasan arsip (sebelum filter)':'Ringkasan pelanggan aktif (sebelum filter)'}</p>
@@ -2620,7 +2381,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                             Total Pelanggan &amp; Lokasi
                         </span>
                         <span className="px-2 py-0.5 rounded-md fw-customer-tone-info border text-[10px] font-semibold">
-                            {pinnedCustomerCount}/{totalCustomers} Pin GPS
+                            {pinnedCustomerCount}/{totalCustomers} memiliki titik GPS
                         </span>
                     </div>
                     <p className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-1">{totalCustomers}</p>
@@ -2756,7 +2517,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                                 ? "fw-customer-selected-warn"
                                 : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                         }`}>
-                        Belum Ada Pin GPS ({directoryDataReady?missingPinCustomers.length:'—'})
+                        GPS Belum Ditandai ({directoryDataReady?missingPinCustomers.length:'—'})
                     </button>
                 )}
 
@@ -2831,7 +2592,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                         {listState==='filtered-empty'?"Pelanggan tidak ditemukan":listState==='archived-empty'?"Belum ada pelanggan di arsip":"Belum ada data pelanggan"}
                     </p>
                     <p className="text-sm mt-1">
-                        {listState==='filtered-empty'?"Coba ubah kata kunci pencarian atau filter.":listState==='archived-empty'?"Pelanggan yang diarsipkan akan muncul di sini.":directoryActive?"Tambahkan pelanggan secara langsung dari master Fieldwork.":"Tambahkan pelanggan baru atau impor dari Excel untuk lokasi pelaporan kerja."}
+                        {listState==='filtered-empty'?"Coba ubah kata kunci pencarian atau filter.":listState==='archived-empty'?"Pelanggan yang diarsipkan akan muncul di sini.":directoryActive?"Tambahkan pelanggan secara langsung dari daftar pelanggan Fieldwork.":"Tambahkan pelanggan baru atau impor dari Excel untuk lokasi pelaporan kerja."}
                     </p>
                 </div>
             ) : (
@@ -2841,22 +2602,18 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                             <table className="w-full table-fixed text-left text-[13px] border-collapse">
                                 <colgroup><col className="w-[29%]"/><col className="w-[17%]"/><col className="w-[12%]"/><col className="w-[14%]"/><col className="w-[28%]"/></colgroup>
                                 <thead className="bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)]">
-                                    <tr>{['Pelanggan & lokasi','PIC / kontak','Kunjungan','Garansi','Aksi'].map(label=><th key={label} scope="col" className="px-3 py-3">{label}</th>)}</tr>
+                                    <tr>{['Pelanggan & lokasi','Penanggung jawab / kontak','Kunjungan','Garansi','Aksi'].map(label=><th key={label} scope="col" className="px-3 py-3">{label}</th>)}</tr>
                                 </thead>
                                 <tbody className="divide-y divide-[var(--border-subtle)]">
                                     {pagedCustomers.map((c,idx)=><Fragment key={c.id}>
-                                        <tr className="hover:bg-[var(--bg-tertiary)]/50 align-top">
-                                            <td className="px-3 py-3 fw-data-cell"><p className="font-semibold">{c.name}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{c.address||'Alamat belum diisi'}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{c.wilayah} · {hasCustomerPin(c)?'Pin tersedia':'Belum ada pin'}</p>{directoryActive&&<span className="inline-block mt-1 text-xs font-medium text-[var(--text-secondary)]">{c.directoryProfile?(c.directoryProfile.archived_at?'Arsip':'Master Fieldwork'):'Penawaran / proyek'}</span>}{(c.legacyAmbiguous||c.historyNeedsReconciliation)&&<p className="mt-1 text-xs font-medium fw-customer-warning-text">Riwayat nama/lokasi perlu direkonsiliasi.</p>}</td>
+                                        <tr onClick={()=>setExpandedId(prev=>prev===c.id?null:c.id)} className="fw-open-row cursor-pointer hover:bg-[var(--bg-tertiary)]/50 align-top">
+                                            <td className="px-3 py-3 fw-data-cell"><button type="button" className="fw-row-link flex items-start gap-1.5 min-h-11 font-semibold" aria-expanded={expandedId===c.id} aria-label={(expandedId===c.id?'Tutup detail pelanggan ':'Buka detail pelanggan ')+c.name} onClick={e=>{e.stopPropagation();setExpandedId(prev=>prev===c.id?null:c.id)}}><span className="min-w-0 [overflow-wrap:anywhere]">{c.name}</span>{expandedId===c.id?<ChevronUp className="shrink-0" size={14}/>:<ChevronDown className="shrink-0" size={14}/>}</button><p className="mt-1 text-xs text-[var(--text-secondary)]">{c.address||'Alamat belum diisi'}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{c.wilayah} · {hasCustomerPin(c)?'GPS sudah ditandai':'GPS belum ditandai'}</p>{directoryActive&&<span className="inline-block mt-1 text-xs font-medium text-[var(--text-secondary)]">{c.directoryProfile?(c.directoryProfile.archived_at?'Arsip':'Pelanggan Fieldwork'):'Penawaran / proyek'}</span>}{(c.legacyAmbiguous||c.historyNeedsReconciliation)&&<p className="mt-1 text-xs font-medium fw-customer-warning-text">Riwayat nama atau lokasi perlu diperiksa.</p>}</td>
                                             <td className="px-3 py-3 fw-data-cell"><p>{c.up||'—'}</p><p className="text-xs mt-1 text-[var(--text-secondary)]">{c.wa||'—'}</p></td>
                                             <td className="px-3 py-3 fw-data-cell font-semibold">{c.totalDeal} Kunjungan selesai</td>
                                             <td className="px-3 py-3 fw-data-cell">{c.activeWarranty?.isActive?<span className="text-emerald-700 font-medium">Aktif · {c.activeWarranty.daysRemaining} hari</span>:'—'}</td>
-                                            <td className="px-3 py-2"><div className="flex flex-wrap gap-1.5">
-                                                <button type="button" aria-expanded={expandedId===c.id} onClick={()=>setExpandedId(prev=>prev===c.id?null:c.id)} className="min-h-9 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-semibold">{expandedId===c.id?'Tutup':'Detail'}</button>
-                                                {!c.directoryProfile?.archived_at&&<><button type="button" disabled={c.legacyAmbiguous} title={c.legacyAmbiguous?'Nama/lokasi perlu direkonsiliasi terlebih dahulu':undefined} onClick={()=>openCustomerEditor(c)} className="min-h-9 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-semibold">Ubah</button><button type="button" onClick={()=>openSchedule(c)} className="min-h-9 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-semibold text-white">Jadwalkan</button></>}
-                                                {directoryActive&&c.directoryProfile&&<button type="button" onClick={()=>openArchive(c)} className="min-h-9 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-semibold">{c.directoryProfile.archived_at?'Pulihkan':'Arsipkan'}</button>}
-                                            </div></td>
+                                            <td className="px-3 py-2"><CustomerQuickActions customer={c} onEditProfile={()=>openCustomerEditor(c)} onScheduleTechnician={()=>openSchedule(c)} onArchive={directoryActive&&c.directoryProfile?()=>openArchive(c):undefined}/></td>
                                         </tr>
-                                        {expandedId===c.id&&<tr><td colSpan={5} className="p-2"><CustomerCard customer={c} indexNumber={(page-1)*pageSize+idx+1} expanded onToggle={()=>setExpandedId(null)} onAddChecklist={()=>!c.directoryProfile?.archived_at&&!c.legacyAmbiguous&&setChecklistTarget(c)} onEditProfile={()=>openCustomerEditor(c)} onScheduleTechnician={()=>openSchedule(c)} onArchive={directoryActive&&c.directoryProfile?()=>openArchive(c):undefined}/></td></tr>}
+                                        {expandedId===c.id&&<tr><td colSpan={5} className="p-0"><CustomerDetails customer={c} onAddChecklist={()=>!c.directoryProfile?.archived_at&&!c.legacyAmbiguous&&setChecklistTarget(c)} onEditProfile={()=>openCustomerEditor(c)}/></td></tr>}
                                     </Fragment>)}
                                 </tbody>
                             </table>

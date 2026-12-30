@@ -1,0 +1,128 @@
+{
+  "release": "RUN-AK-20261230",
+  "baseline": "RUN-AJ-20261229 V2",
+  "prior_sql_files_preserved": 70,
+  "new_sql_files": 0,
+  "changes": [
+    {
+      "path": "backend-src/app.ts",
+      "status": "modified",
+      "sha256": "062c7ed2a97a9693b7601f190f43cec15e27c51ecae530b243f120f0a5d84a4a"
+    },
+    {
+      "path": "index.html",
+      "status": "modified",
+      "sha256": "3795783ee2e37257bdadc74a6fecfa6647b38b75d0d836e0c527444752af168f"
+    },
+    {
+      "path": "public/fieldwork-release.json",
+      "status": "modified",
+      "sha256": "624b93ff9ab87f4037447510c6e81333e2a3ebd6505994324f23937e9e7be19a"
+    },
+    {
+      "path": "src/app/index.css",
+      "status": "modified",
+      "sha256": "9b580000862e14cdb90c2e139669755ff08304409390dcbcbcfdfbc2d245c0ee"
+    },
+    {
+      "path": "src/pages/customers/CustomerDirectoryModal.tsx",
+      "status": "modified",
+      "sha256": "d28b66948716e53f95e93188558bba4df9164eb7a6556c8c9ae0409c6c118bc1"
+    },
+    {
+      "path": "src/pages/customers/CustomersPage.tsx",
+      "status": "modified",
+      "sha256": "cc5cfbfca26fbe25269ef85363484a0ce125996f9f455a6a422307af9b986bee"
+    },
+    {
+      "path": "src/pages/customers/customerDirectoryModel.ts",
+      "status": "modified",
+      "sha256": "fbdcc008e9fa2d8bf10c410d845fe54197e058bb3bfa1d70fd1d11f0a51aa588"
+    },
+    {
+      "path": "src/pages/customers/customerWorkStatus.test.ts",
+      "status": "modified",
+      "sha256": "ea29af7a34fcb9a07d8ac4a947e76cdcfb2ca8be66cc420643c07ab84fd5669b"
+    },
+    {
+      "path": "src/pages/qa-cleanup/QaCleanupPage.tsx",
+      "status": "modified",
+      "sha256": "8d2cc27688326e9212103785d13340ea867cb936664557139fd6800fa46f9b58"
+    },
+    {
+      "path": "src/pages/qa-cleanup/qaCleanupApi.ts",
+      "status": "modified",
+      "sha256": "006b041c2a9c0912079b196f14ba5c333dea1913ff69db03d203b72da70fa824"
+    },
+    {
+      "path": "src/pages/qa-cleanup/qaCleanupModel.ts",
+      "status": "modified",
+      "sha256": "dc146e6e2effafa330a7e95434aeba5133a74f9254deff57e021921d36d9ee57"
+    },
+    {
+      "path": "src/shared/utils/riskMeta.ts",
+      "status": "modified",
+      "sha256": "b23f0d9bb3099da7f33652e9123e99184eca993732af222a5b3b31bcd2c80a75"
+    },
+    {
+      "path": "src/widgets/admin/AdminDashboard.tsx",
+      "status": "modified",
+      "sha256": "8b53a3e9a4631b94b35fbc501bf33a58e99e764e86111307f90436cbd13f7994"
+    },
+    {
+      "path": "src/widgets/admin/AdminLocationAssessment.test.tsx",
+      "status": "modified",
+      "sha256": "276a8e70b00d627b45b1cdb9935531d0162b4088cf2acc6e7fc2aa3bd9fdc348"
+    },
+    {
+      "path": "src/widgets/admin/AdminLocationAssessment.tsx",
+      "status": "modified",
+      "sha256": "a962402174aed3f83cf3a70ed0ad89b0937c325f17e175ffa8b1cf602df96914"
+    },
+    {
+      "path": "src/widgets/admin/OperationsAnalyticsBento.tsx",
+      "status": "modified",
+      "sha256": "5734c1ed1f7c2b561b82dd0349b2269ecd0b884ab7b9687eecd5eb5ff5d8fe88"
+    },
+    {
+      "path": "src/widgets/admin/RiskConfigPanel.tsx",
+      "status": "modified",
+      "sha256": "41159d1309d1ed2a84d482b04566b4e21efa4838b0bdc132a7bd1941a403a491"
+    },
+    {
+      "path": "src/widgets/admin/dashboardReportData.ts",
+      "status": "modified",
+      "sha256": "d15df0e2d02e6b412d2316b9e75d4d70668dbd6f90787201454634af8cc94ce6"
+    },
+    {
+      "path": "src/widgets/executor/ExecutorHome.tsx",
+      "status": "modified",
+      "sha256": "3ca76bbd685ed24bbafb2df841674cf7d6525ca155d4982dcb6d97134007d4d6"
+    },
+    {
+      "path": "tests/release-marker.test.ts",
+      "status": "modified",
+      "sha256": "ad9b6b6f42fae126ac99617422c4c37f4b4e37c5a2180c9b32e4ef36b275ebe2"
+    },
+    {
+      "path": "tests/run-ab-http-boundary.test.ts",
+      "status": "modified",
+      "sha256": "90462145fedec7cb28588c1b7c42f4c10ea1cc56a050f9034891d678297042a2"
+    },
+    {
+      "path": "tests/run-af-admin-responsive.test.ts",
+      "status": "modified",
+      "sha256": "bbf01fdcc3694faacf3bd1731388b320f79d651d1d9855d21e5f82acb8fb9263"
+    },
+    {
+      "path": "RUN_AK_DEPLOYMENT_README.md",
+      "status": "added",
+      "sha256": "5c5085254cdcb2d98edf37cdaf860594d22cc1192f0ef774e683de585b9fe10d"
+    },
+    {
+      "path": "tests/run-ak-ui-language.test.ts",
+      "status": "added",
+      "sha256": "bd7075ad78e575ceb28f59addc57bfc9ee2e6b275b238dee6fbca3adc389f7a0"
+    }
+  ]
+}

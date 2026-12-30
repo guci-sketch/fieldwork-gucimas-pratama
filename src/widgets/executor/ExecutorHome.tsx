@@ -2263,7 +2263,7 @@ const ExecutorHomeSession: React.FC = () => {
                   {isTerminalReport(repObj) && !hasActualCheckout(repObj) && (
                     <section className="rounded-2xl bg-[var(--tl-card)] border border-[var(--tl-border)] p-4 space-y-2 text-xs">
                       <strong className="block text-sm text-[var(--tl-text)]">{terminalReportLabel(repObj)}</strong>
-                      <p>Checkout belum tercatat. Tugas ini bukan laporan pekerjaan selesai.</p>
+                      <p>Check-out belum tercatat. Tugas ini bukan laporan pekerjaan selesai.</p>
                       {repObj.riskEvents.filter(e => e.eventType === 'FIELD_ISSUE_ESCALATION').map(e => (
                         <div className="rounded-xl bg-[var(--tl-low)] p-3 break-words" key={e.id}>
                           <strong>{e.actualValue || 'Kendala lapangan'}</strong><p className="whitespace-pre-wrap">{e.description}</p>
@@ -2427,7 +2427,7 @@ const ExecutorHomeSession: React.FC = () => {
         {/* DETAIL PEKERJAAN TERPADU & PDF / WHATSAPP                         */}
         {/* ================================================================= */}
         {page === 'completion' && activeTaskReport && !hasActualCheckout(activeTaskReport) && (
-          <div className="p-4 space-y-4"><p role="alert">Checkout belum tercatat. Lihat detail status tugas.</p><button type="button" onClick={() => openTerminalReport(activeTaskReport)}>Lihat detail tugas</button></div>
+          <div className="p-4 space-y-4"><p role="alert">Check-out belum tercatat. Lihat detail status tugas.</p><button type="button" onClick={() => openTerminalReport(activeTaskReport)}>Lihat detail tugas</button></div>
         )}
         {page === 'completion' && activeTaskReport && hasActualCheckout(activeTaskReport) && (
           <CompletionReportScreen
@@ -2458,7 +2458,7 @@ const ExecutorHomeSession: React.FC = () => {
               downloadingPdfId={downloadingPdfId}
               onOpenDetail={openTerminalReport}
               onRequestDownloadPdf={rep => {
-                if (!hasActualCheckout(rep)) { setActionError('Checkout belum tercatat. PDF penyelesaian belum tersedia.'); return; }
+                if (!hasActualCheckout(rep)) { setActionError('Check-out belum tercatat. PDF penyelesaian belum tersedia.'); return; }
                 if (!navigator.onLine) {
                   setActionError('Internet wajib untuk memuat foto dan pengesahan PDF lengkap. Sambungkan internet lalu coba lagi.');
                   return;
@@ -2480,7 +2480,7 @@ const ExecutorHomeSession: React.FC = () => {
                     try {
                       const latest = await fetchWorkReport(rep.id);
                       if (identityRef.current !== identity) return;
-                      if (!hasActualCheckout(latest)) throw new Error('Checkout belum tercatat.');
+                      if (!hasActualCheckout(latest)) throw new Error('Check-out belum tercatat.');
                       const res = await exportReportToPdf(latest, undefined, {
                         companyId: user?.companyId,
                         createdBy: latest.executorName || user?.name || 'Teknisi Lapangan',

@@ -20,13 +20,13 @@ async function rpc(scope: QaScope, name: string, args: Record<string,unknown>,mu
   const {data,error}=await client.rpc(name,{p_company:scope.companyId,...args});
   validateScope(scope);
   if(error){
-    if(error.code==='42501')throw new Error('Akses cleanup ditolak atau sesi berubah.');
-    if(error.code==='40001'||error.code==='55000')throw new Error('Data atau dependensi berubah. Gunakan daftar terbaru dan pratinjau baru.');
-    if(error.code==='54000')throw new Error('Batas cleanup terlampaui. Kurangi ukuran pilihan, pulihkan arsip, atau hubungi pemilik data.');
+    if(error.code==='42501')throw new Error('Akses pengelolaan data uji ditolak atau sesi berubah.');
+    if(error.code==='40001'||error.code==='55000')throw new Error('Data atau data terkait berubah. Gunakan daftar terbaru dan pratinjau baru.');
+    if(error.code==='54000')throw new Error('Batas pengelolaan data uji terlampaui. Kurangi jumlah data yang dipilih, pulihkan arsip, atau hubungi pemilik data.');
     if(error.code==='22023')throw new Error('Pilihan tidak valid.');
     if(error.code==='55P03'||error.code==='40P01')throw new Error('Data sedang dipakai. Tunggu aktivitas berhenti lalu coba kembali.');
-    if(error.code==='PGRST202'||error.code==='42883')throw new Error('SQL cleanup RUN-AJ belum aktif atau kontrak berbeda. Hubungi pemilik database.');
-    throw new Error(mutation?'Hasil perubahan belum terkonfirmasi. Coba token pratinjau yang sama untuk rekonsiliasi, jangan membuat pilihan baru.':'Data QA belum dapat dimuat. Muat ulang; tidak ada perubahan data sumber.');
+    if(error.code==='PGRST202'||error.code==='42883')throw new Error('Fitur arsip data uji belum tersedia. Hubungi pengelola sistem.');
+    throw new Error(mutation?'Hasil perubahan belum terkonfirmasi. Ulangi konfirmasi pada pratinjau yang sama, jangan membuat pilihan baru.':'Data uji belum dapat dimuat. Muat ulang; tidak ada perubahan data sumber.');
   }
   return data;
 }

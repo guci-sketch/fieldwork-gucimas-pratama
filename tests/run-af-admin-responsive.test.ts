@@ -29,9 +29,9 @@ test('AF03/AG01 shared admin wrapper and content-width responsive table/cards, n
   assert.doesNotMatch(table, /overflow-x-auto|min-w-\[960px\]|whitespace-nowrap|truncate block/);
   assert.match(cards, /@min-\[640px\]\/reports:grid-cols-2 @min-\[1100px\]\/reports:hidden/);
   const percentages = [...table.matchAll(/width:'(\d+)%'/g)].map(match => Number(match[1]));
-  assert.equal(percentages.length, 10);
+  assert.equal(percentages.length, 9);
   assert.equal(percentages.reduce((a,b) => a+b, 0), 100);
-  assert.equal(percentages[percentages.length - 1], 9, 'reserve width for action');
+  assert.equal(percentages[2], 20, 'give the project name more space');
 });
 
 test('AF03 adaptive table and cards retain all report fields, same detail action', () => {

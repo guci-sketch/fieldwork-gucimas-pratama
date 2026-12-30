@@ -33,7 +33,7 @@ export function groupDirectoryAliases<T>(legacy: ReadonlyMap<string,T>, profile:
   return directoryAliases(profile).map(key => [key,legacy.get(key)] as const).filter((row): row is readonly [string,T] => row[1] !== undefined);
 }
 export function parseDirectoryProfiles(raw: unknown, companyId: string): DirectoryProfile[] {
-  if (!Array.isArray(raw)) throw new Error('Format master pelanggan tidak valid.');
+  if (!Array.isArray(raw)) throw new Error('Data pelanggan yang diterima tidak sesuai.');
   const aliases = new Set<string>(), ids = new Set<string>();
   return raw.map((p: any) => {
     if (!p || typeof p.id!=='string' || p.company_id!==companyId || typeof p.anchor_key!=='string' ||
@@ -42,7 +42,7 @@ export function parseDirectoryProfiles(raw: unknown, companyId: string): Directo
       (p.archived_at!==null && typeof p.archived_at!=='string') || !Array.isArray(p.aliases) || !p.aliases.every((a:unknown)=>typeof a==='string') ||
       !p.aliases.includes(p.anchor_key) || !p.aliases.includes(customerNameKey(p.name)) ||
       !((p.latitude===null && p.longitude===null) || readCustomerPin(p.latitude,p.longitude))) {
-      throw new Error('Master pelanggan tidak sesuai kontrak.');
+      throw new Error('Data pelanggan belum lengkap atau tidak sesuai.');
     }
     if (ids.has(p.id)) throw new Error('Identitas pelanggan duplikat.');
     ids.add(p.id);

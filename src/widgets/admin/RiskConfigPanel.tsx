@@ -45,7 +45,7 @@ export function RiskConfigPanel({ config, error, onRetry }: {
       </div>
       <div className="clean-card bg-[var(--bg-card)] p-5 rounded-xl border border-[var(--border-subtle)]">
         <h3 className="font-bold text-sm text-[var(--text-primary)] mb-3">Dokumentasi dan Level Risiko</h3>
-        <p className="mb-2 text-xs leading-relaxed text-[var(--text-secondary)]">Aturan skoring risiko di bawah berbeda dari syarat checkout: tepat 6 foto pekerjaan serta 2 foto presensi internal (check-in dan checkout).</p>
+        <p className="mb-2 text-xs leading-relaxed text-[var(--text-secondary)]">Aturan penilaian risiko di bawah berbeda dari syarat check-out: tepat 6 foto pekerjaan serta 2 foto presensi internal (check-in dan checkout).</p>
         <dl>
           {field('minTotalPhotos', 'Ambang jumlah foto untuk skoring risiko', 'foto')}
           {field('minTotalPhotosPoints', 'Poin foto kurang', 'poin')}

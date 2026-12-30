@@ -17,7 +17,7 @@ test('AH-A01 / G05: missing history is explicit, not authentic GPS or suspected 
   assert.deepEqual(parseLocationAssessments([base]), [base]);
   const html = render([base]);
   assert.match(html, /Bukti belum cukup/);
-  assert.match(html, /belum terverifikasi secara native/);
+  assert.match(html, /belum dapat dipastikan langsung/);
   assert.match(html, /bukan bukti kecurangan/);
   assert.match(html, /tidak mengubah status pekerjaan/);
   assert.doesNotMatch(html, /GPS asli|Perangkat tepercaya|terbukti curang/);
@@ -30,7 +30,7 @@ test('AH-A01: travel concern and request binding displayed distinctly, neutral l
     evidenceIntegrity: 'CHALLENGE_BOUND', policyMode: 'REVIEW' };
   const html = render(parseLocationAssessments([base, row]));
   assert.match(html, /Perlu pemeriksaan Admin\/QC/);
-  assert.match(html, /Bukti terikat ke challenge server; bukan verifikasi sensor/);
+  assert.match(html, /Bukti terkait dengan permintaan unik dari server; ini bukan verifikasi sensor GPS/);
   assert.match(html, /12 km/);
   assert.match(html, /180 km\/jam/);
   assert.match(html, /Mode tinjauan/);

@@ -90,7 +90,7 @@ test('customer read projection and both merge paths wire one checkout metric to 
   assert.match(page, /totalDeal: countCompletedCustomerVisits\(uniqueServiceEntries\)/);
   assert.match(page, /existing\.services = mergeCustomerServices\(existing\.services, uniqueServiceEntries\)/);
   assert.match(page, /existing\.totalDeal = countCompletedCustomerVisits\(existing\.services\)/);
-  assert.match(page, /customer\.totalDeal\}x laporan selesai/);
+  assert.match(page, /customer\.totalDeal\} kunjungan selesai/);
   assert.match(page, /c\.totalDeal\} Kunjungan selesai/);
   assert.match(page, /Total_Kunjungan: c\.totalDeal/);
   assert.match(page, /warrantyYears > 0 && matchingReports\.some\(\(r: any\) => \["COMPLETED", "REVIEWED"\]\.includes\(r\.status\)\)/);

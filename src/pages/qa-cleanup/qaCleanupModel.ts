@@ -17,7 +17,7 @@ export interface QaHiddenIds { report_ids: string[]; project_ids: string[] }
 export const QA_BATCH_LIMIT = 20;
 export const QA_PAGE_SIZE = 50;
 
-const invalid = () => new Error('Respons QA tidak lengkap atau tidak sesuai. Muat ulang sebelum melanjutkan.');
+const invalid = () => new Error('Data uji yang diterima belum lengkap atau tidak sesuai. Muat ulang sebelum melanjutkan.');
 const plain = (x: unknown): Record<string, unknown> => {
   if (!x || typeof x !== 'object' || Array.isArray(x)) throw invalid();
   return x as Record<string, unknown>;
@@ -70,7 +70,7 @@ export function parseQaList(raw: unknown,state: QaState,filter: QaEntityType|'AL
 export function buildQaSelection(rows: QaRow[], selected: ReadonlySet<string>,state: QaState): QaSelection[] {
   const matched=rows.filter(r=>selected.has(qaIdentity(r)));
   if (selected.size<1 || selected.size>QA_BATCH_LIMIT || matched.length!==selected.size ||
-      matched.some(r=>!r.eligible || r.state!==state)) throw new Error('Pilihan QA sudah berubah atau diblokir. Pilih ulang.');
+      matched.some(r=>!r.eligible || r.state!==state)) throw new Error('Pilihan data uji berubah atau tidak dapat diproses. Pilih ulang.');
   return matched.map(({entityType,entityId,revision})=>({entityType,entityId,revision}));
 }
 export function parseQaPreview(raw: unknown,action: QaAction,selection: QaSelection[]): QaPreview {
@@ -100,10 +100,25 @@ export function parseQaHiddenIds(raw: unknown): QaHiddenIds {
   };
   return {report_ids:ids(r.report_ids),project_ids:ids(r.project_ids)};
 }
-export const qaTypeLabel: Record<QaEntityType,string> = {USER:'Teknisi',CUSTOMER:'Pelanggan master',REPORT:'Laporan',PROJECT:'Proyek'};
+export const qaTypeLabel: Record<QaEntityType,string> = {USER:'Teknisi',CUSTOMER:'Pelanggan Fieldwork',REPORT:'Laporan',PROJECT:'Proyek'};
+// Presentation only: never alter server reason, eligibility, ID or state.
+const qaReasons: Record<string,string> = {
+  'Hanya teknisi QA yang dapat diubah':'Hanya akun teknisi uji yang dapat diubah.',
+  'Akun sendiri dilindungi':'Akun yang sedang Anda gunakan tidak dapat dinonaktifkan.',
+  'Akun Auth tidak terkonfirmasi atau email berbeda; tidak dapat dipulihkan':'Akun masuk belum terverifikasi atau alamat email berbeda; akun belum dapat dipulihkan.',
+  'Tanggung jawab kerja terbuka atau tim belum dapat diverifikasi':'Masih ada pekerjaan yang belum selesai atau anggota tim belum dapat diverifikasi.',
+  'Laporan belum checkout atau belum ditinjau':'Laporan belum check-out atau belum ditinjau.',
+  'Proyek belum memiliki seluruh laporan QA terverifikasi dan terminal':'Belum semua laporan uji dalam proyek selesai dan terverifikasi.',
+  'Data sumber tidak ditemukan atau bukan perusahaan ini':'Data tidak ditemukan atau bukan milik perusahaan ini.',
+  'Status sumber berbeda dari registri; perlu verifikasi pemilik':'Status data berbeda dari daftar yang disetujui. Hubungi pemilik data.',
+  'Data sumber berubah sejak cleanup; perlu verifikasi pemilik':'Data berubah sejak diarsipkan. Hubungi pemilik data untuk pemeriksaan.',
+};
+export function qaReasonLabel(reason:string|null):string {
+  return reason && Object.prototype.hasOwnProperty.call(qaReasons,reason) ? qaReasons[reason] : 'Data ini belum dapat diproses. Hubungi pemilik data untuk pemeriksaan.';
+}
 export function qaImpact(type: QaEntityType,action: QaAction): string {
-  if(type==='USER')return action==='archive'?'Nonaktifkan akun teknisi QA (status shared ERP juga berubah).':'Aktifkan kembali akun teknisi QA.';
-  if(type==='CUSTOMER')return action==='archive'?'Arsipkan profil master Fieldwork; penawaran dan histori tetap.':'Pulihkan profil master Fieldwork.';
-  if(type==='PROJECT')return action==='archive'?'Arsip tampilan Admin Fieldwork: proyek dan laporan QA terminal terkait. Data sumber tetap.':'Pulihkan overlay proyek; laporan yang juga diarsipkan terpisah tetap tersembunyi.';
-  return action==='archive'?'Arsip tampilan Admin Fieldwork: laporan terminal tetap tersimpan.':'Pulihkan overlay laporan; proyek yang masih diarsipkan dapat tetap menyembunyikannya.';
+  if(type==='USER')return action==='archive'?'Nonaktifkan akun teknisi uji. Akun tersebut juga dinonaktifkan di ERP.':'Aktifkan kembali akun teknisi uji, termasuk akses ERP yang sesuai.';
+  if(type==='CUSTOMER')return action==='archive'?'Arsipkan profil pelanggan Fieldwork. Penawaran dan riwayat tetap tersimpan.':'Pulihkan profil pelanggan Fieldwork.';
+  if(type==='PROJECT')return action==='archive'?'Sembunyikan proyek dan laporan uji selesai yang terkait dari daftar Admin Fieldwork. Data asli tetap tersimpan.':'Tampilkan kembali proyek. Laporan yang diarsipkan secara terpisah tetap tersembunyi.';
+  return action==='archive'?'Sembunyikan laporan selesai dari daftar Admin Fieldwork. Laporan asli tetap tersimpan.':'Tampilkan kembali laporan. Jika proyek masih diarsipkan, laporan tetap dapat tersembunyi.';
 }

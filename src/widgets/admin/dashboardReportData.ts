@@ -12,9 +12,9 @@ export function dashboardPriorityKind(report: Pick<WorkReportListItem, 'status' 
   if (!ACTIONABLE_STATUSES.includes(report.status)) return null;
   if (report.riskLevel === 'CRITICAL') return { rank: 5, label: 'Risiko kritis' };
   if (report.riskLevel === 'HIGH_RISK') return { rank: 4, label: 'Risiko tinggi' };
-  if (report.status === 'FLAGGED') return { rank: 3, label: 'Perlu ditinjau' };
+  if (report.status === 'FLAGGED') return { rank: 3, label: 'Perlu pemeriksaan' };
   if (report.riskLevel === 'REVIEW' || report.riskScore >= 40) return { rank: 2, label: 'Risiko perlu diperiksa' };
-  if (report.status === 'WORKING') return { rank: 1, label: 'Sedang berlangsung' };
+  if (report.status === 'WORKING') return { rank: 1, label: 'Sedang dikerjakan' };
   return null;
 }
 

@@ -34,7 +34,7 @@ export function CustomerDirectoryModal({target,scope,onClose,onSaved}:{target:Di
   }
   return <ManagedModal title={title} onClose={onClose} dismissBlocked={saving} panelClassName="fw-customer-directory-modal max-w-2xl rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] flex flex-col overflow-hidden shadow-xl">
     <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[var(--border-subtle)]">
-      <div><h2 className="text-xl font-semibold">{title}</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">Profil master Fieldwork; laporan dan penawaran lama tidak diubah.</p></div>
+      <div><h2 className="text-xl font-semibold">{title}</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">Profil pelanggan Fieldwork; laporan dan penawaran lama tidak diubah.</p></div>
       <button type="button" disabled={saving} onClick={onClose} aria-label="Tutup formulir" className="min-h-10 min-w-10 grid place-items-center rounded-lg hover:bg-[var(--bg-tertiary)]"><X size={18}/></button>
     </div>
     <form onSubmit={submit} aria-busy={saving} className="flex min-h-0 flex-col">

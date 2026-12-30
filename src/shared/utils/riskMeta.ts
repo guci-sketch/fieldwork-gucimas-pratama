@@ -18,7 +18,7 @@ const META: Record<RiskLevel, RiskLevelMeta> = {
     label: 'Risiko Rendah',
     badgeClass: 'bg-[var(--status-draft-bg)] text-[var(--status-draft-text)] border-[var(--status-draft-border)]',
     dotClass: 'bg-yellow-500',
-    description: 'Terdapat deviasi ringan yang tidak menghambat kelengkapan pekerjaan.',
+    description: 'Terdapat perbedaan ringan yang tidak menghambat kelengkapan pekerjaan.',
   },
   REVIEW: {
     label: 'Perlu Ditinjau',
@@ -83,7 +83,7 @@ export const WORK_REPORT_STATUS_META: Record<WorkReportStatus, WorkReportStatusM
   },
   WORKING: {
     status: 'WORKING',
-    label: 'Sedang Berlangsung',
+    label: 'Sedang Dikerjakan',
     shortLabel: 'Berlangsung',
     description: 'Teknisi sudah melakukan check-in GPS dan sedang mengerjakan treatment.',
     badgeClass: 'bg-[var(--status-working-bg)] text-[var(--status-working-text)] border-[var(--status-working-border)]',
@@ -105,7 +105,7 @@ export const WORK_REPORT_STATUS_META: Record<WorkReportStatus, WorkReportStatusM
     status: 'FLAGGED',
     label: 'Perlu Pemeriksaan',
     shortLabel: 'Ditandai',
-    description: 'Ditandai oleh sistem karena deviasi lokasi GPS, durasi, atau bukti foto.',
+    description: 'Ditandai oleh sistem karena perbedaan lokasi GPS, durasi, atau bukti foto.',
     badgeClass: 'bg-[var(--status-flagged-bg)] text-[var(--status-flagged-text)] border-[var(--status-flagged-border)]',
     barColor: 'var(--chart-flagged)',
     dotClass: 'bg-red-500',
@@ -128,7 +128,7 @@ export function getWorkReportStatusMeta(status: WorkReportStatus): WorkReportSta
 }
 
 export const RISK_LEVEL_OPTIONS: { value: string; label: string }[] = [
-  { value: 'ALL', label: 'Semua Level' },
+  { value: 'ALL', label: 'Semua Tingkat Risiko' },
   { value: 'NORMAL', label: 'Normal' },
   { value: 'LOW_RISK', label: 'Risiko Rendah' },
   { value: 'REVIEW', label: 'Perlu Ditinjau' },

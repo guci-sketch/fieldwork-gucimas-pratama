@@ -1190,3 +1190,23 @@ html.dark .fw-customers-page .bg-slate-50\/90 {
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* RUN-AK: a native name button is the keyboard entry; pointer users can click any
+   non-interactive table cell. Keep table semantics and the existing modal callback. */
+.fw-open-row:focus-within { background-color: var(--bg-tertiary); }
+.fw-row-link {
+  color: var(--accent-text);
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  padding: 2px 0;
+}
+.fw-open-row:hover .fw-row-link, .fw-row-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fw-row-link:focus-visible, .fw-open-row:focus-visible,
+.fw-customer-detail :is(button,a):focus-visible, .fw-customer-card :is(button,a):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

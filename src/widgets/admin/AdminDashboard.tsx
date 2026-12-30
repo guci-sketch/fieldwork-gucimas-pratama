@@ -1154,12 +1154,12 @@ export const AdminDashboard: React.FC = () => {
     },
     ...(qaCleanupEnabled ? [{
       id: 'qa-cleanup' as const,
-      label: 'Manajemen Data QA',
-      shortLabel: 'Data QA',
+      label: 'Kelola Data Uji',
+      shortLabel: 'Data Uji',
       group: '',
       icon: <ShieldCheck size={16} />,
       roles: ['ADMIN'],
-      keywords: ['qa', 'cleanup', 'arsip', 'pulihkan', 'data dummy'],
+      keywords: ['data uji', 'qa', 'arsip', 'pulihkan', 'data dummy'],
     }] : []),
     {
       id: 'templates',
@@ -1476,7 +1476,7 @@ export const AdminDashboard: React.FC = () => {
                       }`}
                     >
                       <div>
-                        <span>Perlu Dicek</span>
+                        <span>Perlu Pemeriksaan</span>
                         <span className="text-[11px] font-semibold text-[#b54141] dark:text-rose-300 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all duration-150 whitespace-nowrap shrink-0">
                           Tinjau ›
                         </span>
@@ -1499,7 +1499,7 @@ export const AdminDashboard: React.FC = () => {
                       }`}
                     >
                       <div>
-                        <span>Sedang Kerja</span>
+                        <span>Sedang Dikerjakan</span>
                         <span className="text-[11px] font-semibold text-[#b47818] dark:text-amber-300 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all duration-150 whitespace-nowrap shrink-0">
                           Pantau ›
                         </span>
@@ -1925,10 +1925,9 @@ export const AdminDashboard: React.FC = () => {
                     <div data-testid="wide-report-table" className="hidden @min-[1100px]/reports:block clean-card bg-[var(--bg-card)] rounded-xl border border-[var(--border-subtle)]">
                       <table className="w-full table-fixed text-left text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
                         <colgroup>
-                          <col style={{width:'9%'}} /><col style={{width:'11%'}} /><col style={{width:'14%'}} />
-                          <col style={{width:'10%'}} /><col style={{width:'12%'}} /><col style={{width:'8%'}} />
-                          <col style={{width:'8%'}} /><col style={{width:'10%'}} /><col style={{width:'9%'}} />
-                          <col style={{width:'9%'}} />
+                          <col style={{width:'9%'}} /><col style={{width:'12%'}} /><col style={{width:'20%'}} />
+                          <col style={{width:'10%'}} /><col style={{width:'13%'}} /><col style={{width:'8%'}} />
+                          <col style={{width:'8%'}} /><col style={{width:'11%'}} /><col style={{width:'9%'}} />
                         </colgroup>
                         <thead className="bg-[var(--bg-tertiary)] border-b border-[var(--border-subtle)] text-[var(--text-muted)] font-bold uppercase tracking-wider text-[11px]">
                           <tr>
@@ -1936,26 +1935,25 @@ export const AdminDashboard: React.FC = () => {
                             <th className="px-2 py-3 align-top">Pelaksana</th>
                             <th className="px-2 py-3 align-top">Proyek</th>
                             <th className="px-2 py-3 align-top">Layanan</th>
-                            <th className="px-2 py-3 align-top">Check-In</th>
-                            <th className="px-2 py-3 align-top">Check-Out</th>
+                            <th className="px-2 py-3 align-top">Check-in</th>
+                            <th className="px-2 py-3 align-top">Check-out</th>
                             <th className="px-2 py-3 align-top">Durasi</th>
                             <th className="px-2 py-3 align-top">Status</th>
                             <th className="px-2 py-3 align-top text-center">Risiko</th>
-                            <th className="px-2 py-3 align-top text-right">Aksi</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-subtle)]">
                           {reportsLoading && visibleReports.length === 0 ? (
                             Array.from({ length: 4 }).map((_, idx) => (
                               <tr key={idx}>
-                                <td colSpan={10} className="px-2 py-3 align-top">
+                                <td colSpan={9} className="px-2 py-3 align-top">
                                   <Skeleton className="h-8 w-full rounded-lg" />
                                 </td>
                               </tr>
                             ))
                           ) : visibleReports.length === 0 ? (
                             <tr>
-                              <td colSpan={10} className="text-center py-10 text-[var(--text-muted)]">
+                              <td colSpan={9} className="text-center py-10 text-[var(--text-muted)]">
                                 <div className="space-y-2">
                                   <p className="text-sm font-medium text-[var(--text-secondary)]">
                                     Tidak ada laporan yang sesuai dengan filter.
@@ -1981,7 +1979,8 @@ export const AdminDashboard: React.FC = () => {
                               return (
                                 <tr
                                   key={report.id}
-                                  className={`row-fade-in hover:bg-[var(--bg-tertiary)]/80 transition-colors ${
+                                  onClick={() => setSelectedReportId(report.id)}
+                                  className={`fw-open-row cursor-pointer row-fade-in hover:bg-[var(--bg-tertiary)]/80 transition-colors ${
                                     report.riskScore >= 40 ? 'bg-[var(--status-flagged-bg)]/30' : ''
                                   }`}
                                 >
@@ -1994,9 +1993,11 @@ export const AdminDashboard: React.FC = () => {
                                     </span>
                                   </td>
                                   <td className="px-2 py-3 align-top">
-                                    <span className="font-bold text-[var(--text-primary)] block">
+                                    <button type="button" aria-label={'Buka detail laporan '+report.project.name}
+                                      className="fw-row-link font-bold text-left min-h-11 block [overflow-wrap:anywhere]"
+                                      onClick={e=>{ e.stopPropagation(); setSelectedReportId(report.id); }}>
                                       {report.project.name}
-                                    </span>
+                                    </button>
                                     <span className="text-xs text-[var(--text-muted)] block">
                                       {report.project.clientName}
                                     </span>
@@ -2039,7 +2040,7 @@ export const AdminDashboard: React.FC = () => {
                                         {formatReportClockWib(report.checkOutAt)}
                                       </span>
                                     ) : report.status === 'WORKING' ? (
-                                      <span className="text-[var(--status-working-text)] font-bold">Sedang Kerja</span>
+                                      <span className="text-[var(--status-working-text)] font-bold">Sedang Dikerjakan</span>
                                     ) : (
                                       <span className="text-[var(--text-muted)]">-</span>
                                     )}
@@ -2058,15 +2059,6 @@ export const AdminDashboard: React.FC = () => {
                                   </td>
                                   <td className="px-2 py-3 align-top text-center">
                                     <RiskBadge level={report.riskLevel} score={report.riskScore} status={report.status} size="sm" className="max-w-full flex-wrap [overflow-wrap:anywhere]" />
-                                  </td>
-                                  <td className="px-2 py-3 align-top text-right">
-                                    <button
-                                      type="button"
-                                      onClick={() => setSelectedReportId(report.id)}
-                                      className="w-full min-h-11 px-2 py-1.5 rounded-lg bg-[var(--bg-tertiary)] hover:bg-[var(--accent-glow)] text-[var(--text-primary)] font-semibold text-xs leading-snug transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                                    >
-                                      Buka Detail
-                                    </button>
                                   </td>
                                 </tr>
                               );
@@ -2153,7 +2145,7 @@ export const AdminDashboard: React.FC = () => {
                                   {report.checkOutAt
                                     ? formatReportClockWib(report.checkOutAt)
                                     : report.status === 'WORKING'
-                                    ? 'Sedang Kerja'
+                                    ? 'Sedang Dikerjakan'
                                     : '-'}
                                 </span>
                               </div>
