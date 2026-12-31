@@ -53,6 +53,7 @@ export interface OperationsAnalyticsBentoProps {
   onSelectStatusFilter: (status: string) => void;
   onUndoStatusFilter?: () => void;
   onOpenReportsTab?: () => void;
+  onCreateTask?: () => void;
   onOpenExecutorsTab?: () => void;
   onOpenProjectsTab?: () => void;
   onOpenQuotationsTab?: () => void;
@@ -79,6 +80,7 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
   onRefresh,
   onSelectStatusFilter,
   onOpenReportsTab,
+  onCreateTask,
   onOpenReportDetail,
 }) => {
   const greetingText = useMemo(() => getIndonesianTimeGreeting(new Date()), []);
@@ -174,11 +176,12 @@ export const OperationsAnalyticsBento: React.FC<OperationsAnalyticsBentoProps> =
           </h1>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {onCreateTask && <button type="button" onClick={onCreateTask} className="min-h-11 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white px-4 py-2 text-xs font-semibold">+ Buat Tugas</button>}
           <button
             type="button"
             onClick={() => onOpenReportsTab?.()}
-            className="min-h-11 px-4 py-2 rounded-[10px] bg-[#1A5C38] hover:bg-[#13462A] text-white text-xs font-semibold transition-colors cursor-pointer"
+            className={`min-h-11 px-4 py-2 rounded-[10px] text-xs font-semibold transition-colors cursor-pointer ${onCreateTask ? "border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]" : "bg-[#1A5C38] hover:bg-[#13462A] text-white"}`}
           >
             Lihat Semua Laporan
           </button>

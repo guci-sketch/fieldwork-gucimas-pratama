@@ -20,7 +20,8 @@ test('feature flag is opt-in and errors never fall back to mutation of legacy qu
  assert.match(page,/!directoryActive && editCustomerTarget/);
  assert.match(page,/!directoryActive && importPreviewRows/);
  assert.match(page,/directoryActive \? readCustomerDirectory/);
- assert.match(page,/if \(customer.directoryProfile\?\.archived_at\) return/);
+ assert.match(page,/if \(customer\?\.directoryProfile\?\.archived_at\) return/);
+ assert.match(page,/activeDirectoryCustomers=useMemo\(\(\)=>Array.from\(customerMap.values\(\)\).filter\(c=>!c.directoryProfile\?\.archived_at\)/);
 });
 test('new tables use compact layout with a small-container fallback',()=>{
  const css=readFileSync('src/app/index.css','utf8');

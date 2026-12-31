@@ -209,6 +209,18 @@ export const AdminDashboard: React.FC = () => {
       : 'quotation'
   );
 
+  const [taskRequest, setTaskRequest] = useState<string|null>(null);
+  const canCreateTask = Boolean(isAdmin && user?.isActive && user.companyId && (!isSuper || activeCompanyId === user.companyId));
+  const openTaskCreator = () => {
+    if (!canCreateTask || !user) return;
+    setTaskRequest(`${user.uid}:${user.companyId}`);
+    setCameFromDashboard(false);
+    setActiveTab('customers');
+  };
+  useEffect(() => {
+    if (activeTab !== 'customers' || taskRequest !== `${user?.uid}:${user?.companyId}` || !canCreateTask) setTaskRequest(null);
+  }, [activeTab,taskRequest,user?.uid,user?.companyId,canCreateTask]);
+
   useEffect(() => {
     if (user?.role === 'MASTER_SUPER_ADMIN' && activeTab !== 'saas-companies' && activeTab !== 'profile') {
       setActiveTab('saas-companies');
@@ -1367,6 +1379,7 @@ export const AdminDashboard: React.FC = () => {
             onSelectStatusFilter={handleSelectStatusFromBento}
             onUndoStatusFilter={handleUndoStatusFilter}
             onOpenReportsTab={() => handleSelectStatusFromBento('ALL')}
+            onCreateTask={canCreateTask ? openTaskCreator : undefined}
             onOpenExecutorsTab={() => {
               setCameFromDashboard(true);
               setActiveTab('executors');
@@ -1426,6 +1439,7 @@ export const AdminDashboard: React.FC = () => {
             >
               {(activeTab === 'reports' || activeTab === 'anomalies') && (
                 <div className="@container/reports min-w-0 space-y-4">
+                  {activeTab === 'reports' && canCreateTask && <div className="flex justify-end"><button type="button" onClick={openTaskCreator} className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white px-4 py-2 text-sm font-semibold"><Plus size={16}/> Buat Tugas</button></div>}
                   {/* Navigasi Kembali & Undo jika pengguna masuk dari klik status di Dashboard */}
                   {cameFromDashboard && (
                     <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
@@ -3267,7 +3281,7 @@ export const AdminDashboard: React.FC = () => {
               )}
               {(activeTab === 'customers' || activeTab === 'kontrol-rayap') && (
                 <div data-app-tour="customers-workspace">
-                  <CustomersPage initialSubTab={activeTab === 'kontrol-rayap' ? 'garansi' : 'master'} onTaskScheduled={() => void refreshSummaryAndReports()} />
+                  <CustomersPage initialSubTab={activeTab === 'kontrol-rayap' ? 'garansi' : 'master'} onTaskScheduled={() => void refreshSummaryAndReports()} taskRequest={taskRequest} onTaskRequestHandled={()=>setTaskRequest(null)} />
                 </div>
               )}
               {(activeTab === 'order-tracking' || activeTab === 'cashflow' || activeTab === 'performa') && (

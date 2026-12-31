@@ -1,0 +1,65 @@
+{
+  "release": "RUN-AP-20261231",
+  "baseline": "RUN-AO-20261231",
+  "baseline_zip_sha256": "2a0d2d51d6aad60ca509f0264815da39d20db49e2eb47b775e0988597ab62233",
+  "prior_sql_files_preserved": 70,
+  "prior_sql_text_files_preserved": 1,
+  "new_sql_files": 0,
+  "changes": [
+    {
+      "path": "RUN_AP_DEPLOYMENT_README.md",
+      "status": "added",
+      "sha256": "78154ef68e9fecdeeb3bc4f6b954367b85d8f736de9127fa9e1190344bc2eecb"
+    },
+    {
+      "path": "backend-src/app.ts",
+      "status": "modified",
+      "sha256": "d806f73545cb3962e74b5b98076350836185af53ab0c2d6b8ed286f44ca65b45"
+    },
+    {
+      "path": "index.html",
+      "status": "modified",
+      "sha256": "964debab0cf81cd37c7979088c8c658f5c4ceaac6a92d7befbcbad23ebd97a49"
+    },
+    {
+      "path": "public/fieldwork-release.json",
+      "status": "modified",
+      "sha256": "82473072697e64021cf500243066aa2f509acf2f7f90d875d6787177e0298346"
+    },
+    {
+      "path": "src/pages/customers/CustomerAddressField.test.tsx",
+      "status": "added",
+      "sha256": "158993807037daffbfda45c4892ad32e9fac60b37b29ec70982b7b60a01c5647"
+    },
+    {
+      "path": "src/pages/customers/CustomerAddressField.tsx",
+      "status": "added",
+      "sha256": "08372e236f66442f7aed71e39ec0d92397aa0100101a03acf1851464dffc4bea"
+    },
+    {
+      "path": "src/pages/customers/CustomerDirectoryModal.tsx",
+      "status": "modified",
+      "sha256": "0d38e32ee3fec017f9f6a452cf4bac4c0ee541c5ce915fc6c17c0023ec667ad3"
+    },
+    {
+      "path": "src/pages/customers/customerAddressLookup.test.ts",
+      "status": "added",
+      "sha256": "353cc1904767cf2e0b1826a93905843d0dd60432964c68e7ab8bf34b38de3e17"
+    },
+    {
+      "path": "src/pages/customers/customerAddressLookup.ts",
+      "status": "added",
+      "sha256": "7dd2af3c49d7412975ba7be5263ee1203d6718efa7fcedfc5e32c3c70d12d57c"
+    },
+    {
+      "path": "tests/release-marker.test.ts",
+      "status": "modified",
+      "sha256": "417874a639ee96928c51c6e327a40619ad2e8ed541952a207096e8040741e8fa"
+    },
+    {
+      "path": "tests/run-ab-http-boundary.test.ts",
+      "status": "modified",
+      "sha256": "c74ee301adaf81d03d4e1f8792f818e8b9b0b1f7b7a549ad4d17e70537bda7ca"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "release": "RUN-AO-20261231",
+  "baseline": "RUN-AN-20261230",
+  "baseline_zip_sha256": "8405ac3fa487799a2861ffc09e38e4577b24ccfd61d1eb8defaa92575a4c6ccc",
+  "prior_sql_files_preserved": 70,
+  "prior_sql_text_files_preserved": 1,
+  "new_sql_files": 0,
+  "changes": [
+    {
+      "path": "RUN_AO_DEPLOYMENT_README.md",
+      "status": "added",
+      "sha256": "10d86c557f2ca4ceb0b253e1f8af6e2e2169db32c37dfba986df16a212a53f2e"
+    },
+    {
+      "path": "backend-src/app.ts",
+      "status": "modified",
+      "sha256": "0b4f8307cef94ae412051e01cab40ec70d8c38f5c62c60d0a785c336d58d881c"
+    },
+    {
+      "path": "index.html",
+      "status": "modified",
+      "sha256": "95a48806b44e3a3be3d9a5a174883a26696e869e41883040dfacd2a333c8efa9"
+    },
+    {
+      "path": "public/fieldwork-release.json",
+      "status": "modified",
+      "sha256": "3091f29a43d4d14e2c37fd6d4261670bfbd386a50d78f39c639e851d8bc86dd9"
+    },
+    {
+      "path": "src/pages/customers/CustomersPage.tsx",
+      "status": "modified",
+      "sha256": "71ad78a9c2793d9f08b94ce7edff942aec2251892c55ccd8ebe0dab0ec504026"
+    },
+    {
+      "path": "src/pages/customers/TaskPicker.test.tsx",
+      "status": "added",
+      "sha256": "37c9dc2e68563a89fca07b2ece3c8d49d4ebd808f3870ff80fe56152cf02251d"
+    },
+    {
+      "path": "src/pages/customers/TaskPicker.tsx",
+      "status": "added",
+      "sha256": "a1f9cd2ed7aa29e399c15b09b509fba78f81c643564e394621bfac5f8bd2b13e"
+    },
+    {
+      "path": "src/widgets/admin/AdminDashboard.tsx",
+      "status": "modified",
+      "sha256": "71dc79980ff1e01368a73b7b79692c12eef6534b707f28ea6a199b2493fffb06"
+    },
+    {
+      "path": "src/widgets/admin/OperationsAnalyticsBento.tsx",
+      "status": "modified",
+      "sha256": "332a31959d2de665422e3a4337d7fc0f3cf8c7b483061c786fe055b0a00b95ea"
+    },
+    {
+      "path": "src/widgets/common/AppLayout.tsx",
+      "status": "modified",
+      "sha256": "22c4de3c85da289e9a3425184ee73a202163e110b88c0d138ab4652467ac2ffa"
+    },
+    {
+      "path": "tests/release-marker.test.ts",
+      "status": "modified",
+      "sha256": "212d99c5cc2a4156bcd6b252af7ae3b57200f543fd4e386b1382b2e679c55a40"
+    },
+    {
+      "path": "tests/run-ab-http-boundary.test.ts",
+      "status": "modified",
+      "sha256": "40efee9e6b1f4d74fc86b1aa98230827960f3ae29670e700cca0e6d031907080"
+    },
+    {
+      "path": "tests/run-ai-directory-contract.test.ts",
+      "status": "modified",
+      "sha256": "8566ecb2be65b5ca9dc383770e82b126dd0c97c78c7c2e7cab17ee2f0a2466c2"
+    },
+    {
+      "path": "tests/run-al-sidebar.test.ts",
+      "status": "modified",
+      "sha256": "8feb9c6f47a3ce4429dd329e98f2a63b8a255bfcee42ddfdbde3a443a6beb628"
+    },
+    {
+      "path": "tests/run-ao-task-flow.test.ts",
+      "status": "added",
+      "sha256": "9d316e09574d2859cc26ebb8268c18b67f79bd3df619508f6469bb775a9ce4c3"
+    }
+  ]
+}

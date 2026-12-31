@@ -30,7 +30,7 @@ export interface AppLayoutProps {
 
 /**
  * AppLayout FieldWork — Mengadopsi Desain AdminShell RedesignFieldworkGuciMasLite (#173f30 Forest Green Sidebar):
- * - Desktop (>= 1280px): Rail 64px atau panel 252px dengan tombol eksplisit; lebar mengikuti jarak konten.
+ * - Desktop (>= 1280px): Rail 64px atau panel 252px; hover mouse membuka overlay sementara tanpa menggeser konten, tombol tetap mengatur pin.
  * - Tablet & mobile (< 1280px): Sidebar menggunakan drawer dengan tombol hamburger; tidak bergantung pada hover.
  * - Pencarian modul terpusat di Top Header (Ctrl+K) tanpa search bar ganda di dalam sidebar.
  */
@@ -46,6 +46,7 @@ export function AppLayout({
     onSidebarOpenChange,
 }: AppLayoutProps) {
     const [internalOpen, setInternalOpen] = useState(false);
+    const [desktopHoverOpen, setDesktopHoverOpen] = useState(false);
     const [isDesktopLayout, setIsDesktopLayout] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1280);
     const [isPinnedDesktop, setIsPinnedDesktop] = useState<boolean>(() => {
         try {
@@ -60,6 +61,7 @@ export function AppLayout({
     useEffect(() => {
         const updateDeviceHints = () => {
             setIsDesktopLayout(window.innerWidth >= 1280);
+            if(window.innerWidth < 1280) setDesktopHoverOpen(false);
         };
         updateDeviceHints();
         window.addEventListener('resize', updateDeviceHints);
@@ -67,7 +69,15 @@ export function AppLayout({
     }, []);
 
     const isSidebarOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
-    const isExpanded = isDesktopLayout ? isPinnedDesktop : isSidebarOpen;
+    const hoverExpanded = isDesktopLayout && !isPinnedDesktop && desktopHoverOpen;
+    const isExpanded = isDesktopLayout ? (isPinnedDesktop || hoverExpanded) : isSidebarOpen;
+    const desktopToggleLabel = isPinnedDesktop ? 'Ciutkan menu navigasi' : hoverExpanded ? 'Sematkan menu navigasi' : 'Perluas menu navigasi';
+    useEffect(() => {
+        if (!hoverExpanded) return;
+        const escapeHover = (event: KeyboardEvent) => { if(event.key==='Escape')setDesktopHoverOpen(false); };
+        window.addEventListener('keydown',escapeHover);
+        return () => window.removeEventListener('keydown',escapeHover);
+    }, [hoverExpanded]);
 
     const setSidebarOpen = (val: boolean) => {
         setInternalOpen(val);
@@ -88,6 +98,7 @@ export function AppLayout({
 
     const togglePinDesktop = () => {
         const next = !isPinnedDesktop;
+        setDesktopHoverOpen(false);
         setIsPinnedDesktop(next);
         try {
             localStorage.setItem('gep_sidebar_pinned', String(next));
@@ -197,13 +208,17 @@ export function AppLayout({
                 {/* Sidebar dengan Gaya RedesignFieldworkGuciMasLite (#173f30 Deep Forest Green) */}
                 <aside
                     aria-label="Navigasi Utama"
+                    onPointerEnter={event => {
+                        if(isDesktopLayout && !isPinnedDesktop && event.pointerType==='mouse' && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) setDesktopHoverOpen(true);
+                    }}
+                    onPointerLeave={() => setDesktopHoverOpen(false)}
                     inert={!isDesktopLayout && !isSidebarOpen}
                     className={cn(
                         'fixed inset-y-0 left-0 z-50 bg-[#173f30] text-white border-r border-white/10 flex flex-col select-none overflow-hidden',
                         'w-[252px] transition-transform xl:transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]',
-                        isPinnedDesktop ? 'xl:w-[252px]' : 'xl:w-[64px]',
+                        (isPinnedDesktop || hoverExpanded) ? 'xl:w-[252px]' : 'xl:w-[64px]',
                         isSidebarOpen ? 'translate-x-0' : '-translate-x-full xl:translate-x-0',
-                        !isDesktopLayout && isSidebarOpen ? 'shadow-[10px_0_32px_rgba(13,28,19,0.28)]' : 'shadow-none'
+                        (!isDesktopLayout && isSidebarOpen) || hoverExpanded ? 'shadow-[10px_0_32px_rgba(13,28,19,0.28)]' : 'shadow-none'
                     )}
                 >
                     {/* Sidebar Head (Brand Mark 3 Batang Putih + Nama Perusahaan) */}
@@ -212,9 +227,9 @@ export function AppLayout({
                             <button
                                 type="button"
                                 onClick={() => isDesktopLayout ? togglePinDesktop() : setSidebarOpen(!isSidebarOpen)}
-                                aria-label={isExpanded ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
+                                aria-label={isDesktopLayout ? desktopToggleLabel : isExpanded ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
                                 aria-expanded={isExpanded}
-                                title={isExpanded ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
+                                title={isDesktopLayout ? desktopToggleLabel : isExpanded ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
                                 className="brand-mark hover:opacity-95 transition-opacity cursor-pointer shrink-0"
                             >
                                 <span />
@@ -335,13 +350,13 @@ export function AppLayout({
                                     togglePinDesktop();
                                 }
                             }}
-                            aria-label={!isDesktopLayout ? 'Tutup menu navigasi' : isPinnedDesktop ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
+                            aria-label={!isDesktopLayout ? 'Tutup menu navigasi' : desktopToggleLabel}
                             aria-expanded={isExpanded}
-                            title={!isDesktopLayout ? 'Tutup menu navigasi' : isPinnedDesktop ? 'Ciutkan menu navigasi' : 'Perluas menu navigasi'}
+                            title={!isDesktopLayout ? 'Tutup menu navigasi' : desktopToggleLabel}
                             className="w-full h-9 flex items-center rounded-lg text-xs text-[#c9d8cf] hover:text-white hover:bg-white/8 transition-colors cursor-pointer overflow-hidden"
                         >
                             <div className="w-10 h-9 flex items-center justify-center shrink-0 text-[#9bc4a9]">
-                                {isExpanded ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+                                {(isDesktopLayout ? isPinnedDesktop : isExpanded) ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
                             </div>
                             <span
                                 className={cn(
@@ -349,7 +364,7 @@ export function AppLayout({
                                     isExpanded ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-1.5 pointer-events-none'
                                 )}
                             >
-                                {!isDesktopLayout ? 'Tutup Menu' : isPinnedDesktop ? 'Ciutkan Menu' : 'Perluas Menu'}
+                                {!isDesktopLayout ? 'Tutup Menu' : isPinnedDesktop ? 'Ciutkan Menu' : hoverExpanded ? 'Sematkan Menu' : 'Perluas Menu'}
                             </span>
                         </button>
                     </div>

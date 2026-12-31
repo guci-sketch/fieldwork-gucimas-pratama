@@ -2,6 +2,8 @@ import { reportFailure } from '@/shared/utils/fieldworkDiagnostics';
 import { useGpsRequest } from '@/shared/hooks/useGpsRequest';
 import { GpsPermissionRecoveryAlert } from '@/shared/ui/GpsPermissionRecoveryAlert';
 import { Fragment, useState, useEffect, useMemo, useRef } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { TaskPicker, taskInputClass, taskSecondaryClass, taskPrimaryClass, type TaskChoice } from "./TaskPicker";
 import { hasCustomerPin, optionalCustomerPin, readCustomerPin } from '@/shared/utils/customerPin';
 import { buildLegacyIdentity, canLinkDirectoryHistory, directoryCustomerViewKey, type LegacyLocation } from './customerIdentity';
 import { effectiveCustomerViewMode, customerListState } from './customerListPresentation';
@@ -774,18 +776,54 @@ function CustomerCard({customer,expanded,onToggle,onAddChecklist,onEditProfile,o
 
 // ─── SCHEDULE TO TECHNICIAN MODAL ────────────────────────────────────────────
 
-function ScheduleToTechnicianModal({
-    customer,
-    customerCompanyId,
-    customerActorId,
-    onClose,
-    onScheduled,
-}: {
-    customer: DerivedCustomer;
-    customerCompanyId: string;
-    customerActorId: string;
-    onClose: () => void;
-    onScheduled: () => void;
+const TASK_SERVICES: readonly TaskChoice[] = [
+    {id:"GENERAL_PEST_CONTROL",label:"Pest Control",detail:"Pengendalian hama umum"},
+    {id:"TERMITE_CONTROL",label:"Anti Rayap",detail:"Kontrol atau treatment rayap"},
+    {id:"RODENT_CONTROL",label:"Pengendalian Tikus"},
+    {id:"MOSQUITO_CONTROL",label:"Fogging / Nyamuk"},
+    {id:"FUMIGATION",label:"Fumigasi"},
+    {id:"DISINFECTION",label:"Disinfeksi"},
+];
+
+export function ScheduleToTechnicianModal({customer, customers, customerCompanyId, customerActorId, onClose, onScheduled}: {
+    customer: DerivedCustomer | null; customers: DerivedCustomer[];
+    customerCompanyId: string; customerActorId: string;
+    onClose: () => void; onScheduled: () => void;
+}) {
+    const [selectedId,setSelectedId] = useState(customer?.id ?? "");
+    const restoreFocus = useRef<HTMLElement|null>(typeof document!=="undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const [busy,setBusy] = useState(false);
+    const [creationIncomplete,setCreationIncomplete] = useState(false);
+    const selected = customers.find(c=>c.id===selectedId);
+    const choices = customers.map(c=>({id:c.id,label:c.name,detail:[c.address||"Alamat belum diisi",c.wilayah,c.legacyAmbiguous?"Nama atau lokasi perlu diperiksa":""].filter(Boolean).join(" · ")}));
+    const changeCustomer = (id: string) => {
+        if(id===selectedId) return;
+        if(selected && !window.confirm("Ganti pelanggan? Isian tugas saat ini akan diatur ulang sesuai pelanggan yang baru.")) return;
+        setSelectedId(id);
+    };
+    return <Dialog.Root open onOpenChange={open=>{if(!open&&!busy)onClose();}}>
+        <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/50"/>
+            <Dialog.Content className="fixed left-1/2 top-1/2 z-[71] w-[calc(100%-1.5rem)] max-w-5xl max-h-[92dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xl"
+                onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onPointerDownOutside={e=>e.preventDefault()} onCloseAutoFocus={e=>{e.preventDefault(); if(restoreFocus.current?.isConnected && restoreFocus.current!==document.body)restoreFocus.current.focus(); else document.getElementById("customer-create-task")?.focus();}}> 
+                <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 sm:px-5">
+                    <div><Dialog.Title className="font-bold text-lg">Buat Tugas</Dialog.Title><Dialog.Description className="mt-1 text-sm text-[var(--text-secondary)]">Tentukan pelanggan, layanan, teknisi, dan jadwal kunjungan.</Dialog.Description></div>
+                    <Dialog.Close disabled={busy} aria-label="Tutup pembuatan tugas" className={taskSecondaryClass}><X size={18}/></Dialog.Close>
+                </div>
+                <div className="p-4 sm:p-5 space-y-4">
+                    <TaskPicker id="task-customer" label="Pelanggan" required choices={choices} value={selectedId} onChange={changeCustomer} disabled={busy||creationIncomplete} initiallyOpen={!customer} placeholder="Pilih pelanggan" emptyMessage="Tidak ada pelanggan aktif yang sesuai. Tambah pelanggan dari halaman Pelanggan terlebih dahulu."/>
+                    {selected
+                        ? <ScheduleTaskForm key={selected.id} customer={selected} customerCompanyId={customerCompanyId} customerActorId={customerActorId} onClose={onClose} onScheduled={onScheduled} onBusyChange={setBusy} onPartialFailure={()=>setCreationIncomplete(true)}/>
+                        : <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-sm text-[var(--text-secondary)]">Pilih pelanggan terlebih dahulu untuk mengisi alamat dan jenis layanan.</div>}
+                </div>
+            </Dialog.Content>
+        </Dialog.Portal>
+    </Dialog.Root>;
+}
+
+function ScheduleTaskForm({customer,customerCompanyId,customerActorId,onClose,onScheduled,onBusyChange,onPartialFailure}: {
+    customer: DerivedCustomer; customerCompanyId: string; customerActorId: string;
+    onClose: () => void; onScheduled: () => void; onBusyChange: (busy: boolean) => void; onPartialFailure: () => void;
 }) {
     const hasTermite = customer.jasaDigunakan.some(j => j.toLowerCase().includes("rayap")) ||
         customer.services.some(s => s.kategori === "AR");
@@ -886,8 +924,13 @@ function ScheduleToTechnicianModal({
             setErr("Isi kedua koordinat yang valid, atau kosongkan keduanya untuk penentuan lokasi saat check-in.");
             return;
         }
+        if (!workDate || !startTime || !Number.isFinite(radius) || radius < 25 || radius > 5000) {
+            setErr("Isi tanggal, jam mulai, dan radius 25–5000 meter dengan benar.");
+            return;
+        }
         submitInFlight.current = true;
         setSaving(true);
+        onBusyChange(true);
         setErr("");
         try {
             await createProject({
@@ -913,189 +956,70 @@ function ScheduleToTechnicianModal({
             onScheduled();
             onClose();
         } catch (error) {
-            if (error instanceof PartialProjectCreationError) setPartialFailure(true);
+            if (error instanceof PartialProjectCreationError) { setPartialFailure(true); onPartialFailure(); }
             setErr(error instanceof Error ? error.message : "Gagal menjadwalkan ke teknisi.");
         } finally {
             submitInFlight.current = false;
             setSaving(false);
+            onBusyChange(false);
         }
     };
 
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => { if (!submitInFlight.current) onClose(); }} />
-            <div className="relative bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-                    <div>
-                        <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                            <Send size={16} className="text-blue-600" /> Jadwalkan ke Teknisi
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                            Kirim penugasan lapangan untuk <strong>{customer.name}</strong> ke aplikasi Teknisi
-                        </p>
-                    </div>
-                    <button type="button" aria-label="Tutup penjadwalan" disabled={saving} onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 disabled:opacity-50">
-                        <X size={18} />
-                    </button>
+    const blocked = saving || partialFailure || techniciansLoading || Boolean(techniciansError) || !currentScope || currentScope !== loadedScope;
+    const selectedTechnician = executorId === UNASSIGNED_TASK_OPTION ? "Belum ditetapkan" : technicians.find(t=>t.id===executorId)?.name;
+    const selectedService = TASK_SERVICES.find(t=>t.id===serviceType)?.label;
+    const actualPin = parseScheduleCoordinates(latitude,longitude);
+    const pinSet = actualPin && (actualPin.latitude !== 0 || actualPin.longitude !== 0);
+    const updateService = (value: string) => {
+        const next = TASK_SERVICES.find(t=>t.id===value);
+        if(!next) return;
+        const previousDefault = `${hasTermite ? "Kontrol / Treatment Rayap" : "Layanan Pest Control"} — ${customer.name}`;
+        const oldDefault = `${selectedService} — ${customer.name}`;
+        if(projectName===previousDefault || projectName===oldDefault) setProjectName(`${next.label} — ${customer.name}`);
+        setServiceType(next.id as ServiceType);
+    };
+    return <form noValidate onSubmit={handleSubmit} className="space-y-4">
+        {err&&<div role="alert" className="rounded-lg border border-[var(--status-flagged-border)] bg-[var(--status-flagged-bg)] text-[var(--status-flagged-text)] p-3 text-sm">{err}</div>}
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,280px)] gap-4 items-start">
+            <fieldset disabled={saving||partialFailure} className="min-w-0 space-y-4">
+                <TaskPicker id="task-service" label="Jenis layanan" required choices={TASK_SERVICES} value={serviceType} onChange={updateService} disabled={saving||partialFailure} placeholder="Pilih layanan"/>
+                <div className="space-y-1.5"><label htmlFor="task-title" className="block text-sm font-semibold">Judul tugas *</label><input id="task-title" required value={projectName} onChange={e=>setProjectName(e.target.value)} className={taskInputClass}/></div>
+                <TaskPicker id="assigned-technician" label="Penanggung jawab" required choices={[{id:UNASSIGNED_TASK_OPTION,label:"Belum ditetapkan",detail:"Teknisi aktif dapat mengambil tugas sendiri"},...technicians.map(t=>({id:t.id,label:t.name,detail:"Teknisi lapangan"}))]} value={executorId} onChange={setExecutorId} disabled={blocked} placeholder={techniciansLoading?"Memuat daftar teknisi...":"Pilih teknisi atau belum ditetapkan"}/>
+                {techniciansError&&<p role="alert" className="text-sm text-[var(--status-flagged-text)]">{techniciansError}</p>}
+                {!techniciansLoading&&!techniciansError&&technicians.length===0&&<p className="text-xs text-[var(--text-secondary)]">Belum ada teknisi aktif. Tugas tanpa penanggung jawab masih dapat dibuat.</p>}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5"><label htmlFor="task-date" className="block text-sm font-semibold">Tanggal kunjungan *</label><input id="task-date" type="date" required value={workDate} onChange={e=>setWorkDate(e.target.value)} className={taskInputClass}/></div>
+                    <div className="space-y-1.5"><label htmlFor="task-time" className="block text-sm font-semibold">Jam mulai (WIB) *</label><input id="task-time" type="time" required value={startTime} onChange={e=>setStartTime(e.target.value)} className={taskInputClass}/></div>
                 </div>
-
-                <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
-                    {err && (
-                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
-                            {err}
-                        </div>
-                    )}
-
-                    <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Judul Tugas / Pekerjaan</label>
-                        <input
-                            type="text"
-                            value={projectName}
-                            onChange={e => setProjectName(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                            required
-                        />
+                <div className="space-y-1.5"><label htmlFor="task-address" className="block text-sm font-semibold">Alamat lokasi *</label><textarea id="task-address" rows={2} required value={address} onChange={e=>setAddress(e.target.value)} className={taskInputClass}/></div>
+                <details className="rounded-xl border border-[var(--border-subtle)] p-3 space-y-3">
+                    <summary className="cursor-pointer text-sm font-semibold">Pengaturan lokasi GPS <span className="font-normal text-xs text-[var(--text-secondary)]">· {!actualPin?"Koordinat perlu diperiksa":pinSet?"Titik tersedia":"Belum ada titik"}</span></summary>
+                    <p className="text-xs text-[var(--text-secondary)]">Kosongkan kedua koordinat jika lokasi belum ditandai. Titik sementara ditentukan saat check-in dan perlu diperiksa Admin.</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label className="block text-xs">Lintang<input value={latitude} onChange={e=>setLatitude(e.target.value)} className={taskInputClass} placeholder="Lintang" aria-label="Lintang"/></label>
+                        <label className="block text-xs">Bujur<input value={longitude} onChange={e=>setLongitude(e.target.value)} className={taskInputClass} placeholder="Bujur" aria-label="Bujur"/></label>
                     </div>
-
-                    <div>
-                        <label htmlFor="assigned-technician" className="block text-xs font-bold text-slate-700 mb-1">Penugasan Teknisi *</label>
-                        <select id="assigned-technician" value={executorId} onChange={e => setExecutorId(e.target.value)}
-                            disabled={saving || techniciansLoading || partialFailure || Boolean(techniciansError) || !currentScope || currentScope !== loadedScope} required
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30">
-                            <option value="">{techniciansLoading ? "Memuat teknisi..." : "Pilih penugasan"}</option>
-                            <option value={UNASSIGNED_TASK_OPTION}>Belum ditetapkan. Teknisi dapat mengambil tugas.</option>
-                            {technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                        </select>
-                        {techniciansError && <p role="alert" className="mt-1 text-xs text-red-700">{techniciansError}</p>}
-                        {!techniciansLoading && !techniciansError && technicians.length === 0 && <p className="mt-1 text-xs text-amber-700">Tidak ada teknisi aktif saat ini. Tugas belum ditetapkan dapat diambil setelah teknisi aktif tersedia.</p>}
-                        {executorId === UNASSIGNED_TASK_OPTION && <p className="mt-1 text-xs text-slate-600">Tugas disimpan tanpa penanggung jawab. Teknisi aktif di perusahaan ini dapat mengambil dan mulai mengerjakannya.</p>}
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">Jenis Layanan</label>
-                            <select
-                                value={serviceType}
-                                onChange={e => setServiceType(e.target.value as ServiceType)}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                            >
-                                <option value="TERMITE_CONTROL">Anti Rayap (Termite Control)</option>
-                                <option value="GENERAL_PEST_CONTROL">General Pest Control</option>
-                                <option value="RODENT_CONTROL">Rodent Control (Tikus)</option>
-                                <option value="MOSQUITO_CONTROL">Fogging / Nyamuk</option>
-                                <option value="FUMIGATION">Fumigasi</option>
-                                <option value="DISINFECTION">Disinfeksi</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">Tanggal Kunjungan</label>
-                            <input
-                                type="date"
-                                value={workDate}
-                                onChange={e => setWorkDate(e.target.value)}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                                required
-                            />
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">Jam Mulai</label>
-                            <input
-                                type="time"
-                                value={startTime}
-                                onChange={e => setStartTime(e.target.value)}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">Radius Toleransi (meter)</label>
-                            <input
-                                type="number"
-                                min={25}
-                                max={5000}
-                                value={radius}
-                                onChange={e => setRadius(Number(e.target.value))}
-                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                            />
-                        </div>
-                    </div>
-
-                    <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Alamat Lokasi</label>
-                        <textarea
-                            rows={2}
-                            value={address}
-                            onChange={e => setAddress(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                            required
-                        />
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-                        <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
-                                Koordinat GPS Check-In
-                            </span>
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                pin
-                                    ? "bg-emerald-100 text-emerald-700"
-                                    : "bg-amber-100 text-amber-700"
-                            }`}>
-                                {pin ? "Dari titik lokasi pelanggan" : "GPS belum ditandai — lokasi ditentukan saat check-in"}
-                            </span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <input
-                                type="text"
-                                value={latitude}
-                                onChange={e => setLatitude(e.target.value)}
-                                placeholder="Lintang" aria-label="Lintang"
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
-                            />
-                            <input
-                                type="text"
-                                value={longitude}
-                                onChange={e => setLongitude(e.target.value)}
-                                placeholder="Bujur" aria-label="Bujur"
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono"
-                            />
-                        </div>
-                    </div>
-
-                    <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Catatan untuk Teknisi</label>
-                        <textarea
-                            rows={2}
-                            value={notes}
-                            onChange={e => setNotes(e.target.value)}
-                            placeholder="Instruksi lapangan, nama PIC, riwayat garansi, dsb."
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                        />
-                    </div>
-
-                    <div className="flex gap-3 pt-2">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            disabled={saving}
-                            className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-sm font-semibold hover:bg-slate-200 cursor-pointer"
-                        >
-                            Batal
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={saving || partialFailure || techniciansLoading || Boolean(techniciansError) || !currentScope || currentScope !== loadedScope || !executorId}
-                            className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                            {saving ? <><Loader2 size={14} className="animate-spin" /> Menjadwalkan...</> : <><Send size={14} /> {executorId === UNASSIGNED_TASK_OPTION ? "Buat Tugas Belum Ditetapkan" : "Kirim ke Teknisi"}</>}
-                        </button>
-                    </div>
-                </form>
-            </div>
+                    <div><label htmlFor="task-radius" className="block text-sm font-semibold">Radius Toleransi (meter)</label><input id="task-radius" type="number" min={25} max={5000} required value={radius} onChange={e=>setRadius(Number(e.target.value))} className={taskInputClass}/></div>
+                </details>
+                <div className="space-y-1.5"><label htmlFor="task-notes" className="block text-sm font-semibold">Catatan untuk teknisi (opsional)</label><textarea id="task-notes" rows={3} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Instruksi kunjungan atau informasi penting" className={taskInputClass}/></div>
+            </fieldset>
+            <aside className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] p-4 space-y-3">
+                <h3 className="font-bold text-sm">Ringkasan tugas</h3>
+                <dl className="space-y-3 text-sm [overflow-wrap:anywhere]">
+                    {[
+                        ["Pelanggan",customer.name],["Layanan",selectedService],["Penanggung jawab",selectedTechnician||"Belum dipilih"],
+                        ["Jadwal",workDate&&startTime?`${workDate.split("-").reverse().join("/")} · ${startTime} WIB`:"Belum diisi"],
+                        ["Lokasi",address||"Belum diisi"],["GPS",!actualPin?"Koordinat perlu diperiksa":pinSet?`Titik tersedia · radius ${radius} m`:"Lokasi akan ditentukan saat check-in"]
+                    ].map(([label,value])=><div key={label}><dt className="text-xs text-[var(--text-secondary)]">{label}</dt><dd className="font-medium mt-0.5">{value}</dd></div>)}
+                </dl>
+                {executorId===UNASSIGNED_TASK_OPTION&&<p className="text-xs text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-3">Teknisi aktif perusahaan ini dapat mengambil tugas dari daftar tugas tersedia.</p>}
+            </aside>
         </div>
-    );
+        <div className="sticky bottom-0 bg-[var(--bg-card)] border-t border-[var(--border-subtle)] pt-3 pb-1 flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={onClose} disabled={saving} className={taskSecondaryClass}>Batal</button>
+            <button type="submit" disabled={blocked||!executorId} className={taskPrimaryClass+" inline-flex items-center gap-2"}>{saving?<><Loader2 size={15} className="animate-spin"/> Menyimpan...</>:<><Send size={15}/> Simpan tugas</>}</button>
+        </div>
+    </form>;
 }
 
 // ─── BULK IMPORT PREVIEW MODAL ───────────────────────────────────────────────
@@ -1488,7 +1412,7 @@ function ManualCustomerModal({
 
 export type CustomerHubTab = "master" | "garansi" | "analisis" | "pengaturan";
 
-export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { initialSubTab?: CustomerHubTab; onTaskScheduled?: () => void } = {}) {
+export function CustomersPage({ initialSubTab = "master", onTaskScheduled, taskRequest, onTaskRequestHandled }: { initialSubTab?: CustomerHubTab; onTaskScheduled?: () => void; taskRequest?: string|null; onTaskRequestHandled?: () => void } = {}) {
     const { user } = useAuthStore();
     const [hubTab, setHubTab] = useState<CustomerHubTab>(
         initialSubTab === "analisis" ? "master" : initialSubTab === "pengaturan" ? "garansi" : initialSubTab
@@ -1542,7 +1466,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
     const [filterWarranty, setFilterWarranty] = useState(false);
     const [checklistTarget, setChecklistTarget] = useState<DerivedCustomer | null>(null);
     const [editCustomerTarget, setEditCustomerTarget] = useState<DerivedCustomer | null>(null);
-    const [scheduleTarget, setScheduleTarget] = useState<{customer: DerivedCustomer; companyId: string; actorId: string} | null>(null);
+    const [scheduleTarget, setScheduleTarget] = useState<{customer: DerivedCustomer | null; companyId: string; actorId: string} | null>(null);
     const directoryActive = customerDirectoryEnabled && user?.role === 'ADMIN';
     const [directoryProfiles, setDirectoryProfiles] = useState<DirectoryProfile[]>([]);
     const [showArchived, setShowArchived] = useState(false);
@@ -1910,10 +1834,10 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
     const closeDirectoryEditor=()=>{setDirectoryEditor(null);void load();};
     const closeArchive=()=>{setArchiveTarget(null);void load();};
 
-    const openSchedule = (customer: DerivedCustomer) => {
-        if (customer.directoryProfile?.archived_at) return;
+    const openSchedule = (customer: DerivedCustomer | null = null) => {
+        if (customer?.directoryProfile?.archived_at) return;
         const current = useAuthStore.getState();
-        if (!user || current.user?.uid !== user.uid || current.user?.companyId !== user.companyId
+        if (!user || !directoryDataReady || current.user?.isActive !== true || !["ADMIN","SUPERADMIN","MASTER_SUPER_ADMIN"].includes(current.user.role) || current.user?.uid !== user.uid || current.user?.companyId !== user.companyId
             || scheduleDataScope !== `${user.uid}:${user.companyId}`
             || resolveProjectCompanyId(current.user, current.activeCompanyId) !== user.companyId) {
             alert('Daftar pelanggan tidak sesuai dengan sesi perusahaan saat ini. Muat ulang sebelum menjadwalkan.');
@@ -2129,6 +2053,12 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
     }, [quotations, fieldProjects, checklists, directoryActive, directoryProfiles, scheduleDataScope, user]);
 
     const activeDirectoryCustomers=useMemo(()=>Array.from(customerMap.values()).filter(c=>!c.directoryProfile?.archived_at),[customerMap]);
+    useEffect(() => {
+        if(taskRequest && directoryDataReady && taskRequest===`${user?.uid}:${user?.companyId}`) {
+            openSchedule();
+            onTaskRequestHandled?.();
+        }
+    },[taskRequest,directoryDataReady,user?.uid,user?.companyId]);
     const archivedDirectoryCustomers=useMemo(()=>Array.from(customerMap.values()).filter(c=>Boolean(c.directoryProfile?.archived_at)),[customerMap]);
     const scopeCustomers=directoryActive&&showArchived?archivedDirectoryCustomers:activeDirectoryCustomers;
     const missingPinCustomers = useMemo(() => scopeCustomers.filter(c => !hasCustomerPin(c)), [scopeCustomers]);
@@ -2204,6 +2134,9 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                    {hubTab==="master"&&user?.isActive&&["ADMIN","SUPERADMIN","MASTER_SUPER_ADMIN"].includes(user.role)&&(
+                        <button id="customer-create-task" type="button" onClick={()=>openSchedule()} disabled={!directoryDataReady} className={taskPrimaryClass+" inline-flex items-center gap-2"}><Plus size={15}/> Buat Tugas</button>
+                    )}
                     {hubTab==="master"&&user?.role !== "MARKETING" && (
                         <button
                             type="button"
@@ -2755,6 +2688,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled }: { i
             {scheduleTarget && user?.uid === scheduleTarget.actorId && user?.companyId === scheduleTarget.companyId && (
                 <ScheduleToTechnicianModal
                     customer={scheduleTarget.customer}
+                    customers={activeDirectoryCustomers}
                     customerCompanyId={scheduleTarget.companyId}
                     customerActorId={scheduleTarget.actorId}
                     onClose={() => setScheduleTarget(null)}

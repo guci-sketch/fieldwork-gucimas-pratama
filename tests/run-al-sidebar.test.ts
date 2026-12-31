@@ -5,10 +5,13 @@ import assert from 'node:assert/strict';
 const layout = readFileSync(new URL('../src/widgets/common/AppLayout.tsx', import.meta.url), 'utf8');
 const header = readFileSync(new URL('../src/widgets/common/Header.tsx', import.meta.url), 'utf8');
 
-test('AL D01 desktop rail only expands on explicit action; content offsets match panel width', () => {
-  assert.doesNotMatch(layout, /onMouseEnter|onMouseLeave|isHovered|hoverTimeoutRef|setTimeout\(/);
-  assert.match(layout, /const isExpanded = isDesktopLayout \? isPinnedDesktop : isSidebarOpen/);
-  assert.match(layout, /isPinnedDesktop \? 'xl:w-\[252px\]' : 'xl:w-\[64px\]'/);
+test('AO desktop rail opens temporarily on mouse hover; only pinned state changes content offsets', () => {
+  assert.match(layout, /onPointerEnter=\{event =>/);
+  assert.match(layout, /event.pointerType==='mouse'/);
+  assert.match(layout, /onPointerLeave=\{\(\) => setDesktopHoverOpen\(false\)\}/);
+  assert.match(layout, /const hoverExpanded = isDesktopLayout && !isPinnedDesktop && desktopHoverOpen/);
+  assert.match(layout, /const isExpanded = isDesktopLayout \? \(isPinnedDesktop \|\| hoverExpanded\) : isSidebarOpen/);
+  assert.match(layout, /\(isPinnedDesktop \|\| hoverExpanded\) \? 'xl:w-\[252px\]' : 'xl:w-\[64px\]'/);
   assert.match(layout, /isPinnedDesktop \? 'xl:pl-\[252px\]' : 'xl:pl-\[64px\]'/);
   assert.match(layout, /isPinnedDesktop \? 'xl:ml-\[252px\]' : 'xl:ml-\[64px\]'/);
   const animation = 'duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]';
