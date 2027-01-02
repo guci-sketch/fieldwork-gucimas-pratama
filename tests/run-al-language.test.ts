@@ -30,8 +30,8 @@ test('AL-D02 form labels are localized without losing original coordinate/radius
   const customers = read('src/pages/customers/CustomersPage.tsx');
   const directory = read('src/pages/customers/CustomerDirectoryModal.tsx');
   assert.match(customers, /Radius Toleransi \(meter\)<\/label>[\s\S]*?min=\{25\}[\s\S]*?max=\{5000\}[\s\S]*?value=\{radius\}[\s\S]*?setRadius\(Number\(e.target.value\)\)/);
-  assert.match(customers, /value=\{latitude\}[\s\S]*?setLatitude\(e.target.value\)[\s\S]*?placeholder="Lintang" aria-label="Lintang"/);
-  assert.match(customers, /value=\{longitude\}[\s\S]*?setLongitude\(e.target.value\)[\s\S]*?placeholder="Bujur" aria-label="Bujur"/);
+  assert.match(customers, /value=\{latitude\}[\s\S]*?setLocation\(d=>\(\{\.\.\.d,latitude:e.target.value\}\)\)[\s\S]*?placeholder="Lintang" aria-label="Lintang"/);
+  assert.match(customers, /value=\{longitude\}[\s\S]*?setLocation\(d=>\(\{\.\.\.d,longitude:e.target.value\}\)\)[\s\S]*?placeholder="Bujur" aria-label="Bujur"/);
   assert.match(directory, /Titik lokasi \(opsional\)/);
   assert.match(directory, />Lintang<input[^>]*value=\{draft.latitude\}/);
   assert.match(directory, />Bujur<input[^>]*value=\{draft.longitude\}/);

@@ -105,3 +105,16 @@ test('AP request interval also applies to the explicit pin-search button',async(
     await tick(100);assert.equal(calls.length,2);assert.ok(calls[1]-calls[0]>=65);
   }finally{c.dispose();}
 });
+
+test('AQ rate limit honors Retry-After and prevents requests until cooldown; other errors still retry',async(t)=>{
+  const {AddressLookupBusyError}=await import('./customerAddressLookup');
+  t.mock.method(globalThis,'fetch',async()=>new Response('',{status:429,headers:{'Retry-After':'2'}}));
+  await assert.rejects(lookupCustomerAddress('Jalan QA',new AbortController().signal),err=>err instanceof AddressLookupBusyError&&err.retryAt>=Date.now()+1800);
+  let n=0;let state:AddressLookupState={status:'idle',results:[]};
+  const c=createCustomerAddressLookup(s=>state=s,async()=>{n++;if(n===1)throw new AddressLookupBusyError(Date.now()+100);return [example];},0,0);
+  try{
+    c.search('Jalan AA',true);await tick(30);assert.equal(state.status,'error');assert.ok(state.retryAt);
+    c.search('Jalan BB',true);await tick(20);assert.equal(n,1);assert.equal(state.status,'error');
+    await tick(110);c.search('Jalan BB',true);await tick(30);assert.equal(n,2);assert.equal(state.status,'ready');
+  }finally{c.dispose();}
+});

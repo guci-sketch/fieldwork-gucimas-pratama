@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
 import { MapPin } from 'lucide-react';
+import { shouldSyncMapCenter, runMapInternalMove, OSM_TILE_ATTRIBUTION } from './mapPickerSync';
 
 // Global guard against Leaflet zoom-transition race when map container unmounts mid-transition
 if (typeof L !== 'undefined' && L.Map && L.Map.prototype) {
@@ -47,6 +48,8 @@ export const MapPicker: React.FC<MapPickerProps> = ({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const isInternalMove = useRef(false);
+  // Leaflet's same-zoom pan rounds to pixels; reset preserves the exact selected center.
+  const resetViewOptions: L.ZoomPanOptions & {reset:boolean} = {animate:false,reset:true};
   const currentSelection = useRef({ lat: safeLat, lng: safeLng, onChange, readOnly });
   currentSelection.current = { lat: safeLat, lng: safeLng, onChange, readOnly };
 
@@ -70,41 +73,54 @@ export const MapPicker: React.FC<MapPickerProps> = ({
         zoom: 15,
         zoomControl: false,
         dragging: !readOnly,
-        scrollWheelZoom: true,
-        attributionControl: false,
+        scrollWheelZoom: "center",
+        doubleClickZoom: "center",
+        touchZoom: "center",
+        trackResize: false,
+        inertia: false,
+        attributionControl: true,
         zoomAnimation: false,
         fadeAnimation: false,
         markerZoomAnimation: false,
       });
 
-      L.control.zoom({ position: 'bottomright' }).addTo(map);
+      L.control.zoom({ position: 'topright' }).addTo(map);
+      map.attributionControl.setPosition('bottomleft');
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '© OpenStreetMap',
+        attribution: OSM_TILE_ATTRIBUTION,
       }).addTo(map);
 
-      if (!readOnly && onChange) {
-        map.on('moveend', () => {
-          if (!isInternalMove.current) {
-            const center = map.getCenter();
-            const selected = currentSelection.current;
-            if (!selected.readOnly && map.distance(center, [selected.lat, selected.lng]) > 1) selected.onChange?.(center.lat, center.lng);
+      map.on('moveend', () => {
+        if (!isInternalMove.current) {
+          const center = map.getCenter();
+          const selected = currentSelection.current;
+          if (!selected.readOnly && shouldSyncMapCenter(map.distance(center, [selected.lat, selected.lng]))) {
+            selected.onChange?.(center.lat, center.lng);
           }
-        });
-      }
+        }
+      });
 
       mapInstanceRef.current = map;
 
       // Invalidate size to ensure proper tile layout in modals
-      const t = setTimeout(() => {
+      const resize = () => {
         try {
-          map.invalidateSize({ animate: false });
+          runMapInternalMove(isInternalMove,()=>{
+            map.invalidateSize({ animate: false, pan: false });
+            const {lat,lng}=currentSelection.current;
+            map.setView([lat,lng],map.getZoom(),resetViewOptions);
+          });
         } catch {}
-      }, 150);
+      };
+      const t = setTimeout(resize,150);
+      const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(resize);
+      observer?.observe(mapContainerRef.current);
 
       return () => {
         clearTimeout(t);
+        observer?.disconnect();
         if (mapInstanceRef.current) {
           try {
             mapInstanceRef.current.off();
@@ -125,40 +141,26 @@ export const MapPicker: React.FC<MapPickerProps> = ({
     try {
       const current = map.getCenter();
       const distance = map.distance(current, [safeLat, safeLng]);
-      if (distance > 10) {
-        isInternalMove.current = true;
-        map.setView([safeLat, safeLng], 16, { animate: false });
-        setTimeout(() => {
-          isInternalMove.current = false;
-        }, 60);
+      if (shouldSyncMapCenter(distance)) {
+        runMapInternalMove(isInternalMove,()=>map.setView([safeLat, safeLng], map.getZoom(), resetViewOptions));
       }
     } catch {}
   }, [safeLat, safeLng]);
+
+  useEffect(()=>{
+    const map=mapInstanceRef.current;
+    if(map){if(readOnly)map.dragging.disable();else map.dragging.enable();}
+  },[readOnly]);
 
   return (
     <div className={`relative ${className} bg-slate-100`}>
       <div ref={mapContainerRef} className="w-full h-full" />
 
-      {/* Center Pin Indicator */}
-      <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-[400] pb-7">
-        <MapPin
-          size={30}
-          className="text-rose-600 drop-shadow-xl animate-bounce"
-          style={{ filter: 'drop-shadow(0px 4px 4px rgba(0,0,0,0.4))' }}
-          fill="currentColor"
-        />
+      {/* The tip, not the icon center, sits on the selected map coordinate. */}
+      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full pointer-events-none z-[400]" aria-hidden="true">
+        <MapPin size={30} className="text-rose-600 drop-shadow-md" fill="white" />
       </div>
 
-      {!readOnly && (
-        <>
-          <div className="absolute bottom-2 left-2 z-[400] bg-slate-900/80 backdrop-blur text-white px-2.5 py-1 rounded-md text-[10px] font-mono pointer-events-none">
-            {safeLat.toFixed(6)}, {safeLng.toFixed(6)}
-          </div>
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-[400] bg-slate-900/90 backdrop-blur text-white px-3 py-1.5 rounded-full shadow-md text-[10px] font-bold tracking-wide pointer-events-none whitespace-nowrap border border-white/10">
-            GESER PETA KE TITIK LOKASI
-          </div>
-        </>
-      )}
     </div>
   );
 };

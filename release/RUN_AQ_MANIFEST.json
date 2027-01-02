@@ -1,0 +1,39 @@
+{
+  "release": "RUN-AQ-20270102",
+  "baseline_zip_sha256": "bedbdf968ff921d253abdb154b82d7c2c6648cba0e92954963eb5729faaa94ca",
+  "tests": {
+    "total": 761,
+    "passed": 754,
+    "failed": 0,
+    "skipped": 7,
+    "focused_passed": 32,
+    "typecheck": "PASS",
+    "build": "PASS",
+    "leaflet_dom": "PASS",
+    "staging_runtime": "PENDING"
+  },
+  "sql_file_count_unchanged": 71,
+  "changed_files": {
+    "README.md": "445e5c3dde900cc251c27dfe3ffa2ba9587d0b0944ffd380b59b49f37630fc7e",
+    "backend-src/app.ts": "d4fe97405d05c6c6ee4cdeb1690fa967fa60e380aada2efcb93aeed7c32ed3f7",
+    "index.html": "929aef1b687e6337909271cce363ca82376127f6614f8e47564c601507f3c57b",
+    "public/fieldwork-release.json": "ef7f413e0ca31ab37b6b2675883f312cee51e6002c39bce489ccd0900309f9aa",
+    "src/pages/customers/CustomerAddressField.test.tsx": "481d7ce58c22413937797e9b0763d259893a3ae3087bf59b67ddcc264c3b5535",
+    "src/pages/customers/CustomerAddressField.tsx": "d122fea448ff08f51ca13561d6c28cf1d416a654c252d8d78c4dd6f0cb90d48d",
+    "src/pages/customers/CustomerDirectoryModal.tsx": "2b22f0990e6c42762dd33871c123b714f1501cab3acbc833d3e01a25445210ca",
+    "src/pages/customers/CustomersPage.tsx": "b2d24cb0898158de9089393cf7d8688251e80d974bcc5c1fd9c69353d2a42769",
+    "src/pages/customers/customerAddressLookup.test.ts": "a1e44592c344ffd754b4d286b87518f10dedc5026faaf76f5c625b79c1c7ad2c",
+    "src/pages/customers/customerAddressLookup.ts": "6ad97a551503e2a81079a866f994c42eac87394c28ebfdb3fc26e4efc0289965",
+    "src/widgets/common/MapPicker.tsx": "9416647a338ecc9acb4d0dc336c923c37554af8f1236509c98d774a1a64bb8a9",
+    "tests/release-marker.test.ts": "70421c637ea997eac3ac37a9bce39e1066e7afd6a057610b67367a63d3ed1cef",
+    "tests/run-ab-http-boundary.test.ts": "76a4a84de56b0fb17fea65756f3a156c8bc9bed9be1fcb1a5a20916e749b72e8",
+    "tests/run-al-language.test.ts": "7a5e9b9289b90a5328b79205a28f78c963b2dd5550d2439a8b13b6d754894c48",
+    "tests/run-ao-task-flow.test.ts": "89148b29a4d48d6612d3a6afd342f2b349e3d8997934ff26696878449d0eb414"
+  },
+  "added_files": {
+    "src/widgets/common/mapPickerSync.test.ts": "8157452ddc01ba5ba41d07470f44a14462cd02a7cf55609cef97d5755fe2078c",
+    "src/widgets/common/mapPickerSync.ts": "e1d1e60a8cbcacc6f0c6fa0454dccc1facab4900c8d978955a7167b54cc6597a",
+    "src/pages/customers/taskLocation.test.ts": "aeb322538a6da8253e3a90db947b82e9ec39fa517b65b2e5d0eac9052bef3003",
+    "src/pages/customers/taskLocation.ts": "212df9269262c251aab8503bff42a77d07698a4bc6887442c2536de995a2131b"
+  }
+}

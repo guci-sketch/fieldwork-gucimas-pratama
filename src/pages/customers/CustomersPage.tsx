@@ -8,6 +8,7 @@ import { hasCustomerPin, optionalCustomerPin, readCustomerPin } from '@/shared/u
 import { buildLegacyIdentity, canLinkDirectoryHistory, directoryCustomerViewKey, type LegacyLocation } from './customerIdentity';
 import { effectiveCustomerViewMode, customerListState } from './customerListPresentation';
 import { customerWorkStatus, customerQuotationStatusLabel, parseScheduleCoordinates, mergeCustomerServices, countCompletedCustomerVisits, type CustomerVisitEvidence } from './customerWorkStatus';
+import { changeAddressPin, matchingWarrantyMonths, quotationWarrantyService } from "./taskLocation";
 import { parseControlDate, todayInJakarta } from './controlDate';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { Pagination } from '@/shared/ui/Pagination';
@@ -49,7 +50,7 @@ interface ControlChecklist {
 }
 interface WarrantyInfo {
     quotationId: string; noSurat: string; garansiTahun: number; garansiBulan: number; jenisGaransi?: string;
-    dealAt: Date; expiredAt: Date; isActive: boolean; daysRemaining: number;
+    dealAt: Date; expiredAt: Date; isActive: boolean; daysRemaining: number; serviceType?: ServiceType;
 }
 interface ServiceRecord extends CustomerVisitEvidence {
     noSurat: string; kategori: "AR" | "PCO"; jenisLayanan: string;
@@ -804,17 +805,17 @@ export function ScheduleToTechnicianModal({customer, customers, customerCompanyI
     return <Dialog.Root open onOpenChange={open=>{if(!open&&!busy)onClose();}}>
         <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/50"/>
-            <Dialog.Content className="fixed left-1/2 top-1/2 z-[71] w-[calc(100%-1.5rem)] max-w-5xl max-h-[92dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xl"
+            <Dialog.Content className="fixed left-1/2 top-1/2 z-[71] w-[calc(100%-1.5rem)] max-w-2xl max-h-[92dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xl"
                 onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onPointerDownOutside={e=>e.preventDefault()} onCloseAutoFocus={e=>{e.preventDefault(); if(restoreFocus.current?.isConnected && restoreFocus.current!==document.body)restoreFocus.current.focus(); else document.getElementById("customer-create-task")?.focus();}}> 
                 <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 sm:px-5">
-                    <div><Dialog.Title className="font-bold text-lg">Buat Tugas</Dialog.Title><Dialog.Description className="mt-1 text-sm text-[var(--text-secondary)]">Tentukan pelanggan, layanan, teknisi, dan jadwal kunjungan.</Dialog.Description></div>
+                    <div><Dialog.Title className="font-bold text-lg">Buat Tugas</Dialog.Title><Dialog.Description className="sr-only">Tentukan pelanggan, layanan, teknisi, dan jadwal kunjungan.</Dialog.Description></div>
                     <Dialog.Close disabled={busy} aria-label="Tutup pembuatan tugas" className={taskSecondaryClass}><X size={18}/></Dialog.Close>
                 </div>
-                <div className="p-4 sm:p-5 space-y-4">
+                <div className="p-4 sm:p-5 space-y-3">
                     <TaskPicker id="task-customer" label="Pelanggan" required choices={choices} value={selectedId} onChange={changeCustomer} disabled={busy||creationIncomplete} initiallyOpen={!customer} placeholder="Pilih pelanggan" emptyMessage="Tidak ada pelanggan aktif yang sesuai. Tambah pelanggan dari halaman Pelanggan terlebih dahulu."/>
                     {selected
                         ? <ScheduleTaskForm key={selected.id} customer={selected} customerCompanyId={customerCompanyId} customerActorId={customerActorId} onClose={onClose} onScheduled={onScheduled} onBusyChange={setBusy} onPartialFailure={()=>setCreationIncomplete(true)}/>
-                        : <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-sm text-[var(--text-secondary)]">Pilih pelanggan terlebih dahulu untuk mengisi alamat dan jenis layanan.</div>}
+                        : null}
                 </div>
             </Dialog.Content>
         </Dialog.Portal>
@@ -828,7 +829,6 @@ function ScheduleTaskForm({customer,customerCompanyId,customerActorId,onClose,on
     const hasTermite = customer.jasaDigunakan.some(j => j.toLowerCase().includes("rayap")) ||
         customer.services.some(s => s.kategori === "AR");
     const todayStr = todayInJakarta();
-    const defaultWarrantyMonths = customer.activeWarranty?.garansiBulan ?? customer.warranties[0]?.garansiBulan ?? 0;
     const fullAddr = customer.addressFull.filter(Boolean).join(", ") || customer.address || "";
     const latestCl = [...customer.checklists].sort((a, b) => b.tanggal.getTime() - a.tanggal.getTime())[0];
 
@@ -841,10 +841,20 @@ function ScheduleTaskForm({customer,customerCompanyId,customerActorId,onClose,on
     const [workDate, setWorkDate] = useState(todayStr);
     const [startTime, setStartTime] = useState("09:00");
     const [radius, setRadius] = useState(100);
-    const [address, setAddress] = useState(fullAddr);
     const pin = readCustomerPin(customer.latitude, customer.longitude);
-    const [latitude, setLatitude] = useState(pin ? String(pin.latitude) : "");
-    const [longitude, setLongitude] = useState(pin ? String(pin.longitude) : "");
+    const [location, setLocation] = useState({address: fullAddr, latitude: pin ? String(pin.latitude) : "", longitude: pin ? String(pin.longitude) : ""});
+    const {address, latitude, longitude} = location;
+    const [pinResetNotice, setPinResetNotice] = useState(false);
+    const [locationExpanded, setLocationExpanded] = useState(false);
+    const [detailsExpanded,setDetailsExpanded] = useState(false);
+    const updateAddress = (value:string) => {
+        const next = changeAddressPin(location,value);
+        if ((latitude || longitude) && !next.latitude && !next.longitude) {
+            setPinResetNotice(true);
+        }
+        setLocation(next);
+    };
+    const warrantyMonths = matchingWarrantyMonths(customer.warranties,serviceType);
     const [notes, setNotes] = useState(
         [
             customer.wa ? `Kontak PIC/WA: ${customer.wa}` : "",
@@ -916,15 +926,18 @@ function ScheduleTaskForm({customer,customerCompanyId,customerActorId,onClose,on
             return;
         }
         if (!projectName.trim() || !address.trim()) {
-            setErr("Nama proyek dan alamat wajib diisi.");
+            if (!projectName.trim()) setDetailsExpanded(true);
+            setErr("Judul tugas dan alamat wajib diisi.");
             return;
         }
         const coordinates = parseScheduleCoordinates(latitude, longitude);
         if (!coordinates) {
+            setLocationExpanded(true);
             setErr("Isi kedua koordinat yang valid, atau kosongkan keduanya untuk penentuan lokasi saat check-in.");
             return;
         }
         if (!workDate || !startTime || !Number.isFinite(radius) || radius < 25 || radius > 5000) {
+            if (!Number.isFinite(radius) || radius < 25 || radius > 5000) setLocationExpanded(true);
             setErr("Isi tanggal, jam mulai, dan radius 25–5000 meter dengan benar.");
             return;
         }
@@ -944,7 +957,7 @@ function ScheduleTaskForm({customer,customerCompanyId,customerActorId,onClose,on
                 workType: projectName.trim(),
                 serviceType,
                 contractType: "ONE_TIME",
-                warrantyMonths: defaultWarrantyMonths,
+                warrantyMonths,
                 scheduledStartTime: startTime || "09:00",
                 executorId: assignedExecutor,
                 expectedCompanyId: customerCompanyId,
@@ -966,7 +979,6 @@ function ScheduleTaskForm({customer,customerCompanyId,customerActorId,onClose,on
     };
 
     const blocked = saving || partialFailure || techniciansLoading || Boolean(techniciansError) || !currentScope || currentScope !== loadedScope;
-    const selectedTechnician = executorId === UNASSIGNED_TASK_OPTION ? "Belum ditetapkan" : technicians.find(t=>t.id===executorId)?.name;
     const selectedService = TASK_SERVICES.find(t=>t.id===serviceType)?.label;
     const actualPin = parseScheduleCoordinates(latitude,longitude);
     const pinSet = actualPin && (actualPin.latitude !== 0 || actualPin.longitude !== 0);
@@ -980,41 +992,38 @@ function ScheduleTaskForm({customer,customerCompanyId,customerActorId,onClose,on
     };
     return <form noValidate onSubmit={handleSubmit} className="space-y-4">
         {err&&<div role="alert" className="rounded-lg border border-[var(--status-flagged-border)] bg-[var(--status-flagged-bg)] text-[var(--status-flagged-text)] p-3 text-sm">{err}</div>}
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,280px)] gap-4 items-start">
-            <fieldset disabled={saving||partialFailure} className="min-w-0 space-y-4">
-                <TaskPicker id="task-service" label="Jenis layanan" required choices={TASK_SERVICES} value={serviceType} onChange={updateService} disabled={saving||partialFailure} placeholder="Pilih layanan"/>
-                <div className="space-y-1.5"><label htmlFor="task-title" className="block text-sm font-semibold">Judul tugas *</label><input id="task-title" required value={projectName} onChange={e=>setProjectName(e.target.value)} className={taskInputClass}/></div>
-                <TaskPicker id="assigned-technician" label="Penanggung jawab" required choices={[{id:UNASSIGNED_TASK_OPTION,label:"Belum ditetapkan",detail:"Teknisi aktif dapat mengambil tugas sendiri"},...technicians.map(t=>({id:t.id,label:t.name,detail:"Teknisi lapangan"}))]} value={executorId} onChange={setExecutorId} disabled={blocked} placeholder={techniciansLoading?"Memuat daftar teknisi...":"Pilih teknisi atau belum ditetapkan"}/>
-                {techniciansError&&<p role="alert" className="text-sm text-[var(--status-flagged-text)]">{techniciansError}</p>}
-                {!techniciansLoading&&!techniciansError&&technicians.length===0&&<p className="text-xs text-[var(--text-secondary)]">Belum ada teknisi aktif. Tugas tanpa penanggung jawab masih dapat dibuat.</p>}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5"><label htmlFor="task-date" className="block text-sm font-semibold">Tanggal kunjungan *</label><input id="task-date" type="date" required value={workDate} onChange={e=>setWorkDate(e.target.value)} className={taskInputClass}/></div>
-                    <div className="space-y-1.5"><label htmlFor="task-time" className="block text-sm font-semibold">Jam mulai (WIB) *</label><input id="task-time" type="time" required value={startTime} onChange={e=>setStartTime(e.target.value)} className={taskInputClass}/></div>
+        <fieldset disabled={saving||partialFailure} className="min-w-0 space-y-3">
+            <TaskPicker id="task-service" label="Jenis layanan" required choices={TASK_SERVICES} value={serviceType} onChange={updateService} disabled={saving||partialFailure} placeholder="Pilih layanan"/>
+            <TaskPicker id="assigned-technician" label="Penanggung jawab" required choices={[{id:UNASSIGNED_TASK_OPTION,label:"Belum ditetapkan",detail:"Teknisi aktif dapat mengambil tugas sendiri"},...technicians.map(t=>({id:t.id,label:t.name,detail:"Teknisi lapangan"}))]} value={executorId} onChange={setExecutorId} disabled={blocked} placeholder={techniciansLoading?"Memuat daftar teknisi...":"Pilih teknisi atau belum ditetapkan"}/>
+            {techniciansError&&<p role="alert" className="text-sm text-[var(--status-flagged-text)]">{techniciansError}</p>}
+            {executorId===UNASSIGNED_TASK_OPTION&&<p className="text-xs text-[var(--text-secondary)]">Teknisi aktif dapat mengambil tugas ini.</p>}
+            {!techniciansLoading&&!techniciansError&&technicians.length===0&&<p className="text-xs text-[var(--text-secondary)]">Belum ada teknisi aktif. Pilih Belum ditetapkan.</p>}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1"><label htmlFor="task-date" className="block text-sm font-semibold">Tanggal kunjungan *</label><input id="task-date" type="date" required value={workDate} onChange={e=>setWorkDate(e.target.value)} className={taskInputClass}/></div>
+                <div className="space-y-1"><label htmlFor="task-time" className="block text-sm font-semibold">Jam mulai (WIB) *</label><input id="task-time" type="time" required value={startTime} onChange={e=>setStartTime(e.target.value)} className={taskInputClass}/></div>
+            </div>
+            <div className="space-y-1"><label htmlFor="task-address" className="block text-sm font-semibold">Alamat lokasi *</label><textarea id="task-address" rows={2} required value={address} onChange={e=>updateAddress(e.target.value)} className={taskInputClass}/></div>
+            {pinResetNotice&&!pinSet&&<p role="status" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">Alamat berubah. Titik lama dikosongkan. Tandai lokasi baru atau gunakan penentuan saat check-in.</p>}
+            <details open={locationExpanded} onToggle={e=>setLocationExpanded(e.currentTarget.open)} className="rounded-lg border border-[var(--border-subtle)] p-3 space-y-3">
+                <summary className="cursor-pointer text-sm font-semibold">Titik lokasi <span className="font-normal text-xs text-[var(--text-secondary)]">· {!actualPin?"Periksa koordinat":pinSet?`Tersedia (${radius} m)`:"Ditentukan saat check-in"}</span></summary>
+                {locationExpanded&&<MapPicker latitude={pinSet?actualPin!.latitude:-6.2} longitude={pinSet?actualPin!.longitude:106.816666} readOnly={saving||partialFailure} onChange={(lat,lng)=>{if(submitInFlight.current||partialFailure)return;setLocation(d=>({...d,latitude:String(lat),longitude:String(lng)}));setPinResetNotice(false);}}/>}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="block text-xs">Lintang<input inputMode="decimal" value={latitude} onChange={e=>setLocation(d=>({...d,latitude:e.target.value}))} className={taskInputClass} placeholder="Lintang" aria-label="Lintang"/></label>
+                    <label className="block text-xs">Bujur<input inputMode="decimal" value={longitude} onChange={e=>setLocation(d=>({...d,longitude:e.target.value}))} className={taskInputClass} placeholder="Bujur" aria-label="Bujur"/></label>
                 </div>
-                <div className="space-y-1.5"><label htmlFor="task-address" className="block text-sm font-semibold">Alamat lokasi *</label><textarea id="task-address" rows={2} required value={address} onChange={e=>setAddress(e.target.value)} className={taskInputClass}/></div>
-                <details className="rounded-xl border border-[var(--border-subtle)] p-3 space-y-3">
-                    <summary className="cursor-pointer text-sm font-semibold">Pengaturan lokasi GPS <span className="font-normal text-xs text-[var(--text-secondary)]">· {!actualPin?"Koordinat perlu diperiksa":pinSet?"Titik tersedia":"Belum ada titik"}</span></summary>
-                    <p className="text-xs text-[var(--text-secondary)]">Kosongkan kedua koordinat jika lokasi belum ditandai. Titik sementara ditentukan saat check-in dan perlu diperiksa Admin.</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <label className="block text-xs">Lintang<input value={latitude} onChange={e=>setLatitude(e.target.value)} className={taskInputClass} placeholder="Lintang" aria-label="Lintang"/></label>
-                        <label className="block text-xs">Bujur<input value={longitude} onChange={e=>setLongitude(e.target.value)} className={taskInputClass} placeholder="Bujur" aria-label="Bujur"/></label>
-                    </div>
-                    <div><label htmlFor="task-radius" className="block text-sm font-semibold">Radius Toleransi (meter)</label><input id="task-radius" type="number" min={25} max={5000} required value={radius} onChange={e=>setRadius(Number(e.target.value))} className={taskInputClass}/></div>
-                </details>
-                <div className="space-y-1.5"><label htmlFor="task-notes" className="block text-sm font-semibold">Catatan untuk teknisi (opsional)</label><textarea id="task-notes" rows={3} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Instruksi kunjungan atau informasi penting" className={taskInputClass}/></div>
-            </fieldset>
-            <aside className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] p-4 space-y-3">
-                <h3 className="font-bold text-sm">Ringkasan tugas</h3>
-                <dl className="space-y-3 text-sm [overflow-wrap:anywhere]">
-                    {[
-                        ["Pelanggan",customer.name],["Layanan",selectedService],["Penanggung jawab",selectedTechnician||"Belum dipilih"],
-                        ["Jadwal",workDate&&startTime?`${workDate.split("-").reverse().join("/")} · ${startTime} WIB`:"Belum diisi"],
-                        ["Lokasi",address||"Belum diisi"],["GPS",!actualPin?"Koordinat perlu diperiksa":pinSet?`Titik tersedia · radius ${radius} m`:"Lokasi akan ditentukan saat check-in"]
-                    ].map(([label,value])=><div key={label}><dt className="text-xs text-[var(--text-secondary)]">{label}</dt><dd className="font-medium mt-0.5">{value}</dd></div>)}
-                </dl>
-                {executorId===UNASSIGNED_TASK_OPTION&&<p className="text-xs text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-3">Teknisi aktif perusahaan ini dapat mengambil tugas dari daftar tugas tersedia.</p>}
-            </aside>
-        </div>
+                <div className="flex flex-wrap items-end gap-2">
+                    <div className="flex-1 min-w-28"><label htmlFor="task-radius" className="block text-xs font-medium">Radius Toleransi (meter)</label><input id="task-radius" type="number" min={25} max={5000} required value={radius} onChange={e=>setRadius(Number(e.target.value))} className={taskInputClass}/></div>
+                    <button type="button" className={taskSecondaryClass} onClick={()=>{setLocation(d=>({...d,latitude:'',longitude:''}));setPinResetNotice(false);}}>Kosongkan titik</button>
+                </div>
+                {!pinSet&&<p className="text-xs text-[var(--text-secondary)]">Tanpa titik, lokasi sementara ditentukan saat check-in dan ditinjau Admin.</p>}
+            </details>
+            <details open={detailsExpanded} onToggle={e=>setDetailsExpanded(e.currentTarget.open)} className="rounded-lg border border-[var(--border-subtle)] p-3 space-y-3">
+                <summary className="cursor-pointer text-sm font-semibold">Detail tambahan <span className="font-normal text-xs text-[var(--text-secondary)]">· Judul, catatan</span></summary>
+                <div className="space-y-1"><label htmlFor="task-title" className="block text-sm font-semibold">Judul tugas *</label><input id="task-title" required value={projectName} onChange={e=>setProjectName(e.target.value)} className={taskInputClass}/></div>
+                <div className="space-y-1"><label htmlFor="task-notes" className="block text-sm font-semibold">Catatan untuk teknisi (opsional)</label><textarea id="task-notes" rows={2} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Instruksi kunjungan" className={taskInputClass}/></div>
+            </details>
+            {warrantyMonths>0&&<p className="text-xs text-[var(--text-secondary)]">Garansi layanan terkait: {warrantyMonths} bulan.</p>}
+        </fieldset>
         <div className="sticky bottom-0 bg-[var(--bg-card)] border-t border-[var(--border-subtle)] pt-3 pb-1 flex flex-wrap justify-end gap-2">
             <button type="button" onClick={onClose} disabled={saving} className={taskSecondaryClass}>Batal</button>
             <button type="submit" disabled={blocked||!executorId} className={taskPrimaryClass+" inline-flex items-center gap-2"}>{saving?<><Loader2 size={15} className="animate-spin"/> Menyimpan...</>:<><Send size={15}/> Simpan tugas</>}</button>
@@ -1895,7 +1904,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled, taskR
                     const w: WarrantyInfo = {
                         quotationId: q.id, noSurat: q.noSurat,
                         garansiTahun: warrantyMonths / 12, garansiBulan: warrantyMonths, jenisGaransi: q.jenisGaransi || (q.kategori === "AR" ? "Anti Rayap" : "Garansi Layanan"),
-                        dealAt: dealDate, expiredAt,
+                        dealAt: dealDate, expiredAt, serviceType: quotationWarrantyService(q.jenisLayanan),
                         isActive: daysRemaining > 0, daysRemaining: Math.max(0, daysRemaining),
                     };
                     c.warranties.push(w);
@@ -1945,7 +1954,7 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled, taskR
                     garansiBulan: warrantyMonths,
                     jenisGaransi: isTermite ? "Garansi Anti Rayap" : "Garansi Layanan",
                     dealAt: visitDate,
-                    expiredAt,
+                    expiredAt, serviceType: p.service_type,
                     isActive: daysRemaining > 0,
                     daysRemaining: Math.max(0, daysRemaining),
                 };
@@ -2009,9 +2018,9 @@ export function CustomersPage({ initialSubTab = "master", onTaskScheduled, taskR
                 existing.services = mergeCustomerServices(existing.services, uniqueServiceEntries);
                 existing.totalDeal = countCompletedCustomerVisits(existing.services);
                 existing.totalQuotations = existing.services.length;
-                if (warrantyObj && existing.warranties.length === 0) {
+                if (warrantyObj && !existing.warranties.some(w=>w.quotationId===warrantyObj!.quotationId)) {
                     existing.warranties.push(warrantyObj);
-                    if (warrantyObj.isActive) existing.activeWarranty = warrantyObj;
+                    if (warrantyObj.isActive && (!existing.activeWarranty || warrantyObj.expiredAt > existing.activeWarranty.expiredAt)) existing.activeWarranty = warrantyObj;
                 }
             }
         });

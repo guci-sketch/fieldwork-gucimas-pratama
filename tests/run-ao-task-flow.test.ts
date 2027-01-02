@@ -32,3 +32,13 @@ test('AO accessible dialog and explicit customer change; no new recurrence seman
     assert.match(customers,/contractType: "ONE_TIME"/);
     assert.match(customers,/Simpan tugas/);
 });
+test('AQ clean task UI has a single form, compact optional detail groups and atomic location update',()=>{
+    assert.match(customers,/const next = changeAddressPin\(location,value\)/);
+    assert.match(customers,/setLocation\(next\)/);
+    assert.match(customers,/Alamat berubah\. Titik lama dikosongkan/);
+    assert.match(customers,/matchingWarrantyMonths\(customer.warranties,serviceType\)/);
+    assert.match(customers,/warrantyMonths,\s*scheduledStartTime/);
+    assert.doesNotMatch(customers,/defaultWarrantyMonths|Ringkasan tugas/);
+    assert.match(customers,/Detail tambahan/);
+    assert.match(customers,/locationExpanded&&<MapPicker/);
+});

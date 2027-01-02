@@ -29,7 +29,7 @@ test('AB local HTTP blackbox – actual Express boundary, isolated configuration
   try {
     await t.test('health release, no cache, secure headers', async () => {
       const r=await request('/api/health');
-      assert.equal(r.status,200); assert.equal(r.body.release,'RUN-AP-20261231');
+      assert.equal(r.status,200); assert.equal(r.body.release,'RUN-AQ-20270102');
       assert.equal(r.headers.get('cache-control'),'no-store');
       assert.equal(r.headers.get('x-content-type-options'),'nosniff');
     });
